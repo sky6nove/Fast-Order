@@ -1,0 +1,3215 @@
+import React, { useState, useEffect } from 'react';
+import { useStore } from '../context/StoreContext';
+import {
+  Store,
+  CreditCard,
+  MessageSquare,
+  Save,
+  Check,
+  ChefHat,
+  Banknote,
+  QrCode,
+  Clock,
+  Calendar,
+  Printer,
+  ChevronDown,
+  ChevronUp,
+  Maximize2,
+  Minimize2,
+  Share2,
+  Upload,
+  Image as ImageIcon,
+  Trash2,
+  Link as LinkIcon,
+  Sparkles,
+  Eye,
+  RefreshCw,
+  Plus,
+  Edit2,
+  Coffee,
+  PauseCircle,
+  X,
+  AlertCircle,
+  MapPin,
+  Truck,
+  Navigation,
+  Settings2,
+  RotateCcw,
+  Sliders,
+  Search,
+  Compass,
+  Database,
+  Download,
+  AlertTriangle,
+  FileJson,
+} from 'lucide-react';
+import {
+  TotemPrinterSettings,
+  PedidosPrinterSettings,
+  CozinhaPrinterSettings,
+  ShiftItem,
+  ScheduledPause,
+  DeliveryRadiusTier,
+} from '../types';
+import { DEFAULT_DELIVERY_TIERS } from '../data/initialData';
+
+const SAMPLE_LOGOS = [
+  { label: 'Hambúrguer', url: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=300&auto=format&fit=crop&q=80' },
+  { label: 'Pizza', url: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=300&auto=format&fit=crop&q=80' },
+  { label: 'Cafeteria', url: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=300&auto=format&fit=crop&q=80' },
+  { label: 'Açaí', url: 'https://images.unsplash.com/photo-1590301157890-4810ed352733?w=300&auto=format&fit=crop&q=80' },
+];
+
+const SAMPLE_BANNERS = [
+  { label: 'Hamburgueria Artisan', url: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1200&auto=format&fit=crop&q=80' },
+  { label: 'Pizzaria Forno a Lenha', url: 'https://images.unsplash.com/photo-1590947132387-155cc02f3212?w=1200&auto=format&fit=crop&q=80' },
+  { label: 'Restaurante / Buffet', url: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1200&auto=format&fit=crop&q=80' },
+  { label: 'Açaí e Sobremesas', url: 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=1200&auto=format&fit=crop&q=80' },
+];
+
+export const SettingsView: React.FC = () => {
+  const {
+    settings,
+    updateSettings,
+    resetTicketCounter,
+    products,
+    clearOrders,
+    clearDatabaseKeepMenu,
+    resetEntireDatabase,
+    exportDatabaseBackup,
+    importDatabaseBackup,
+  } = useStore();
+
+  const [nomeLoja, setNomeLoja] = useState(settings.nomeLoja);
+  const [enderecoLoja, setEnderecoLoja] = useState(settings.enderecoLoja || 'Av. Ana Costa, 123 - Gonzaga, Santos - SP');
+  const [telefoneLoja, setTelefoneLoja] = useState(settings.telefoneLoja || '');
+  const [logoUrl, setLogoUrl] = useState(settings.logoUrl || '');
+  const [bannerUrl, setBannerUrl] = useState(settings.bannerUrl || '');
+  const [mercadoPagoToken, setMercadoPagoToken] = useState(settings.mercadoPagoToken);
+  const [whatsappAtivo, setWhatsappAtivo] = useState(settings.whatsappAtivo);
+  const [evolutionApiUrl, setEvolutionApiUrl] = useState(settings.evolutionApiUrl);
+  const [evolutionApiKey, setEvolutionApiKey] = useState(settings.evolutionApiKey);
+  const [evolutionInstance, setEvolutionInstance] = useState(settings.evolutionInstance);
+
+  const [permitirPreparoAntesPagamento, setPermitirPreparoAntesPagamento] = useState(
+    settings.permitirPreparoAntesPagamento ?? true
+  );
+  const [tempoPreparoMinutos, setTempoPreparoMinutos] = useState<number>(
+    settings.tempoPreparoMinutos ?? 30
+  );
+  const [caixaAceitaPix, setCaixaAceitaPix] = useState(settings.caixaAceitaPix ?? true);
+  const [caixaAceitaDinheiro, setCaixaAceitaDinheiro] = useState(settings.caixaAceitaDinheiro ?? true);
+  const [caixaAceitaCredito, setCaixaAceitaCredito] = useState(settings.caixaAceitaCredito ?? true);
+  const [caixaAceitaDebito, setCaixaAceitaDebito] = useState(settings.caixaAceitaDebito ?? true);
+
+  const [totemAceitaPix, setTotemAceitaPix] = useState(settings.totemAceitaPix ?? true);
+  const [totemAceitaPagarNoCaixa, setTotemAceitaPagarNoCaixa] = useState(settings.totemAceitaPagarNoCaixa ?? true);
+  const [totemTempoInatividadeMinutos, setTotemTempoInatividadeMinutos] = useState<number>(
+    settings.totemTempoInatividadeMinutos ?? 4
+  );
+
+  // Delivery Settings State
+  const [deliveryAceitaPix, setDeliveryAceitaPix] = useState(settings.deliveryAceitaPix ?? true);
+  const [deliveryAceitaDinheiro, setDeliveryAceitaDinheiro] = useState(settings.deliveryAceitaDinheiro ?? true);
+  const [deliveryAceitaCredito, setDeliveryAceitaCredito] = useState(settings.deliveryAceitaCredito ?? true);
+  const [deliveryAceitaDebito, setDeliveryAceitaDebito] = useState(settings.deliveryAceitaDebito ?? true);
+
+  const [deliveryModoRetiradaAtivo, setDeliveryModoRetiradaAtivo] = useState(
+    settings.deliveryModoRetiradaAtivo ?? true
+  );
+  const [autoPreencherEndereco, setAutoPreencherEndereco] = useState(
+    settings.autoPreencherEndereco ?? true
+  );
+  const [pdvAdicionarSemVariacaoUmClique, setPdvAdicionarSemVariacaoUmClique] = useState(
+    settings.pdvAdicionarSemVariacaoUmClique ?? false
+  );
+  const [pdvBuscarClientePorNomeEmBranco, setPdvBuscarClientePorNomeEmBranco] = useState(
+    settings.pdvBuscarClientePorNomeEmBranco ?? true
+  );
+  const [deliveryTaxaFixa, setDeliveryTaxaFixa] = useState(settings.deliveryTaxaFixa ?? 5.0);
+  const [deliveryTempoEstimado, setDeliveryTempoEstimado] = useState(
+    settings.deliveryTempoEstimado ?? '30-45 min'
+  );
+  const [deliveryAceitaAgendamento, setDeliveryAceitaAgendamento] = useState(
+    settings.deliveryAceitaAgendamento ?? true
+  );
+  const [deliveryMinutosAposAberto, setDeliveryMinutosAposAberto] = useState(
+    settings.deliveryMinutosAposAberto ?? 30
+  );
+  const [deliveryMinutosAntesFechar, setDeliveryMinutosAntesFechar] = useState(
+    settings.deliveryMinutosAntesFechar ?? 30
+  );
+  const [deliveryTiers, setDeliveryTiers] = useState<DeliveryRadiusTier[]>(
+    settings.deliveryTiers && settings.deliveryTiers.length > 0
+      ? settings.deliveryTiers
+      : DEFAULT_DELIVERY_TIERS
+  );
+  const [isDeliveryConfigModalOpen, setIsDeliveryConfigModalOpen] = useState(false);
+  const [tierFilterQuery, setTierFilterQuery] = useState('');
+
+  // Printer Settings State
+  const [totemModo, setTotemModo] = useState<TotemPrinterSettings['modo']>(
+    settings.impressoras?.totem?.modo ?? 'botao'
+  );
+  const [totemImpressora, setTotemImpressora] = useState(
+    settings.impressoras?.totem?.impressora ?? 'Impressora Térmica Totem (80mm)'
+  );
+
+  const [pedidosModo, setPedidosModo] = useState<PedidosPrinterSettings['modo']>(
+    settings.impressoras?.pedidos?.modo ?? 'botao'
+  );
+  const [pedidosImpressora, setPedidosImpressora] = useState(
+    settings.impressoras?.pedidos?.impressora ?? 'Impressora Caixa / Pedidos (80mm)'
+  );
+  const [pedidosImprimirAutoPdv, setPedidosImprimirAutoPdv] = useState<boolean>(
+    settings.impressoras?.pedidos?.imprimirAutoPdv ?? settings.imprimirAutoPdv ?? true
+  );
+
+  const [cozinhaModo, setCozinhaModo] = useState<CozinhaPrinterSettings['modo']>(
+    settings.impressoras?.cozinha?.modo ?? 'automatica'
+  );
+  const [cozinhaImpressora, setCozinhaImpressora] = useState(
+    settings.impressoras?.cozinha?.impressora ?? 'Impressora Cozinha (80mm)'
+  );
+  const [cozinhaOcultarValores, setCozinhaOcultarValores] = useState<boolean>(
+    settings.impressoras?.cozinha?.ocultarValores ?? false
+  );
+  const [cozinhaAlertaSonoro, setCozinhaAlertaSonoro] = useState<boolean>(
+    settings.alertaSonoroCozinha ?? settings.impressoras?.cozinha?.alertaSonoro ?? true
+  );
+
+  // Turno Settings State
+  const [turnoAtivo, setTurnoAtivo] = useState(settings.turno?.ativo ?? true);
+  const [horarioInicio, setHorarioInicio] = useState(settings.turno?.horarioInicio ?? '18:30');
+  const [horarioFim, setHorarioFim] = useState(settings.turno?.horarioFim ?? '00:30');
+  const [diasSemana, setDiasSemana] = useState(
+    settings.turno?.diasSemana ?? {
+      domingo: true,
+      segunda: true,
+      terca: true,
+      quarta: true,
+      quinta: true,
+      sexta: true,
+      sabado: true,
+    }
+  );
+
+  // Múltiplos Turnos State
+  const [turnos, setTurnos] = useState<ShiftItem[]>(() => {
+    if (settings.turno?.turnos && settings.turno.turnos.length > 0) {
+      return settings.turno.turnos;
+    }
+    return [
+      {
+        id: 'turno-1',
+        nome: 'Turno Principal (Noturno)',
+        ativo: settings.turno?.ativo ?? true,
+        horarioInicio: settings.turno?.horarioInicio ?? '18:30',
+        horarioFim: settings.turno?.horarioFim ?? '00:30',
+        diasSemana: settings.turno?.diasSemana ?? {
+          domingo: true,
+          segunda: true,
+          terca: true,
+          quarta: true,
+          quinta: true,
+          sexta: true,
+          sabado: true,
+        },
+      },
+      {
+        id: 'turno-2',
+        nome: 'Turno Almoço (Segunda a Sexta)',
+        ativo: false,
+        horarioInicio: '11:30',
+        horarioFim: '15:00',
+        diasSemana: {
+          domingo: false,
+          segunda: true,
+          terca: true,
+          quarta: true,
+          quinta: true,
+          sexta: true,
+          sabado: false,
+        },
+      },
+    ];
+  });
+
+  // Modal State para Turno
+  const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
+  const [editingShift, setEditingShift] = useState<ShiftItem | null>(null);
+  const [shiftNome, setShiftNome] = useState('');
+  const [shiftTipo, setShiftTipo] = useState<'normal' | 'especial'>('normal');
+  const [shiftHorarioInicio, setShiftHorarioInicio] = useState('18:00');
+  const [shiftHorarioFim, setShiftHorarioFim] = useState('23:00');
+  const [shiftAtivo, setShiftAtivo] = useState(true);
+  const [shiftProdutosIds, setShiftProdutosIds] = useState<string[]>([]);
+  const [shiftDiasSemana, setShiftDiasSemana] = useState({
+    domingo: true,
+    segunda: true,
+    terca: true,
+    quarta: true,
+    quinta: true,
+    sexta: true,
+    sabado: true,
+  });
+
+  // Pausas Programadas State
+  const [pausasProgramadas, setPausasProgramadas] = useState<ScheduledPause[]>(() => {
+    if (settings.turno?.pausasProgramadas && settings.turno.pausasProgramadas.length > 0) {
+      return settings.turno.pausasProgramadas;
+    }
+    return [
+      {
+        id: 'pausa-1',
+        titulo: 'Pausa Almoço da Equipe',
+        tipo: 'intervalo_horario',
+        recorrente: true,
+        diaSemana: 'todos',
+        horarioInicio: '15:00',
+        horarioFim: '17:00',
+        ativo: false,
+      },
+    ];
+  });
+
+  // Modal State para Pausa Programada
+  const [isPauseModalOpen, setIsPauseModalOpen] = useState(false);
+  const [editingPause, setEditingPause] = useState<ScheduledPause | null>(null);
+  const [pauseTitulo, setPauseTitulo] = useState('');
+  const [pauseTipo, setPauseTipo] = useState<'dia_inteiro' | 'intervalo_horario'>('intervalo_horario');
+  const [pauseRecorrente, setPauseRecorrente] = useState(true);
+  const [pauseDiaSemana, setPauseDiaSemana] = useState<
+    'todos' | 'domingo' | 'segunda' | 'terca' | 'quarta' | 'quinta' | 'sexta' | 'sabado'
+  >('todos');
+  const [pauseDataEspecifica, setPauseDataEspecifica] = useState('');
+  const [pauseHorarioInicio, setPauseHorarioInicio] = useState('15:00');
+  const [pauseHorarioFim, setPauseHorarioFim] = useState('17:00');
+  const [pauseAtivo, setPauseAtivo] = useState(true);
+
+  // Turno Handlers
+  const handleOpenShiftModal = (shift?: ShiftItem) => {
+    if (shift) {
+      setEditingShift(shift);
+      setShiftNome(shift.nome);
+      setShiftTipo(shift.tipo || 'normal');
+      setShiftHorarioInicio(shift.horarioInicio);
+      setShiftHorarioFim(shift.horarioFim);
+      setShiftAtivo(shift.ativo);
+      setShiftDiasSemana(shift.diasSemana);
+      setShiftProdutosIds(shift.produtosIds || []);
+    } else {
+      setEditingShift(null);
+      setShiftNome('');
+      setShiftTipo('normal');
+      setShiftHorarioInicio('11:30');
+      setShiftHorarioFim('15:00');
+      setShiftAtivo(true);
+      setShiftDiasSemana({
+        domingo: true,
+        segunda: true,
+        terca: true,
+        quarta: true,
+        quinta: true,
+        sexta: true,
+        sabado: true,
+      });
+      setShiftProdutosIds([]);
+    }
+    setIsShiftModalOpen(true);
+  };
+
+  const handleSaveShift = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shiftNome.trim()) {
+      alert('Por favor, informe o nome do turno.');
+      return;
+    }
+
+    if (shiftTipo === 'especial' && shiftProdutosIds.length === 0) {
+      if (!confirm('Atenção: Nenhum produto foi selecionado para este Turno Especial. Deseja salvar mesmo assim?')) {
+        return;
+      }
+    }
+
+    if (editingShift) {
+      setTurnos((prev) =>
+        prev.map((t) =>
+          t.id === editingShift.id
+            ? {
+                ...t,
+                nome: shiftNome,
+                tipo: shiftTipo,
+                horarioInicio: shiftHorarioInicio,
+                horarioFim: shiftHorarioFim,
+                ativo: shiftAtivo,
+                diasSemana: shiftDiasSemana,
+                produtosIds: shiftProdutosIds,
+              }
+            : t
+        )
+      );
+    } else {
+      const newShift: ShiftItem = {
+        id: 'shift-' + Date.now(),
+        nome: shiftNome,
+        tipo: shiftTipo,
+        horarioInicio: shiftHorarioInicio,
+        horarioFim: shiftHorarioFim,
+        ativo: shiftAtivo,
+        diasSemana: shiftDiasSemana,
+        produtosIds: shiftProdutosIds,
+      };
+      setTurnos((prev) => [...prev, newShift]);
+    }
+
+    setIsShiftModalOpen(false);
+  };
+
+  const handleDeleteShift = (id: string) => {
+    if (turnos.length <= 1) {
+      alert('Você precisa ter pelo menos um turno configurado.');
+      return;
+    }
+    if (confirm('Deseja excluir este turno de trabalho?')) {
+      setTurnos((prev) => prev.filter((t) => t.id !== id));
+    }
+  };
+
+  const handleToggleShiftAtivo = (id: string) => {
+    setTurnos((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, ativo: !t.ativo } : t))
+    );
+  };
+
+  // Pausa Programada Handlers
+  const handleOpenPauseModal = (pause?: ScheduledPause) => {
+    if (pause) {
+      setEditingPause(pause);
+      setPauseTitulo(pause.titulo);
+      setPauseTipo(pause.tipo);
+      setPauseRecorrente(pause.recorrente);
+      setPauseDiaSemana(pause.diaSemana || 'todos');
+      setPauseDataEspecifica(pause.dataEspecifica || '');
+      setPauseHorarioInicio(pause.horarioInicio || '15:00');
+      setPauseHorarioFim(pause.horarioFim || '17:00');
+      setPauseAtivo(pause.ativo);
+    } else {
+      setEditingPause(null);
+      setPauseTitulo('');
+      setPauseTipo('intervalo_horario');
+      setPauseRecorrente(true);
+      setPauseDiaSemana('todos');
+      setPauseDataEspecifica('');
+      setPauseHorarioInicio('15:00');
+      setPauseHorarioFim('17:00');
+      setPauseAtivo(true);
+    }
+    setIsPauseModalOpen(true);
+  };
+
+  const handleSavePause = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pauseTitulo.trim()) {
+      alert('Por favor, informe um título ou motivo para a pausa.');
+      return;
+    }
+
+    if (editingPause) {
+      setPausasProgramadas((prev) =>
+        prev.map((p) =>
+          p.id === editingPause.id
+            ? {
+                ...p,
+                titulo: pauseTitulo,
+                tipo: pauseTipo,
+                recorrente: pauseRecorrente,
+                diaSemana: pauseDiaSemana,
+                dataEspecifica: pauseDataEspecifica,
+                horarioInicio: pauseHorarioInicio,
+                horarioFim: pauseHorarioFim,
+                ativo: pauseAtivo,
+              }
+            : p
+        )
+      );
+    } else {
+      const newPause: ScheduledPause = {
+        id: 'pause-' + Date.now(),
+        titulo: pauseTitulo,
+        tipo: pauseTipo,
+        recorrente: pauseRecorrente,
+        diaSemana: pauseDiaSemana,
+        dataEspecifica: pauseDataEspecifica,
+        horarioInicio: pauseHorarioInicio,
+        horarioFim: pauseHorarioFim,
+        ativo: pauseAtivo,
+      };
+      setPausasProgramadas((prev) => [...prev, newPause]);
+    }
+    setIsPauseModalOpen(false);
+  };
+
+  const handleDeletePause = (id: string) => {
+    if (confirm('Deseja excluir esta pausa programada?')) {
+      setPausasProgramadas((prev) => prev.filter((p) => p.id !== id));
+    }
+  };
+
+  const handleTogglePauseAtiva = (id: string) => {
+    setPausasProgramadas((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, ativo: !p.ativo } : p))
+    );
+  };
+
+  // Accordion Collapse state
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    loja: false,
+    entrega: true,
+    caixa_cozinha: false,
+    impressoras: false,
+    turno: false,
+    integracoes: false,
+    banco_dados: true,
+  });
+
+  const toggleSection = (sectionKey: string) => {
+    setOpenSections((prev) => ({
+      ...prev,
+      [sectionKey]: !prev[sectionKey],
+    }));
+  };
+
+  const expandAll = () => {
+    setOpenSections({
+      loja: true,
+      entrega: true,
+      caixa_cozinha: true,
+      impressoras: true,
+      turno: true,
+      integracoes: true,
+      banco_dados: true,
+    });
+  };
+
+  const collapseAll = () => {
+    setOpenSections({
+      loja: false,
+      entrega: false,
+      caixa_cozinha: false,
+      impressoras: false,
+      turno: false,
+      integracoes: false,
+      banco_dados: false,
+    });
+  };
+
+  const [savedSuccess, setSavedSuccess] = useState(false);
+
+  // Sync settings when loaded or changed externally
+  useEffect(() => {
+    if (settings.logoUrl !== undefined) setLogoUrl(settings.logoUrl);
+    if (settings.bannerUrl !== undefined) setBannerUrl(settings.bannerUrl);
+    if (settings.nomeLoja !== undefined) setNomeLoja(settings.nomeLoja);
+    if (settings.enderecoLoja !== undefined) setEnderecoLoja(settings.enderecoLoja);
+    if (settings.telefoneLoja !== undefined) setTelefoneLoja(settings.telefoneLoja);
+  }, [settings.logoUrl, settings.bannerUrl, settings.nomeLoja, settings.enderecoLoja, settings.telefoneLoja]);
+
+  const compressImage = (file: File, maxWidth: number, maxHeight: number, quality = 0.85): Promise<string> => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = e.target?.result as string;
+        const img = new Image();
+        img.onload = () => {
+          let width = img.width;
+          let height = img.height;
+
+          if (width > maxWidth) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+          }
+          if (height > maxHeight) {
+            width = Math.round((width * maxHeight) / height);
+            height = maxHeight;
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(dataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+      };
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleLogoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (file.size > 10 * 1024 * 1024) {
+        alert('A imagem excede 10MB. Por favor, selecione uma imagem menor.');
+        return;
+      }
+      try {
+        const compressed = await compressImage(file, 350, 350, 0.85);
+        setLogoUrl(compressed);
+      } catch {
+        const reader = new FileReader();
+        reader.onloadend = () => setLogoUrl(reader.result as string);
+        reader.readAsDataURL(file);
+      }
+    }
+  };
+
+  const handleBannerFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (file.size > 10 * 1024 * 1024) {
+        alert('A imagem excede 10MB. Por favor, selecione uma imagem menor.');
+        return;
+      }
+      try {
+        const compressed = await compressImage(file, 1200, 450, 0.82);
+        setBannerUrl(compressed);
+      } catch {
+        const reader = new FileReader();
+        reader.onloadend = () => setBannerUrl(reader.result as string);
+        reader.readAsDataURL(file);
+      }
+    }
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateSettings({
+      nomeLoja,
+      enderecoLoja,
+      telefoneLoja,
+      logoUrl,
+      bannerUrl,
+      mercadoPagoToken,
+      whatsappAtivo,
+      evolutionApiUrl,
+      evolutionApiKey,
+      evolutionInstance,
+      tempoPreparoMinutos: Number(tempoPreparoMinutos) || 30,
+      permitirPreparoAntesPagamento,
+      caixaAceitaPix,
+      caixaAceitaDinheiro,
+      caixaAceitaCredito,
+      caixaAceitaDebito,
+      totemAceitaPix,
+      totemAceitaPagarNoCaixa,
+      totemTempoInatividadeMinutos: Number(totemTempoInatividadeMinutos) || 4,
+      deliveryAceitaPix,
+      deliveryAceitaDinheiro,
+      deliveryAceitaCredito,
+      deliveryAceitaDebito,
+      deliveryModoRetiradaAtivo,
+      autoPreencherEndereco,
+      pdvAdicionarSemVariacaoUmClique,
+      pdvBuscarClientePorNomeEmBranco,
+      deliveryTaxaFixa: Number(deliveryTaxaFixa) || 0,
+      deliveryTempoEstimado,
+      deliveryTiers,
+      deliveryAceitaAgendamento,
+      deliveryMinutosAposAberto: Number(deliveryMinutosAposAberto) || 0,
+      deliveryMinutosAntesFechar: Number(deliveryMinutosAntesFechar) || 0,
+      alertaSonoroCozinha: cozinhaAlertaSonoro,
+      imprimirAutoPdv: pedidosImprimirAutoPdv,
+      impressoras: {
+        totem: { modo: totemModo, impressora: totemImpressora },
+        pedidos: {
+          modo: pedidosModo,
+          impressora: pedidosImpressora,
+          imprimirAutoPdv: pedidosImprimirAutoPdv,
+        },
+        cozinha: {
+          modo: cozinhaModo,
+          impressora: cozinhaImpressora,
+          ocultarValores: cozinhaOcultarValores,
+          alertaSonoro: cozinhaAlertaSonoro,
+        },
+      },
+      turno: {
+        ativo: turnoAtivo,
+        horarioInicio: turnos.find((t) => t.ativo)?.horarioInicio || horarioInicio,
+        horarioFim: turnos.find((t) => t.ativo)?.horarioFim || horarioFim,
+        diasSemana: turnos.find((t) => t.ativo)?.diasSemana || diasSemana,
+        turnos,
+        pausasProgramadas,
+      },
+    });
+
+    setSavedSuccess(true);
+    setTimeout(() => setSavedSuccess(false), 2500);
+  };
+
+  const nextSenhaFormatted = `#${String(settings.contadorSenha).padStart(3, '0')}`;
+
+  return (
+    <div className="p-8 space-y-6 max-w-5xl mx-auto pb-24">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-serif font-bold text-stone-900 tracking-tight">Configurações</h1>
+          <p className="text-stone-500 text-xs font-medium mt-1">
+            Ajustes gerais do sistema, pagamentos, impressoras e turnos
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center bg-stone-100 p-1 rounded-lg border border-stone-200">
+            <button
+              type="button"
+              onClick={expandAll}
+              className="px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 hover:text-stone-900 hover:bg-white rounded-md transition-all flex items-center gap-1"
+              title="Expandir todas as seções"
+            >
+              <Maximize2 size={13} />
+              <span className="hidden md:inline">Expandir</span>
+            </button>
+            <button
+              type="button"
+              onClick={collapseAll}
+              className="px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 hover:text-stone-900 hover:bg-white rounded-md transition-all flex items-center gap-1"
+              title="Recolher todas as seções"
+            >
+              <Minimize2 size={13} />
+              <span className="hidden md:inline">Recolher</span>
+            </button>
+          </div>
+
+          <button
+            onClick={handleSave}
+            className="bg-[#D94B2B] hover:bg-[#B83214] text-white font-semibold text-xs px-5 py-2.5 rounded-lg transition-all shadow-2xs flex items-center gap-2 uppercase tracking-wider shrink-0"
+          >
+            {savedSuccess ? <Check size={16} /> : <Save size={16} />}
+            {savedSuccess ? 'Salvo!' : 'Salvar Alterações'}
+          </button>
+        </div>
+      </div>
+
+      <form onSubmit={handleSave} className="space-y-4">
+        {/* Section 1: Dados da Loja */}
+        <div className="bg-white rounded-xl border border-stone-200/90 overflow-hidden shadow-2xs transition-all">
+          <button
+            type="button"
+            onClick={() => toggleSection('loja')}
+            className="w-full text-left p-5 flex items-center justify-between hover:bg-[#FAF8F5] transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-[#FAF8F5] text-stone-800 border border-stone-200 flex items-center justify-center shrink-0 shadow-2xs">
+                <Store size={19} />
+              </div>
+              <div>
+                <h2 className="text-base font-serif font-bold text-stone-900">Dados da Loja</h2>
+                <p className="text-xs text-stone-500">Informações básicas exibidas no totem e contador de senhas</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-stone-500 bg-stone-100 px-2.5 py-1 rounded-md hidden sm:inline-block">
+                {nomeLoja || 'Sem nome'}
+              </span>
+              <div className="w-8 h-8 rounded-lg border border-stone-200 flex items-center justify-center text-stone-500 bg-white">
+                {openSections.loja ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </div>
+            </div>
+          </button>
+
+          {openSections.loja && (
+            <div className="p-6 pt-2 border-t border-stone-100 space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                    Nome da Loja
+                  </label>
+                  <input
+                    type="text"
+                    value={nomeLoja}
+                    onChange={(e) => setNomeLoja(e.target.value)}
+                    placeholder="Ex: Hora do Lanche"
+                    className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-medium text-stone-900 text-sm focus:outline-hidden focus:border-[#D94B2B] bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                    Telefone / WhatsApp da Loja
+                  </label>
+                  <input
+                    type="text"
+                    value={telefoneLoja}
+                    onChange={(e) => setTelefoneLoja(e.target.value)}
+                    placeholder="Ex: (13) 99876-5432"
+                    className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-medium text-stone-900 text-sm focus:outline-hidden focus:border-[#D94B2B] bg-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                  Endereço da Loja
+                </label>
+                <input
+                  type="text"
+                  value={enderecoLoja}
+                  onChange={(e) => setEnderecoLoja(e.target.value)}
+                  placeholder="Ex: Av. Ana Costa, 123 - Gonzaga, Santos - SP"
+                  className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-medium text-stone-900 text-sm focus:outline-hidden focus:border-[#D94B2B] bg-white"
+                />
+                <p className="text-[11px] text-stone-500 mt-1">
+                  Exibido no botão "Sobre" do Cardápio Delivery para os clientes visualizarem a localização da loja.
+                </p>
+              </div>
+
+              {/* Logo da Loja Upload */}
+              <div className="bg-[#FAF8F5] p-4 rounded-xl border border-stone-200/90 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="block text-xs font-bold text-stone-800 uppercase tracking-wider flex items-center gap-1.5">
+                      <ImageIcon size={15} className="text-[#D94B2B]" />
+                      Logo da Loja
+                    </label>
+                    <p className="text-[11px] text-stone-500 mt-0.5">
+                      Exibido no cabeçalho do Totem, Delivery e Comprovantes (Recomendado: Quadrado 200x200px)
+                    </p>
+                  </div>
+                  {logoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setLogoUrl('')}
+                      className="text-red-600 hover:text-red-700 text-xs font-semibold flex items-center gap-1 bg-red-50 hover:bg-red-100 px-2.5 py-1 rounded-lg border border-red-200 transition-colors"
+                    >
+                      <Trash2 size={13} /> Remover Logo
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                  {/* Logo Preview */}
+                  <div className="relative shrink-0">
+                    {logoUrl ? (
+                      <div className="w-20 h-20 rounded-xl overflow-hidden border-2 border-stone-300 shadow-xs bg-white relative group">
+                        <img src={logoUrl} alt="Logo da Loja" className="w-full h-full object-cover" />
+                      </div>
+                    ) : (
+                      <div className="w-20 h-20 rounded-xl border-2 border-dashed border-stone-300 bg-stone-100 flex flex-col items-center justify-center text-stone-400">
+                        <ImageIcon size={24} />
+                        <span className="text-[10px] font-semibold mt-1">Sem Logo</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Upload Controls */}
+                  <div className="space-y-2 flex-1 w-full">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="bg-white hover:bg-stone-50 text-stone-800 border border-stone-300 font-bold text-xs px-3.5 py-2 rounded-lg cursor-pointer transition-colors shadow-2xs flex items-center gap-1.5">
+                        <Upload size={14} className="text-[#D94B2B]" />
+                        <span>Upload do Computador</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleLogoFileUpload}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-stone-400">
+                        <LinkIcon size={13} />
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Ou cole a URL direta da imagem da logo..."
+                        value={logoUrl}
+                        onChange={(e) => setLogoUrl(e.target.value)}
+                        className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs text-stone-800 bg-white focus:outline-none focus:ring-1 focus:ring-[#D94B2B]"
+                      />
+                    </div>
+
+                    {/* Modelos de exemplo */}
+                    <div className="flex items-center gap-1.5 pt-1 overflow-x-auto scrollbar-none">
+                      <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider shrink-0">Exemplos:</span>
+                      {SAMPLE_LOGOS.map((sample, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setLogoUrl(sample.url)}
+                          className="text-[10px] bg-white hover:bg-stone-100 text-stone-700 px-2 py-0.5 rounded border border-stone-200 transition-colors shrink-0"
+                        >
+                          {sample.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Banner do Cardápio Upload */}
+              <div className="bg-[#FAF8F5] p-4 rounded-xl border border-stone-200/90 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="block text-xs font-bold text-stone-800 uppercase tracking-wider flex items-center gap-1.5">
+                      <Sparkles size={15} className="text-[#D94B2B]" />
+                      Banner de Destaque dos Cardápios
+                    </label>
+                    <p className="text-[11px] text-stone-500 mt-0.5">
+                      Imagem de capa exibida no topo do Cardápio Delivery e no Totem de Autoatendimento (Recomendado: 1200x350px)
+                    </p>
+                  </div>
+                  {bannerUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setBannerUrl('')}
+                      className="text-red-600 hover:text-red-700 text-xs font-semibold flex items-center gap-1 bg-red-50 hover:bg-red-100 px-2.5 py-1 rounded-lg border border-red-200 transition-colors"
+                    >
+                      <Trash2 size={13} /> Remover Banner
+                    </button>
+                  )}
+                </div>
+
+                {/* Banner Live Preview Simulation */}
+                <div className="relative w-full h-32 sm:h-40 rounded-xl overflow-hidden border border-stone-300 shadow-2xs bg-stone-900 flex items-end p-4 text-white">
+                  {bannerUrl ? (
+                    <>
+                      <img src={bannerUrl} alt="Banner do Cardápio" className="absolute inset-0 w-full h-full object-cover" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
+                    </>
+                  ) : (
+                    <div className="absolute inset-0 bg-gradient-to-r from-amber-900 via-stone-900 to-amber-950 flex flex-col items-center justify-center text-amber-200/60 p-4 text-center">
+                      <ImageIcon size={32} />
+                      <span className="text-xs font-semibold mt-1">Nenhum banner personalizado (Será usado o padrão)</span>
+                    </div>
+                  )}
+
+                  <div className="relative z-10 flex items-center gap-3">
+                    {logoUrl ? (
+                      <img src={logoUrl} alt="Logo" className="w-10 h-10 rounded-lg object-cover border border-white/80 shadow-md bg-white shrink-0" />
+                    ) : (
+                      <div className="w-10 h-10 rounded-lg bg-amber-500 text-stone-900 font-serif font-bold text-sm flex items-center justify-center shadow-md shrink-0">
+                        {nomeLoja ? nomeLoja.slice(0, 2).toUpperCase() : 'HL'}
+                      </div>
+                    )}
+                    <div>
+                      <h4 className="font-serif font-bold text-sm sm:text-base text-white leading-tight drop-shadow-sm">
+                        {nomeLoja || 'Sua Loja'}
+                      </h4>
+                      <p className="text-[10px] text-stone-200 font-medium drop-shadow-xs">
+                        Preview no Cardápio Digital & Totem
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Banner Upload Controls */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="bg-white hover:bg-stone-50 text-stone-800 border border-stone-300 font-bold text-xs px-3.5 py-2 rounded-lg cursor-pointer transition-colors shadow-2xs flex items-center gap-1.5">
+                      <Upload size={14} className="text-[#D94B2B]" />
+                      <span>Upload de Banner do Computador</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleBannerFileUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-stone-400">
+                      <LinkIcon size={13} />
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Ou cole a URL direta da imagem do banner..."
+                      value={bannerUrl}
+                      onChange={(e) => setBannerUrl(e.target.value)}
+                      className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs text-stone-800 bg-white focus:outline-none focus:ring-1 focus:ring-[#D94B2B]"
+                    />
+                  </div>
+
+                  {/* Modelos de exemplo do Banner */}
+                  <div className="flex items-center gap-1.5 pt-1 overflow-x-auto scrollbar-none">
+                    <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider shrink-0">Exemplos:</span>
+                    {SAMPLE_BANNERS.map((sample, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setBannerUrl(sample.url)}
+                        className="text-[10px] bg-white hover:bg-stone-100 text-stone-700 px-2 py-0.5 rounded border border-stone-200 transition-colors shrink-0"
+                      >
+                        {sample.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                  Contador de Senhas Atual
+                </label>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="number"
+                    value={settings.contadorSenha}
+                    readOnly
+                    className="w-32 px-3.5 py-2 rounded-lg border border-stone-200 bg-[#FAF8F5] font-serif font-bold text-stone-900 text-base"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirm('Tem certeza que deseja zerar o contador de senhas para 1?')) {
+                        resetTicketCounter();
+                      }
+                    }}
+                    className="px-4 py-2 rounded-lg border border-stone-300 text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors"
+                  >
+                    Zerar Contador
+                  </button>
+                </div>
+                <p className="text-[11px] text-stone-400 mt-1">A próxima senha será: {nextSenhaFormatted}</p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Section: Configurações de entrega */}
+        <div className="bg-white rounded-xl border border-stone-200/90 overflow-hidden shadow-2xs transition-all">
+          <button
+            type="button"
+            onClick={() => toggleSection('entrega')}
+            className="w-full text-left p-5 flex items-center justify-between hover:bg-[#FAF8F5] transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 flex items-center justify-center shrink-0 shadow-2xs">
+                <Truck size={19} />
+              </div>
+              <div>
+                <h2 className="text-base font-serif font-bold text-stone-900">Configurações de entrega</h2>
+                <p className="text-xs text-stone-500">
+                  Localização da loja no mapa, áreas de cobertura por raio, tempo estimado e taxa de frete
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-amber-900 bg-amber-100 px-2.5 py-1 rounded-md hidden sm:inline-block border border-amber-200">
+                {deliveryTiers.length} Raios Configurados
+              </span>
+              <div className="w-8 h-8 rounded-lg border border-stone-200 flex items-center justify-center text-stone-500 bg-white">
+                {openSections.entrega ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </div>
+            </div>
+          </button>
+
+          {openSections.entrega && (
+            <div className="p-6 pt-2 border-t border-stone-100 space-y-6">
+              {/* Map & Config Button Container */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* Store Address info & Config button */}
+                <div className="lg:col-span-5 space-y-4">
+                  <div className="p-4 rounded-xl bg-stone-50 border border-stone-200/90 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-stone-800 uppercase tracking-wider flex items-center gap-1.5">
+                        <MapPin size={15} className="text-[#D94B2B]" />
+                        Endereço Central da Loja
+                      </span>
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200">
+                        Ponto Zero
+                      </span>
+                    </div>
+
+                    <p className="text-stone-900 font-bold text-sm leading-snug">
+                      {enderecoLoja || 'Av. Ana Costa, 123 - Gonzaga, Santos - SP'}
+                    </p>
+
+                    <p className="text-[11px] text-stone-500 leading-relaxed">
+                      O mapa ao lado centraliza automaticamente o endereço da loja. Clique no botão abaixo para ajustar a tabela de Raio (km), Tempo Estimado (min) e Taxa (R$).
+                    </p>
+
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsDeliveryConfigModalOpen(true)}
+                        className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-2xs transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+                      >
+                        <Sliders size={15} />
+                        <span>Configurar Raio, Tempo e Taxa ({deliveryTiers.length} faixas)</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Summary Stats */}
+                  <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                    <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-200/80">
+                      <span className="block text-[10px] font-bold text-stone-500 uppercase">Raio Mínimo</span>
+                      <span className="font-extrabold text-amber-900 text-sm">
+                        {deliveryTiers[0]?.distanciaKm ?? 0.5} km
+                      </span>
+                    </div>
+                    <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-200/80">
+                      <span className="block text-[10px] font-bold text-stone-500 uppercase">Raio Máximo</span>
+                      <span className="font-extrabold text-amber-900 text-sm">
+                        {deliveryTiers[deliveryTiers.length - 1]?.distanciaKm ?? 15} km
+                      </span>
+                    </div>
+                    <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-200/80">
+                      <span className="block text-[10px] font-bold text-stone-500 uppercase">Taxa Inicial</span>
+                      <span className="font-extrabold text-amber-900 text-sm">
+                        R$ {(deliveryTiers[0]?.taxa ?? 3.99).toFixed(2).replace('.', ',')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Map Display */}
+                <div className="lg:col-span-7 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-stone-800 uppercase tracking-wider flex items-center gap-1.5">
+                      <Compass size={15} className="text-amber-700" />
+                      Mapa Centralizado na Loja
+                    </label>
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                        enderecoLoja || 'Av. Ana Costa, 123, Santos - SP'
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-bold text-amber-800 hover:text-amber-900 flex items-center gap-1 hover:underline"
+                    >
+                      <Navigation size={12} />
+                      <span>Abrir no Google Maps</span>
+                    </a>
+                  </div>
+
+                  <div className="relative w-full h-64 sm:h-72 rounded-2xl overflow-hidden border border-stone-300 shadow-2xs bg-stone-100">
+                    <iframe
+                      title="Mapa do Endereço da Loja"
+                      width="100%"
+                      height="100%"
+                      style={{ border: 0 }}
+                      loading="lazy"
+                      allowFullScreen
+                      src={`https://maps.google.com/maps?q=${encodeURIComponent(
+                        enderecoLoja || 'Av. Ana Costa, 123, Santos - SP'
+                      )}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
+                    />
+                    <div className="absolute top-3 left-3 bg-stone-900/90 text-white px-3 py-1.5 rounded-xl text-[11px] font-bold shadow-md backdrop-blur-xs flex items-center gap-1.5 border border-amber-500/30">
+                      <MapPin size={13} className="text-amber-400" />
+                      <span>Loja Centralizada</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Tiers List Preview */}
+              <div className="space-y-3 pt-3 border-t border-stone-100">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-stone-900 uppercase tracking-wider flex items-center gap-1.5">
+                      <Truck size={14} className="text-amber-700" />
+                      Tabela de Raio, Tempo e Taxa ({deliveryTiers.length} faixas)
+                    </h3>
+                    <p className="text-[11px] text-stone-500">Valores cobrados com base na distância de entrega em relação à loja</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsDeliveryConfigModalOpen(true)}
+                    className="px-3.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Settings2 size={14} />
+                    <span>Configurar Tabela</span>
+                  </button>
+                </div>
+
+                {/* Table Preview */}
+                <div className="max-h-56 overflow-y-auto rounded-xl border border-stone-200 bg-stone-50/50 scrollbar-thin">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-stone-100 text-stone-700 font-bold uppercase text-[10px] tracking-wider sticky top-0 z-10 border-b border-stone-200">
+                      <tr>
+                        <th className="px-4 py-2.5">Raio de Cobertura</th>
+                        <th className="px-4 py-2.5">Tempo Estimado</th>
+                        <th className="px-4 py-2.5 text-right">Taxa de Frete</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-200/70 text-stone-800 font-medium">
+                      {deliveryTiers.map((tier, idx) => (
+                        <tr key={idx} className="hover:bg-amber-50/50 transition-colors">
+                          <td className="px-4 py-2 font-bold text-stone-900">{tier.distanciaKm} km</td>
+                          <td className="px-4 py-2">{tier.tempoMin} min</td>
+                          <td className="px-4 py-2 text-right font-extrabold text-amber-900">
+                            R$ {tier.taxa.toFixed(2).replace('.', ',')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Section 2: Fluxo do Caixa & Preparo na Cozinha */}
+        <div className="bg-white rounded-xl border border-stone-200/90 overflow-hidden shadow-2xs transition-all">
+          <button
+            type="button"
+            onClick={() => toggleSection('caixa_cozinha')}
+            className="w-full text-left p-5 flex items-center justify-between hover:bg-[#FAF8F5] transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-[#FAF8F5] text-stone-800 border border-stone-200 flex items-center justify-center shrink-0 shadow-2xs">
+                <ChefHat size={19} />
+              </div>
+              <div>
+                <h2 className="text-base font-serif font-bold text-stone-900">Fluxo do Caixa & Preparo na Cozinha</h2>
+                <p className="text-xs text-stone-500">
+                  Configure agilização de preparo e formas de pagamento no Caixa e Totem
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-stone-500 bg-stone-100 px-2.5 py-1 rounded-md hidden sm:inline-block">
+                {permitirPreparoAntesPagamento ? 'Preparo Imediato ON' : 'Preparo Pós-Pagamento'}
+              </span>
+              <div className="w-8 h-8 rounded-lg border border-stone-200 flex items-center justify-center text-stone-500 bg-white">
+                {openSections.caixa_cozinha ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </div>
+            </div>
+          </button>
+
+          {openSections.caixa_cozinha && (
+            <div className="p-6 pt-2 border-t border-stone-100 space-y-5">
+              {/* Toggle: Permitir preparo antes do pagamento */}
+              <div className="flex items-center justify-between p-4 bg-[#FAF8F5] rounded-xl border border-stone-200/80">
+                <div className="space-y-0.5 pr-4">
+                  <span className="block text-xs font-serif font-bold text-stone-900">
+                    Permitir preparo na cozinha antes do pagamento (Pagar no Caixa)
+                  </span>
+                  <span className="block text-[11px] text-stone-500 leading-relaxed">
+                    Quando ativado, os pedidos que optam por "Pagar no Caixa" são enviados imediatamente para a tela da cozinha para agilizar a preparação. O pagamento é realizado ao retirar o pedido no caixa.
+                  </span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={permitirPreparoAntesPagamento}
+                    onChange={(e) => setPermitirPreparoAntesPagamento(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-stone-900"></div>
+                </label>
+              </div>
+
+              {/* Tempo Padrão de Preparo */}
+              <div className="p-4 bg-amber-50/70 rounded-xl border border-amber-200/90 space-y-2">
+                <label className="block text-xs font-serif font-bold text-stone-900 flex items-center gap-2">
+                  <Clock size={16} className="text-amber-700" />
+                  <span>Tempo Padrão de Preparo (minutos)</span>
+                </label>
+                <p className="text-[11px] text-stone-600 leading-relaxed">
+                  Tempo estimado para o preparo dos pedidos. Usado para calcular o <strong>mostrador de atraso</strong> em pedidos em andamento e para mover <strong>pedidos agendados para a aba Novos Pedidos</strong> no momento exato do preparo.
+                </p>
+                <div className="flex items-center gap-3 pt-1">
+                  <input
+                    type="number"
+                    min="5"
+                    max="180"
+                    step="5"
+                    value={tempoPreparoMinutos}
+                    onChange={(e) => setTempoPreparoMinutos(parseInt(e.target.value) || 30)}
+                    className="w-32 px-3 py-1.5 rounded-lg border border-amber-300 font-bold text-stone-900 text-sm focus:outline-none focus:border-amber-600 bg-white"
+                  />
+                  <span className="text-xs font-bold text-stone-700">minutos</span>
+                </div>
+              </div>
+
+              {/* Formas de pagamento aceitas no Caixa */}
+              <div className="space-y-2 pt-2">
+                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                  Formas de Pagamento Aceitas no Caixa
+                </label>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  <label className="flex items-center gap-2.5 p-3 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={caixaAceitaDinheiro}
+                      onChange={(e) => setCaixaAceitaDinheiro(e.target.checked)}
+                      className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                      <Banknote size={15} className="text-emerald-700" /> Dinheiro
+                    </div>
+                  </label>
+
+                  <label className="flex items-center gap-2.5 p-3 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={caixaAceitaPix}
+                      onChange={(e) => setCaixaAceitaPix(e.target.checked)}
+                      className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                      <QrCode size={15} className="text-emerald-700" /> PIX (Caixa)
+                    </div>
+                  </label>
+
+                  <label className="flex items-center gap-2.5 p-3 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={caixaAceitaCredito}
+                      onChange={(e) => setCaixaAceitaCredito(e.target.checked)}
+                      className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                      <CreditCard size={15} className="text-blue-700" /> C. Crédito
+                    </div>
+                  </label>
+
+                  <label className="flex items-center gap-2.5 p-3 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={caixaAceitaDebito}
+                      onChange={(e) => setCaixaAceitaDebito(e.target.checked)}
+                      className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                      <CreditCard size={15} className="text-purple-700" /> C. Débito
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              {/* Formas de Pagamento Aceitas no Totem */}
+              <div className="space-y-2 pt-4 border-t border-stone-200/80">
+                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                  Formas de Pagamento Aceitas no Totem
+                </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <label className="flex items-center gap-2.5 p-3 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={totemAceitaPix}
+                      onChange={(e) => setTotemAceitaPix(e.target.checked)}
+                      className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                      <QrCode size={15} className="text-emerald-700" /> PIX
+                    </div>
+                  </label>
+
+                  <label className="flex items-center gap-2.5 p-3 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={totemAceitaPagarNoCaixa}
+                      onChange={(e) => setTotemAceitaPagarNoCaixa(e.target.checked)}
+                      className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                      <Printer size={15} className="text-amber-700" /> Pagar no caixa
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              {/* Tempo de Inatividade e Tela de Descanso do Totem */}
+              <div className="space-y-2 pt-4 border-t border-stone-200/80">
+                <div className="flex items-center justify-between">
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                    Tempo de Inatividade do Totem (Tela de Descanso)
+                  </label>
+                  <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                    Auto-reset do Carrinho
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 bg-white p-3.5 rounded-lg border border-stone-200">
+                  <Clock size={18} className="text-amber-700 shrink-0" />
+                  <div className="flex-1">
+                    <span className="block text-xs font-semibold text-stone-800">
+                      Minutos sem interação para entrar na tela de descanso
+                    </span>
+                    <span className="block text-[11px] text-stone-500">
+                      Após este tempo sem mexer, a tela alterna para o modo descanso com a Logo e o aviso &quot;Toque na tela para fazer pedido&quot;, zerando o carrinho.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <input
+                      type="number"
+                      min="1"
+                      max="60"
+                      value={totemTempoInatividadeMinutos}
+                      onChange={(e) => setTotemTempoInatividadeMinutos(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-16 px-2.5 py-1.5 rounded-md border border-stone-300 text-sm font-bold text-stone-900 text-center focus:ring-stone-900 focus:border-stone-900"
+                    />
+                    <span className="text-xs font-medium text-stone-600">min</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Formas de Pagamento Aceitas no Delivery */}
+              <div className="space-y-2 pt-4 border-t border-stone-200/80">
+                <div className="flex items-center justify-between">
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                    Formas de Pagamento Aceitas no Delivery
+                  </label>
+                  <span className="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                    Cardápio Delivery
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  <label className="flex items-center gap-2.5 p-3 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={deliveryAceitaPix}
+                      onChange={(e) => setDeliveryAceitaPix(e.target.checked)}
+                      className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                      <QrCode size={15} className="text-emerald-700" /> PIX Online
+                    </div>
+                  </label>
+
+                  <label className="flex items-center gap-2.5 p-3 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={deliveryAceitaDinheiro}
+                      onChange={(e) => setDeliveryAceitaDinheiro(e.target.checked)}
+                      className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                      <Banknote size={15} className="text-emerald-700" /> Dinheiro na Entrega
+                    </div>
+                  </label>
+
+                  <label className="flex items-center gap-2.5 p-3 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={deliveryAceitaCredito}
+                      onChange={(e) => setDeliveryAceitaCredito(e.target.checked)}
+                      className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                      <CreditCard size={15} className="text-blue-700" /> C. Crédito na Entrega
+                    </div>
+                  </label>
+
+                  <label className="flex items-center gap-2.5 p-3 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={deliveryAceitaDebito}
+                      onChange={(e) => setDeliveryAceitaDebito(e.target.checked)}
+                      className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                      <CreditCard size={15} className="text-purple-700" /> C. Débito na Entrega
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              {/* Opções de Retirada na Loja & Taxa no Delivery */}
+              <div className="space-y-4 pt-4 border-t border-stone-200/80 bg-amber-50/40 p-4 rounded-xl border border-amber-200/60">
+                <h3 className="text-xs font-bold text-stone-900 uppercase tracking-wider flex items-center gap-1.5">
+                  Opções do Cardápio Delivery & Retirada
+                </h3>
+
+                <div className="flex items-center justify-between p-3 bg-white rounded-lg border border-stone-200/90">
+                  <div className="space-y-0.5 pr-4">
+                    <span className="block text-xs font-bold text-stone-900">
+                      Ativar Modo Retirada na Loja (Takeaway / Balcão)
+                    </span>
+                    <span className="block text-[11px] text-stone-500 leading-relaxed">
+                      Permite que o cliente opte por receber em casa (com frete) ou retirar na loja sem custo adicional ao fazer o pedido no Cardápio Delivery.
+                    </span>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={deliveryModoRetiradaAtivo}
+                      onChange={(e) => setDeliveryModoRetiradaAtivo(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-between p-3 bg-white rounded-lg border border-stone-200/90">
+                  <div className="space-y-0.5 pr-4">
+                    <span className="block text-xs font-bold text-stone-900">
+                      Preenchimento Automático de Endereço por WhatsApp
+                    </span>
+                    <span className="block text-[11px] text-stone-500 leading-relaxed">
+                      Detecta o histórico de pedidos pelo número de WhatsApp (quando totalmente preenchido com DDD + 8 ou 9 dígitos) e preenche automaticamente o nome, rua, número, bairro e cidade do cliente.
+                    </span>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={autoPreencherEndereco}
+                      onChange={(e) => setAutoPreencherEndereco(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-between p-3 bg-white rounded-lg border border-stone-200/90">
+                  <div className="space-y-0.5 pr-4">
+                    <span className="block text-xs font-bold text-stone-900">
+                      Adicionar Produtos Sem Variação com 1 Clique no PDV
+                    </span>
+                    <span className="block text-[11px] text-stone-500 leading-relaxed">
+                      Por padrão (desabilitado), ao clicar em um produto no cardápio do PDV abre a tela de detalhes/opções do produto (card) mesmo sem variação. Quando habilitado, produtos sem variação são adicionados diretamente aos itens do pedido com 1 clique.
+                    </span>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={pdvAdicionarSemVariacaoUmClique}
+                      onChange={(e) => setPdvAdicionarSemVariacaoUmClique(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-between p-3 bg-white rounded-lg border border-stone-200/90">
+                  <div className="space-y-0.5 pr-4">
+                    <span className="block text-xs font-bold text-stone-900">
+                      Permitir Busca de Cliente por Nome no PDV (se Telefone estiver em branco)
+                    </span>
+                    <span className="block text-[11px] text-stone-500 leading-relaxed">
+                      Quando ativado, ao clicar na lupa no PDV com o telefone em branco, o sistema pesquisará o histórico de clientes pelo nome informado.
+                    </span>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={pdvBuscarClientePorNomeEmBranco}
+                      onChange={(e) => setPdvBuscarClientePorNomeEmBranco(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
+                  </label>
+                </div>
+
+                {/* Aceita Pedidos Agendados no Delivery */}
+                <div className="p-3 bg-white rounded-lg border border-stone-200/90 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="space-y-0.5 pr-4">
+                      <span className="block text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                        📅 Aceitar Pedidos Agendados no Delivery
+                      </span>
+                      <span className="block text-[11px] text-stone-500 leading-relaxed">
+                        Permite que clientes façam agendamento de pedidos. Se a loja estiver fechada, o cliente poderá navegar no cardápio e agendar o pedido para quando a loja abrir.
+                      </span>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={deliveryAceitaAgendamento}
+                        onChange={(e) => setDeliveryAceitaAgendamento(e.target.checked)}
+                        className="sr-only peer"
+                      />
+                      <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
+                    </label>
+                  </div>
+
+                  {deliveryAceitaAgendamento && (
+                    <div className="pt-2 border-t border-stone-100 grid grid-cols-1 sm:grid-cols-2 gap-3 bg-amber-50/50 p-3 rounded-lg border border-amber-200/60">
+                      <div>
+                        <label className="block text-[11px] font-bold text-stone-800 mb-1">
+                          Minutos após o início do turno para agendamentos
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="5"
+                          value={deliveryMinutosAposAberto}
+                          onChange={(e) => setDeliveryMinutosAposAberto(parseInt(e.target.value) || 0)}
+                          className="w-full px-3 py-1.5 rounded-lg border border-stone-300 font-semibold text-stone-900 text-xs focus:outline-none focus:border-amber-600 bg-white"
+                          placeholder="Ex: 30"
+                        />
+                        <p className="text-[10px] text-stone-500 mt-1">
+                          Ex: Se o turno inicia às 18:00 e for 30 min, o primeiro horário agendável será 18:30.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-stone-800 mb-1">
+                          Minutos antes do término do turno para agendamentos
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="5"
+                          value={deliveryMinutosAntesFechar}
+                          onChange={(e) => setDeliveryMinutosAntesFechar(parseInt(e.target.value) || 0)}
+                          className="w-full px-3 py-1.5 rounded-lg border border-stone-300 font-semibold text-stone-900 text-xs focus:outline-none focus:border-amber-600 bg-white"
+                          placeholder="Ex: 30"
+                        />
+                        <p className="text-[10px] text-stone-500 mt-1">
+                          Ex: Se o turno encerra às 23:00 e for 30 min, o último horário agendável será 22:30.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                      Taxa de Entrega Padrão (R$)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.50"
+                      min="0"
+                      value={deliveryTaxaFixa}
+                      onChange={(e) => setDeliveryTaxaFixa(parseFloat(e.target.value) || 0)}
+                      className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-semibold text-stone-900 text-sm focus:outline-none focus:border-amber-600 bg-white"
+                      placeholder="Ex: 5.00"
+                    />
+                    <p className="text-[10px] text-stone-500 mt-1">Cobrado apenas se o cliente escolher "Receber em Casa".</p>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                      Tempo Estimado de Entrega
+                    </label>
+                    <input
+                      type="text"
+                      value={deliveryTempoEstimado}
+                      onChange={(e) => setDeliveryTempoEstimado(e.target.value)}
+                      className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-semibold text-stone-900 text-sm focus:outline-none focus:border-amber-600 bg-white"
+                      placeholder="Ex: 30-45 min"
+                    />
+                    <p className="text-[10px] text-stone-500 mt-1">Exibido na página de acompanhamento do pedido do cliente.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Section 3: Impressoras & Alerta Sonoro */}
+        <div className="bg-white rounded-xl border border-stone-200/90 overflow-hidden shadow-2xs transition-all">
+          <button
+            type="button"
+            onClick={() => toggleSection('impressoras')}
+            className="w-full text-left p-5 flex items-center justify-between hover:bg-[#FAF8F5] transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-[#FAF8F5] text-stone-800 border border-stone-200 flex items-center justify-center shrink-0 shadow-2xs">
+                <Printer size={19} />
+              </div>
+              <div>
+                <h2 className="text-base font-serif font-bold text-stone-900">Impressoras & Alerta Sonoro</h2>
+                <p className="text-xs text-stone-500">
+                  Configure impressoras para Totem, Pedidos e Cozinha, além da campainha sonora
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-stone-500 bg-stone-100 px-2.5 py-1 rounded-md hidden sm:inline-block">
+                Cozinha: {cozinhaModo === 'automatica' ? 'Auto' : cozinhaModo === 'botao' ? 'Botão' : 'Off'}
+              </span>
+              <div className="w-8 h-8 rounded-lg border border-stone-200 flex items-center justify-center text-stone-500 bg-white">
+                {openSections.impressoras ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </div>
+            </div>
+          </button>
+
+          {openSections.impressoras && (
+            <div className="p-6 pt-2 border-t border-stone-100 space-y-6">
+              {/* Totem Section */}
+              <div className="p-4 bg-[#FAF8F5] rounded-xl border border-stone-200/80 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-serif font-bold text-stone-900 flex items-center gap-2">
+                    <Printer size={15} className="text-[#D94B2B]" /> Totem
+                  </h3>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                    Modo de Impressão
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <label className={`flex items-center gap-2 p-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                      totemModo === 'botao' ? 'border-stone-900 bg-white text-stone-900 ring-1 ring-stone-900' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="totemModo"
+                        value="botao"
+                        checked={totemModo === 'botao'}
+                        onChange={() => setTotemModo('botao')}
+                        className="text-stone-900 focus:ring-stone-900"
+                      />
+                      <span>Usa botão imprimir</span>
+                    </label>
+
+                    <label className={`flex items-center gap-2 p-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                      totemModo === 'automatica' ? 'border-stone-900 bg-white text-stone-900 ring-1 ring-stone-900' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="totemModo"
+                        value="automatica"
+                        checked={totemModo === 'automatica'}
+                        onChange={() => setTotemModo('automatica')}
+                        className="text-stone-900 focus:ring-stone-900"
+                      />
+                      <span>Impressão automática</span>
+                    </label>
+
+                    <label className={`flex items-center gap-2 p-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                      totemModo === 'desativado' ? 'border-stone-900 bg-white text-stone-900 ring-1 ring-stone-900' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="totemModo"
+                        value="desativado"
+                        checked={totemModo === 'desativado'}
+                        onChange={() => setTotemModo('desativado')}
+                        className="text-stone-900 focus:ring-stone-900"
+                      />
+                      <span>Não utiliza impressora</span>
+                    </label>
+                  </div>
+                </div>
+
+                {totemModo !== 'desativado' && (
+                  <div className="pt-2">
+                    <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                      Escolha a Impressora (Totem)
+                    </label>
+                    <select
+                      value={totemImpressora}
+                      onChange={(e) => setTotemImpressora(e.target.value)}
+                      className="w-full px-3 py-2 border border-stone-300 rounded-lg text-xs font-medium bg-white text-stone-900 focus:outline-none focus:border-stone-900"
+                    >
+                      <option value="Impressora Térmica Totem (80mm)">Impressora Térmica Totem (80mm)</option>
+                      <option value="Impressora Térmica Não-Fiscal (58mm)">Impressora Térmica Não-Fiscal (58mm)</option>
+                      <option value="Impressora Padrão do Sistema / Navegador">Impressora Padrão do Sistema / Navegador</option>
+                      <option value="Impressora de Balcão USB/Rede">Impressora de Balcão USB/Rede</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Pedidos Section */}
+              <div className="p-4 bg-[#FAF8F5] rounded-xl border border-stone-200/80 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-serif font-bold text-stone-900 flex items-center gap-2">
+                    <Printer size={15} className="text-[#D94B2B]" /> Pedidos / Caixa
+                  </h3>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                    Modo de Impressão
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <label className={`flex items-center gap-2 p-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                      pedidosModo === 'botao' ? 'border-stone-900 bg-white text-stone-900 ring-1 ring-stone-900' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="pedidosModo"
+                        value="botao"
+                        checked={pedidosModo === 'botao'}
+                        onChange={() => setPedidosModo('botao')}
+                        className="text-stone-900 focus:ring-stone-900"
+                      />
+                      <span>Usa botão imprimir</span>
+                    </label>
+
+                    <label className={`flex items-center gap-2 p-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                      pedidosModo === 'automatica' ? 'border-stone-900 bg-white text-stone-900 ring-1 ring-stone-900' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="pedidosModo"
+                        value="automatica"
+                        checked={pedidosModo === 'automatica'}
+                        onChange={() => setPedidosModo('automatica')}
+                        className="text-stone-900 focus:ring-stone-900"
+                      />
+                      <span>Impressão automática para pedidos pagos</span>
+                    </label>
+
+                    <label className={`flex items-center gap-2 p-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                      pedidosModo === 'desativado' ? 'border-stone-900 bg-white text-stone-900 ring-1 ring-stone-900' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="pedidosModo"
+                        value="desativado"
+                        checked={pedidosModo === 'desativado'}
+                        onChange={() => setPedidosModo('desativado')}
+                        className="text-stone-900 focus:ring-stone-900"
+                      />
+                      <span>Não utiliza impressora</span>
+                    </label>
+                  </div>
+                </div>
+
+                {pedidosModo !== 'desativado' && (
+                  <div className="pt-2 space-y-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                        Escolha a Impressora (Pedidos)
+                      </label>
+                      <select
+                        value={pedidosImpressora}
+                        onChange={(e) => setPedidosImpressora(e.target.value)}
+                        className="w-full px-3 py-2 border border-stone-300 rounded-lg text-xs font-medium bg-white text-stone-900 focus:outline-none focus:border-stone-900"
+                      >
+                        <option value="Impressora Caixa / Pedidos (80mm)">Impressora Caixa / Pedidos (80mm)</option>
+                        <option value="Impressora Térmica Não-Fiscal (58mm)">Impressora Térmica Não-Fiscal (58mm)</option>
+                        <option value="Impressora Padrão do Sistema / Navegador">Impressora Padrão do Sistema / Navegador</option>
+                        <option value="Impressora de Balcão USB/Rede">Impressora de Balcão USB/Rede</option>
+                      </select>
+                    </div>
+
+                    <label className="flex items-center gap-2.5 p-2.5 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={pedidosImprimirAutoPdv}
+                        onChange={(e) => setPedidosImprimirAutoPdv(e.target.checked)}
+                        className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                      />
+                      <div className="flex flex-col">
+                        <span className="text-xs font-semibold text-stone-800">
+                          Imprimir automático ao aceitar Pedidos em Painel PDV
+                        </span>
+                        <span className="text-[11px] text-stone-500 font-medium">
+                          {pedidosImprimirAutoPdv ? 'Sim (Imprime automaticamente ao aceitar o pedido)' : 'Não (Imprime apenas manualmente ao clicar no botão)'}
+                        </span>
+                      </div>
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {/* Cozinha Section */}
+              <div className="p-4 bg-[#FAF8F5] rounded-xl border border-stone-200/80 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-serif font-bold text-stone-900 flex items-center gap-2">
+                    <Printer size={15} className="text-[#D94B2B]" /> Cozinha
+                  </h3>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                    Modo de Impressão
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <label className={`flex items-center gap-2 p-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                      cozinhaModo === 'botao' ? 'border-stone-900 bg-white text-stone-900 ring-1 ring-stone-900' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="cozinhaModo"
+                        value="botao"
+                        checked={cozinhaModo === 'botao'}
+                        onChange={() => setCozinhaModo('botao')}
+                        className="text-stone-900 focus:ring-stone-900"
+                      />
+                      <span>Usa botão imprimir</span>
+                    </label>
+
+                    <label className={`flex items-center gap-2 p-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                      cozinhaModo === 'automatica' ? 'border-stone-900 bg-white text-stone-900 ring-1 ring-stone-900' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="cozinhaModo"
+                        value="automatica"
+                        checked={cozinhaModo === 'automatica'}
+                        onChange={() => setCozinhaModo('automatica')}
+                        className="text-stone-900 focus:ring-stone-900"
+                      />
+                      <span>Impressão automática para pedidos pagos</span>
+                    </label>
+
+                    <label className={`flex items-center gap-2 p-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                      cozinhaModo === 'desativado' ? 'border-stone-900 bg-white text-stone-900 ring-1 ring-stone-900' : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="cozinhaModo"
+                        value="desativado"
+                        checked={cozinhaModo === 'desativado'}
+                        onChange={() => setCozinhaModo('desativado')}
+                        className="text-stone-900 focus:ring-stone-900"
+                      />
+                      <span>Não utiliza impressora</span>
+                    </label>
+                  </div>
+                </div>
+
+                {cozinhaModo !== 'desativado' && (
+                  <div className="pt-2 space-y-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                        Escolha a Impressora (Cozinha)
+                      </label>
+                      <select
+                        value={cozinhaImpressora}
+                        onChange={(e) => setCozinhaImpressora(e.target.value)}
+                        className="w-full px-3 py-2 border border-stone-300 rounded-lg text-xs font-medium bg-white text-stone-900 focus:outline-none focus:border-stone-900"
+                      >
+                        <option value="Impressora Cozinha (80mm)">Impressora Cozinha (80mm)</option>
+                        <option value="Impressora Térmica Não-Fiscal (58mm)">Impressora Térmica Não-Fiscal (58mm)</option>
+                        <option value="Impressora Padrão do Sistema / Navegador">Impressora Padrão do Sistema / Navegador</option>
+                        <option value="Impressora de Balcão USB/Rede">Impressora de Balcão USB/Rede</option>
+                      </select>
+                    </div>
+
+                    <label className="flex items-center gap-2.5 p-2.5 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={cozinhaOcultarValores}
+                        onChange={(e) => setCozinhaOcultarValores(e.target.checked)}
+                        className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                      />
+                      <span className="text-xs font-semibold text-stone-800">
+                        Não mostrar valores (somente o pedido)
+                      </span>
+                    </label>
+                  </div>
+                )}
+
+                {/* Sound alert setting */}
+                <div className="pt-2 border-t border-stone-200/80">
+                  <label className="flex items-center justify-between p-2.5 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
+                    <div className="flex items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={cozinhaAlertaSonoro}
+                        onChange={(e) => setCozinhaAlertaSonoro(e.target.checked)}
+                        className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                      />
+                      <span className="text-xs font-semibold text-stone-800">
+                        Alerta Sonoro (Campainha) ao receber novos pedidos no Painel da Cozinha
+                      </span>
+                    </div>
+                    {cozinhaAlertaSonoro && (
+                      <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200 uppercase tracking-wider">
+                        Ativo
+                      </span>
+                    )}
+                  </label>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Section 4: Configuração de Turno de Trabalho e Pausas */}
+        <div className="bg-white rounded-xl border border-stone-200/90 overflow-hidden shadow-2xs transition-all">
+          <button
+            type="button"
+            onClick={() => toggleSection('turno')}
+            className="w-full text-left p-5 flex items-center justify-between hover:bg-[#FAF8F5] transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-[#FAF8F5] text-stone-800 border border-stone-200 flex items-center justify-center shrink-0 shadow-2xs">
+                <Clock size={19} />
+              </div>
+              <div>
+                <h2 className="text-base font-serif font-bold text-stone-900">
+                  Configuração de Turnos e Pausas de Trabalho
+                </h2>
+                <p className="text-xs text-stone-500">
+                  Cadastre múltiplos turnos de trabalho e programe pausas por dia inteiro ou intervalo de horário
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-stone-500 bg-stone-100 px-2.5 py-1 rounded-md hidden sm:inline-block">
+                {turnos.filter((t) => t.ativo).length} Turno(s) Ativo(s)
+                {pausasProgramadas.filter((p) => p.ativo).length > 0 &&
+                  ` • ${pausasProgramadas.filter((p) => p.ativo).length} Pausa(s)`}
+              </span>
+              <div className="w-8 h-8 rounded-lg border border-stone-200 flex items-center justify-center text-stone-500 bg-white">
+                {openSections.turno ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </div>
+            </div>
+          </button>
+
+          {openSections.turno && (
+            <div className="p-6 pt-2 border-t border-stone-100 space-y-6">
+              {/* Toggle: Ativar Turno Operacional */}
+              <div className="flex items-center justify-between p-4 bg-[#FAF8F5] rounded-xl border border-stone-200/80">
+                <div className="space-y-0.5 pr-4">
+                  <span className="block text-xs font-serif font-bold text-stone-900">
+                    Ativar Filtro de Turno Operacional
+                  </span>
+                  <span className="block text-[11px] text-stone-500 leading-relaxed">
+                    Quando ativo, as telas de Pedidos e Cozinha exibem os pedidos do turno atual do estabelecimento.
+                  </span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={turnoAtivo}
+                    onChange={(e) => setTurnoAtivo(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-stone-900"></div>
+                </label>
+              </div>
+
+              {/* Bloco 1: Turnos de Trabalho */}
+              <div className="space-y-3 pt-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-stone-100">
+                  <div>
+                    <h3 className="text-xs font-bold text-stone-900 uppercase tracking-wider flex items-center gap-1.5">
+                      <Clock size={14} className="text-stone-700" /> Turnos de Trabalho Cadastrados
+                    </h3>
+                    <p className="text-[11px] text-stone-500">
+                      Cadastre dias e horários diferentes para cada período da sua operação (ex: Almoço, Jantar).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenShiftModal()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800 transition-colors shadow-2xs self-start sm:self-auto cursor-pointer"
+                  >
+                    <Plus size={14} /> Adicionar Turno
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {turnos.map((shift) => (
+                    <div
+                      key={shift.id}
+                      className={`p-4 rounded-xl border transition-all ${
+                        shift.ativo
+                          ? 'border-stone-300 bg-white shadow-2xs'
+                          : 'border-stone-200 bg-stone-50/70 opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 mb-2">
+                        <div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <h4 className="text-xs font-bold text-stone-900">{shift.nome}</h4>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                                shift.ativo
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                  : 'bg-stone-200 text-stone-600'
+                              }`}
+                            >
+                              {shift.ativo ? 'Ativo' : 'Inativo'}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                shift.tipo === 'especial'
+                                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                  : 'bg-blue-100 text-blue-900 border border-blue-200'
+                              }`}
+                            >
+                              {shift.tipo === 'especial' ? '⭐ Turno Especial' : 'Turno Normal'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3 text-xs font-medium text-stone-700 mt-1">
+                            <span className="flex items-center gap-1 text-stone-700">
+                              <Clock size={13} className="text-stone-500" />
+                              {shift.horarioInicio} às {shift.horarioFim}
+                            </span>
+                            {shift.tipo === 'especial' && (
+                              <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                                {(shift.produtosIds || []).length} produto(s) vinculado(s)
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <label className="relative inline-flex items-center cursor-pointer mr-1">
+                            <input
+                              type="checkbox"
+                              checked={shift.ativo}
+                              onChange={() => handleToggleShiftAtivo(shift.id)}
+                              className="sr-only peer"
+                            />
+                            <div className="w-8 h-4 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-stone-900"></div>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenShiftModal(shift)}
+                            className="p-1.5 text-stone-600 hover:text-stone-900 hover:bg-stone-100 rounded-md transition-colors cursor-pointer"
+                            title="Editar Turno"
+                          >
+                            <Edit2 size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteShift(shift.id)}
+                            className="p-1.5 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                            title="Excluir Turno"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Days of week chips */}
+                      <div className="flex flex-wrap gap-1 mt-2 pt-2 border-t border-stone-100">
+                        {[
+                          { key: 'segunda', label: 'Seg' },
+                          { key: 'terca', label: 'Ter' },
+                          { key: 'quarta', label: 'Qua' },
+                          { key: 'quinta', label: 'Qui' },
+                          { key: 'sexta', label: 'Sex' },
+                          { key: 'sabado', label: 'Sáb' },
+                          { key: 'domingo', label: 'Dom' },
+                        ].map(({ key, label }) => {
+                          const isDayActive = shift.diasSemana[key as keyof typeof shift.diasSemana];
+                          return (
+                            <span
+                              key={key}
+                              className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                isDayActive
+                                  ? 'bg-stone-900 text-white'
+                                  : 'bg-stone-100 text-stone-400 line-through'
+                              }`}
+                            >
+                              {label}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Bloco 2: Pausas Programadas */}
+              <div className="space-y-3 pt-4 border-t border-stone-200/80">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-stone-100">
+                  <div>
+                    <h3 className="text-xs font-bold text-stone-900 uppercase tracking-wider flex items-center gap-1.5">
+                      <Coffee size={14} className="text-amber-700" /> Pausas Programadas & Intervalos
+                    </h3>
+                    <p className="text-[11px] text-stone-500">
+                      Programe folgas de dia inteiro ou intervalos de horário (ex: almoço da equipe, manutenção).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPauseModal()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-amber-700 text-white rounded-lg text-xs font-semibold hover:bg-amber-800 transition-colors shadow-2xs self-start sm:self-auto cursor-pointer"
+                  >
+                    <Plus size={14} /> Adicionar Pausa Programada
+                  </button>
+                </div>
+
+                {pausasProgramadas.length === 0 ? (
+                  <div className="p-4 rounded-xl border border-dashed border-stone-300 bg-stone-50/50 text-center text-xs text-stone-500">
+                    Nenhuma pausa programada configurada. Clique no botão acima para adicionar uma.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {pausasProgramadas.map((pause) => (
+                      <div
+                        key={pause.id}
+                        className={`p-4 rounded-xl border transition-all ${
+                          pause.ativo
+                            ? 'border-amber-300/80 bg-amber-50/30 shadow-2xs'
+                            : 'border-stone-200 bg-stone-50/70 opacity-75'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2 mb-2">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="text-xs font-bold text-stone-900">{pause.titulo}</h4>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  pause.tipo === 'dia_inteiro'
+                                    ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                    : 'bg-purple-100 text-purple-900 border border-purple-300'
+                                }`}
+                              >
+                                {pause.tipo === 'dia_inteiro' ? 'Dia Inteiro' : 'Intervalo de Horário'}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2 flex-wrap text-xs font-medium text-stone-700 mt-2">
+                              {pause.tipo === 'intervalo_horario' && (
+                                <span className="flex items-center gap-1 text-purple-800 font-semibold bg-purple-50 px-2 py-0.5 rounded border border-purple-200 text-[11px]">
+                                  <Clock size={12} />
+                                  {pause.horarioInicio} às {pause.horarioFim}
+                                </span>
+                              )}
+                              <span className="text-[11px] text-stone-600">
+                                {pause.recorrente ? (
+                                  pause.diaSemana === 'todos' ? (
+                                    'Todos os dias'
+                                  ) : (
+                                    `Toda ${pause.diaSemana}`
+                                  )
+                                ) : (
+                                  `Data: ${pause.dataEspecifica}`
+                                )}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <label className="relative inline-flex items-center cursor-pointer mr-1">
+                              <input
+                                type="checkbox"
+                                checked={pause.ativo}
+                                onChange={() => handleTogglePauseAtiva(pause.id)}
+                                className="sr-only peer"
+                              />
+                              <div className="w-8 h-4 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-amber-600"></div>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPauseModal(pause)}
+                              className="p-1.5 text-stone-600 hover:text-stone-900 hover:bg-stone-100 rounded-md transition-colors cursor-pointer"
+                              title="Editar Pausa"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePause(pause.id)}
+                              className="p-1.5 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                              title="Excluir Pausa"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3 bg-stone-100 rounded-lg text-[11px] text-stone-600 border border-stone-200/80 leading-relaxed">
+                💡 <strong>Dica de Virada de Dia e Pausas:</strong> Se o seu turno atravessa a meia-noite (ex: 18:30 às 00:30), o sistema mantém a visibilidade dos pedidos concluídos até a abertura do próximo turno. As pausas programadas ativas indicam intervalos operacionais.
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Section 5: Integrações (Mercado Pago & WhatsApp Evolution API) */}
+        <div className="bg-white rounded-xl border border-stone-200/90 overflow-hidden shadow-2xs transition-all">
+          <button
+            type="button"
+            onClick={() => toggleSection('integracoes')}
+            className="w-full text-left p-5 flex items-center justify-between hover:bg-[#FAF8F5] transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-[#FAF8F5] text-stone-800 border border-stone-200 flex items-center justify-center shrink-0 shadow-2xs">
+                <Share2 size={19} />
+              </div>
+              <div>
+                <h2 className="text-base font-serif font-bold text-stone-900">Integrações</h2>
+                <p className="text-xs text-stone-500">Configure o Mercado Pago e notificações via WhatsApp (Evolution API)</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-stone-500 bg-stone-100 px-2.5 py-1 rounded-md hidden sm:inline-block">
+                {mercadoPagoToken ? 'Mercado Pago OK' : 'Sem Token'} • {whatsappAtivo ? 'WhatsApp ON' : 'WhatsApp OFF'}
+              </span>
+              <div className="w-8 h-8 rounded-lg border border-stone-200 flex items-center justify-center text-stone-500 bg-white">
+                {openSections.integracoes ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </div>
+            </div>
+          </button>
+
+          {openSections.integracoes && (
+            <div className="p-6 pt-2 border-t border-stone-100 space-y-6">
+              {/* Sub-section: Mercado Pago */}
+              <div className="p-4 bg-[#FAF8F5] rounded-xl border border-stone-200/80 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-serif font-bold text-stone-900 flex items-center gap-2">
+                    <CreditCard size={16} className="text-[#D94B2B]" /> Mercado Pago (Pagamento PIX)
+                  </h3>
+                  <span className="text-[10px] font-semibold text-stone-600 bg-stone-200/70 px-2 py-0.5 rounded">
+                    {mercadoPagoToken ? 'Token Configurado' : 'Pendente'}
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                      Access Token
+                    </label>
+                    <input
+                      type="password"
+                      value={mercadoPagoToken}
+                      onChange={(e) => setMercadoPagoToken(e.target.value)}
+                      placeholder="APP_USR-..."
+                      className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-medium text-stone-900 text-sm focus:outline-hidden focus:border-[#D94B2B] bg-white"
+                    />
+                    <p className="text-[11px] text-stone-400 mt-1">
+                      Obtenha em: Mercado Pago → Suas integrações → Credenciais
+                    </p>
+                  </div>
+
+                  <div className="p-3 bg-white border border-stone-200/80 rounded-lg text-xs text-stone-600 font-medium leading-relaxed">
+                    <strong>Nota:</strong> A geração real do QR Code PIX via Mercado Pago pode requerer backend com credenciais oficiais. A simulação interativa de pagamentos PIX e caixa está 100% ativa no aplicativo!
+                  </div>
+                </div>
+              </div>
+
+              {/* Sub-section: WhatsApp (Evolution API) */}
+              <div className="p-4 bg-[#FAF8F5] rounded-xl border border-stone-200/80 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-serif font-bold text-stone-900 flex items-center gap-2">
+                    <MessageSquare size={16} className="text-[#D94B2B]" /> WhatsApp (Evolution API)
+                  </h3>
+                  <span className="text-[10px] font-semibold text-stone-600 bg-stone-200/70 px-2 py-0.5 rounded">
+                    {whatsappAtivo ? 'Ativado' : 'Desativado'}
+                  </span>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between p-3.5 bg-white rounded-lg border border-stone-200/80">
+                    <div>
+                      <span className="block text-xs font-serif font-bold text-stone-900">Ativar Notificações WhatsApp</span>
+                      <span className="block text-[11px] text-stone-500">
+                        Cliente receberá mensagem no WhatsApp quando o pedido estiver pronto
+                      </span>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={whatsappAtivo}
+                        onChange={(e) => setWhatsappAtivo(e.target.checked)}
+                        className="sr-only peer"
+                      />
+                      <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-stone-900"></div>
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                      URL da Evolution API
+                    </label>
+                    <input
+                      type="url"
+                      value={evolutionApiUrl}
+                      onChange={(e) => setEvolutionApiUrl(e.target.value)}
+                      placeholder="https://sua-evolution.com"
+                      className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-medium text-stone-900 text-sm focus:outline-hidden focus:border-[#D94B2B] bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                      API Key
+                    </label>
+                    <input
+                      type="text"
+                      value={evolutionApiKey}
+                      onChange={(e) => setEvolutionApiKey(e.target.value)}
+                      placeholder="Sua API Key"
+                      className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-medium text-stone-900 text-sm focus:outline-hidden focus:border-[#D94B2B] bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                      Nome da Instância
+                    </label>
+                    <input
+                      type="text"
+                      value={evolutionInstance}
+                      onChange={(e) => setEvolutionInstance(e.target.value)}
+                      placeholder="minha-instancia"
+                      className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-medium text-stone-900 text-sm focus:outline-hidden focus:border-[#D94B2B] bg-white"
+                    />
+                  </div>
+
+                  <div className="p-3 bg-white border border-stone-200/80 rounded-lg text-xs text-stone-600 font-medium leading-relaxed">
+                    <strong>Nota:</strong> Notificações simuladas em tempo real! Quando um pedido é marcado como "Pronto", a notificação do WhatsApp e chamada no Painel são sincronizadas!
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Section 6: Banco de Dados & Armazenamento */}
+        <div className="bg-white rounded-xl border border-stone-200/90 overflow-hidden shadow-2xs transition-all">
+          <button
+            type="button"
+            onClick={() => toggleSection('banco_dados')}
+            className="w-full text-left p-5 flex items-center justify-between hover:bg-[#FAF8F5] transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-800 border border-amber-200/80 flex items-center justify-center shrink-0 shadow-2xs">
+                <Database size={19} />
+              </div>
+              <div>
+                <h2 className="text-base font-serif font-bold text-stone-900">Banco de Dados & Armazenamento</h2>
+                <p className="text-xs text-stone-500">Limpar histórico de pedidos, resetar sistema para padrão de fábrica e gerenciar backups</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-md border border-amber-200 hidden sm:inline-block">
+                Gerenciamento de Dados
+              </span>
+              <div className="w-8 h-8 rounded-lg border border-stone-200 flex items-center justify-center text-stone-500 bg-white">
+                {openSections.banco_dados ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </div>
+            </div>
+          </button>
+
+          {openSections.banco_dados && (
+            <div className="p-6 pt-2 border-t border-stone-100 space-y-5">
+              {/* Card 1: Limpar Pedidos & Zerar Fila */}
+              <div className="p-4 bg-[#FAF8F5] rounded-xl border border-stone-200/80 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-serif font-bold text-stone-900 flex items-center gap-2">
+                      <Trash2 size={16} className="text-amber-700" /> Limpar Todos os Pedidos & Zerar Senhas
+                    </h3>
+                    <p className="text-xs text-stone-600 leading-relaxed max-w-2xl">
+                      Apaga todo o histórico de pedidos (ativos, em preparo, prontos e entregues) de todas as telas (Pedidos, Cozinha, Totem e Desempenho) e reinicia a contagem de senhas para <strong>#001</strong>.
+                    </p>
+                    <p className="text-[11px] text-emerald-700 font-medium">
+                      ✓ O cardápio completo (categorias, produtos e adicionais) e as configurações da loja permanecem intactos.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm('Tem certeza de que deseja limpar todos os pedidos e reiniciar as senhas para #001?')) {
+                        clearDatabaseKeepMenu();
+                        alert('Todos os pedidos foram apagados e as senhas foram reiniciadas para #001 com sucesso!');
+                      }
+                    }}
+                    className="px-4 py-2.5 bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold rounded-lg shadow-2xs transition-colors shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 size={14} />
+                    <span>Limpar Pedidos & Zerar Fila</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Card 2: Restaurar Banco de Dados Completo (Padrão de Fábrica) */}
+              <div className="p-4 bg-red-50/40 rounded-xl border border-red-200/80 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-serif font-bold text-red-950 flex items-center gap-2">
+                      <AlertTriangle size={16} className="text-red-600" /> Restaurar Banco de Dados Completo (Padrão de Fábrica)
+                    </h3>
+                    <p className="text-xs text-stone-700 leading-relaxed max-w-2xl">
+                      Restaura todo o sistema para a configuração inicial padrão: recarrega todas as categorias, ingredientes, grupos e produtos padrão com fotos, limpa todos os pedidos e redefine as configurações.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm('ATENÇÃO: Deseja restaurar todo o banco de dados para os valores padrão de fábrica? Todas as alterações personalizadas serão redefinidas.')) {
+                        resetEntireDatabase();
+                        alert('Banco de dados restaurado com sucesso para o padrão de fábrica!');
+                        window.location.reload();
+                      }
+                    }}
+                    className="px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-lg shadow-2xs transition-colors shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw size={14} />
+                    <span>Restaurar Tudo</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Card 3: Backup & Restauração (Exportar / Importar JSON) */}
+              <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 space-y-3">
+                <div>
+                  <h3 className="text-sm font-serif font-bold text-stone-900 flex items-center gap-2">
+                    <FileJson size={16} className="text-stone-700" /> Backup e Exportação de Dados (.JSON)
+                  </h3>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    Faça download de uma cópia de segurança completa de todo o cardápio e configurações, ou importe um arquivo salvo anteriormente.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const json = exportDatabaseBackup();
+                      const blob = new Blob([json], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `backup_fastorder_${new Date().toISOString().slice(0, 10)}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="px-4 py-2 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 text-xs font-bold rounded-lg shadow-2xs transition-colors flex items-center gap-2 cursor-pointer"
+                  >
+                    <Download size={14} />
+                    <span>Exportar Backup (.JSON)</span>
+                  </button>
+
+                  <label className="px-4 py-2 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 text-xs font-bold rounded-lg shadow-2xs transition-colors flex items-center gap-2 cursor-pointer">
+                    <Upload size={14} />
+                    <span>Restaurar de Arquivo Backup (.JSON)</span>
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = (event) => {
+                          const content = event.target?.result as string;
+                          if (content) {
+                            if (window.confirm('Deseja restaurar os dados deste arquivo de backup? As alterações atuais serão substituídas.')) {
+                              const success = importDatabaseBackup(content);
+                              if (success) {
+                                alert('Backup restaurado com sucesso!');
+                                window.location.reload();
+                              } else {
+                                alert('Erro: Arquivo de backup inválido.');
+                              }
+                            }
+                          }
+                        };
+                        reader.readAsText(file);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </form>
+
+      {/* Modal Adicionar / Editar Turno */}
+      {isShiftModalOpen && (
+        <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-stone-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <h3 className="text-base font-serif font-bold text-stone-900 flex items-center gap-2">
+                <Clock size={18} className="text-stone-800" />
+                {editingShift ? 'Editar Turno de Trabalho' : 'Novo Turno de Trabalho'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsShiftModalOpen(false)}
+                className="p-1 text-stone-400 hover:text-stone-700 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveShift} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Nome do Turno *
+                </label>
+                <input
+                  type="text"
+                  value={shiftNome}
+                  onChange={(e) => setShiftNome(e.target.value)}
+                  placeholder="ex: Turno Almoço, Turno Noturno, Turno Especial Seg/Sex"
+                  className="w-full px-3.5 py-2 border border-stone-300 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-stone-900 bg-white"
+                  required
+                />
+              </div>
+
+              {/* Tipo do Turno (Normal vs Especial) */}
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+                  Tipo de Turno
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShiftTipo('normal')}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      shiftTipo === 'normal'
+                        ? 'border-stone-900 bg-stone-900 text-white shadow-2xs'
+                        : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                    }`}
+                  >
+                    <span className="block text-xs font-bold">Turno Normal</span>
+                    <span
+                      className={`block text-[10px] leading-tight mt-0.5 ${
+                        shiftTipo === 'normal' ? 'text-stone-300' : 'text-stone-500'
+                      }`}
+                    >
+                      Exibe o cardápio padrão do estabelecimento.
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShiftTipo('especial')}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      shiftTipo === 'especial'
+                        ? 'border-amber-600 bg-amber-500 text-white shadow-2xs'
+                        : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                    }`}
+                  >
+                    <span className="block text-xs font-bold flex items-center gap-1">
+                      ⭐ Turno Especial
+                    </span>
+                    <span
+                      className={`block text-[10px] leading-tight mt-0.5 ${
+                        shiftTipo === 'especial' ? 'text-amber-100' : 'text-stone-500'
+                      }`}
+                    >
+                      Exibe SOMENTE os produtos vinculados a este turno.
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Se for Turno Especial: Seletor de Produtos */}
+              {shiftTipo === 'especial' && (
+                <div className="p-3.5 bg-amber-50/60 border border-amber-200 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-amber-900">
+                      Produtos Ativos neste Turno Especial ({shiftProdutosIds.length} selecionado(s))
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShiftProdutosIds(products.map((p) => p.id))}
+                        className="text-[10px] font-bold text-amber-900 hover:underline"
+                      >
+                        Selecionar Todos
+                      </button>
+                      <span className="text-amber-300">|</span>
+                      <button
+                        type="button"
+                        onClick={() => setShiftProdutosIds([])}
+                        className="text-[10px] font-bold text-stone-500 hover:underline"
+                      >
+                        Limpar
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-amber-800 leading-tight">
+                    Apenas os produtos marcados abaixo estarão visíveis no Totem e PDV durante a vigência deste turno especial.
+                  </p>
+
+                  <div className="max-h-40 overflow-y-auto space-y-1.5 pt-1 pr-1">
+                    {products.map((prod) => {
+                      const isSelected = shiftProdutosIds.includes(prod.id);
+                      return (
+                        <label
+                          key={prod.id}
+                          className={`flex items-center justify-between p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'bg-white border-amber-400 text-stone-900 shadow-2xs'
+                              : 'bg-white/50 border-stone-200 text-stone-600 hover:bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => {
+                                if (isSelected) {
+                                  setShiftProdutosIds(shiftProdutosIds.filter((id) => id !== prod.id));
+                                } else {
+                                  setShiftProdutosIds([...shiftProdutosIds, prod.id]);
+                                }
+                              }}
+                              className="rounded border-amber-400 text-amber-600 focus:ring-amber-500 h-4 w-4"
+                            />
+                            <span className="font-semibold">{prod.nome}</span>
+                          </div>
+                          <span className="text-[11px] text-stone-500 font-medium">
+                            R$ {prod.preco.toFixed(2).replace('.', ',')}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Informação sobre Colisão de Turnos */}
+              <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 text-[11px] text-stone-600 space-y-1">
+                <p className="font-bold text-stone-900 flex items-center gap-1">
+                  <AlertCircle size={13} className="text-amber-600" /> Regra de Prioridade em Caso de Sobreposição:
+                </p>
+                <p className="leading-normal">
+                  Se um <strong>Turno Especial</strong> colidir em horário com um <strong>Turno Normal</strong> (ex: Segunda Turno Especial 09:00 - 23:59 e Turno Normal 18:30 - 23:59), durante o período de sobreposição (18:30 às 23:59) o <strong>Turno Normal prevalece</strong> e o Turno Especial é ignorado.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Horário de Início
+                  </label>
+                  <input
+                    type="time"
+                    value={shiftHorarioInicio}
+                    onChange={(e) => setShiftHorarioInicio(e.target.value)}
+                    className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-stone-900 bg-white"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Horário de Término
+                  </label>
+                  <input
+                    type="time"
+                    value={shiftHorarioFim}
+                    onChange={(e) => setShiftHorarioFim(e.target.value)}
+                    className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-stone-900 bg-white"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+                  Dias de Funcionamento deste Turno
+                </label>
+                <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                  {[
+                    { key: 'domingo', label: 'Dom' },
+                    { key: 'segunda', label: 'Seg' },
+                    { key: 'terca', label: 'Ter' },
+                    { key: 'quarta', label: 'Qua' },
+                    { key: 'quinta', label: 'Qui' },
+                    { key: 'sexta', label: 'Sex' },
+                    { key: 'sabado', label: 'Sáb' },
+                  ].map(({ key, label }) => {
+                    const isChecked = shiftDiasSemana[key as keyof typeof shiftDiasSemana];
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() =>
+                          setShiftDiasSemana({
+                            ...shiftDiasSemana,
+                            [key]: !isChecked,
+                          })
+                        }
+                        className={`py-2 px-1 text-xs font-bold rounded-lg border transition-colors cursor-pointer text-center ${
+                          isChecked
+                            ? 'bg-stone-900 text-white border-stone-900'
+                            : 'bg-stone-50 text-stone-500 border-stone-200 hover:bg-stone-100'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between p-3 bg-stone-50 rounded-xl border border-stone-200">
+                <span className="text-xs font-semibold text-stone-800">Status do Turno</span>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={shiftAtivo}
+                    onChange={(e) => setShiftAtivo(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-9 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-stone-900"></div>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
+                <button
+                  type="button"
+                  onClick={() => setIsShiftModalOpen(false)}
+                  className="px-4 py-2 border border-stone-300 rounded-lg text-xs font-semibold text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-stone-900 text-white rounded-lg text-xs font-semibold hover:bg-stone-800 transition-colors shadow-2xs cursor-pointer"
+                >
+                  Salvar Turno
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Adicionar / Editar Pausa Programada */}
+      {isPauseModalOpen && (
+        <div className="fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-stone-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <h3 className="text-base font-serif font-bold text-stone-900 flex items-center gap-2">
+                <Coffee size={18} className="text-amber-700" />
+                {editingPause ? 'Editar Pausa Programada' : 'Nova Pausa Programada'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsPauseModalOpen(false)}
+                className="p-1 text-stone-400 hover:text-stone-700 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePause} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Título / Motivo da Pausa *
+                </label>
+                <input
+                  type="text"
+                  value={pauseTitulo}
+                  onChange={(e) => setPauseTitulo(e.target.value)}
+                  placeholder="ex: Folga da Segunda, Pausa de Almoço, Manutenção"
+                  className="w-full px-3.5 py-2 border border-stone-300 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-stone-900 bg-white"
+                  required
+                />
+              </div>
+
+              {/* Tipo de Pausa */}
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+                  Tipo de Pausa
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPauseTipo('dia_inteiro')}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      pauseTipo === 'dia_inteiro'
+                        ? 'border-amber-600 bg-amber-50 text-amber-900 ring-1 ring-amber-600'
+                        : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+                    }`}
+                  >
+                    <span className="block text-xs font-bold">Dia Inteiro</span>
+                    <span className="block text-[10px] text-stone-500 leading-tight mt-0.5">
+                      Pausa todo o expediente no dia
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPauseTipo('intervalo_horario')}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      pauseTipo === 'intervalo_horario'
+                        ? 'border-purple-600 bg-purple-50 text-purple-900 ring-1 ring-purple-600'
+                        : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50'
+                    }`}
+                  >
+                    <span className="block text-xs font-bold">Intervalo de Horário</span>
+                    <span className="block text-[10px] text-stone-500 leading-tight mt-0.5">
+                      Pausa ex: 15:00 às 17:00
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Intervalo de Horário inputs */}
+              {pauseTipo === 'intervalo_horario' && (
+                <div className="grid grid-cols-2 gap-3 p-3 bg-purple-50/50 rounded-xl border border-purple-200/80">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      Horário Início Pausa
+                    </label>
+                    <input
+                      type="time"
+                      value={pauseHorarioInicio}
+                      onChange={(e) => setPauseHorarioInicio(e.target.value)}
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg text-sm text-stone-900 bg-white"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      Horário Fim Pausa
+                    </label>
+                    <input
+                      type="time"
+                      value={pauseHorarioFim}
+                      onChange={(e) => setPauseHorarioFim(e.target.value)}
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg text-sm text-stone-900 bg-white"
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Frequência */}
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+                  Frequência da Pausa
+                </label>
+                <div className="grid grid-cols-2 gap-2 mb-2">
+                  <button
+                    type="button"
+                    onClick={() => setPauseRecorrente(true)}
+                    className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                      pauseRecorrente
+                        ? 'bg-stone-900 text-white border-stone-900'
+                        : 'bg-stone-50 text-stone-600 border-stone-200'
+                    }`}
+                  >
+                    Recorrente (Semanal)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPauseRecorrente(false)}
+                    className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                      !pauseRecorrente
+                        ? 'bg-stone-900 text-white border-stone-900'
+                        : 'bg-stone-50 text-stone-600 border-stone-200'
+                    }`}
+                  >
+                    Data Específica
+                  </button>
+                </div>
+
+                {pauseRecorrente ? (
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                      Dia da Semana
+                    </label>
+                    <select
+                      value={pauseDiaSemana}
+                      onChange={(e) => setPauseDiaSemana(e.target.value as any)}
+                      className="w-full px-3 py-2 border border-stone-300 rounded-lg text-xs font-medium text-stone-900 bg-white"
+                    >
+                      <option value="todos">Todos os Dias</option>
+                      <option value="domingo">Domingo</option>
+                      <option value="segunda">Segunda-Feira</option>
+                      <option value="terca">Terça-Feira</option>
+                      <option value="quarta">Quarta-Feira</option>
+                      <option value="quinta">Quinta-Feira</option>
+                      <option value="sexta">Sexta-Feira</option>
+                      <option value="sabado">Sábado</option>
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                      Data Específica da Pausa
+                    </label>
+                    <input
+                      type="date"
+                      value={pauseDataEspecifica}
+                      onChange={(e) => setPauseDataEspecifica(e.target.value)}
+                      className="w-full px-3 py-2 border border-stone-300 rounded-lg text-xs font-medium text-stone-900 bg-white"
+                      required
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between p-3 bg-stone-50 rounded-xl border border-stone-200">
+                <span className="text-xs font-semibold text-stone-800">Status da Pausa</span>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pauseAtivo}
+                    onChange={(e) => setPauseAtivo(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-9 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
+                <button
+                  type="button"
+                  onClick={() => setIsPauseModalOpen(false)}
+                  className="px-4 py-2 border border-stone-300 rounded-lg text-xs font-semibold text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-amber-700 text-white rounded-lg text-xs font-semibold hover:bg-amber-800 transition-colors shadow-2xs cursor-pointer"
+                >
+                  Salvar Pausa
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Configuração de Tabela de Entrega (Raio, Tempo, Taxa) */}
+      {isDeliveryConfigModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-stone-200 overflow-hidden my-auto">
+            {/* Modal Header */}
+            <div className="p-5 bg-gradient-to-r from-amber-900 via-stone-900 to-amber-950 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center text-amber-400 shrink-0">
+                  <Truck size={22} />
+                </div>
+                <div>
+                  <h3 className="text-base font-serif font-bold text-white flex items-center gap-2">
+                    Configuração de Raio, Tempo e Taxa de Entrega
+                  </h3>
+                  <p className="text-xs text-amber-200/80">
+                    Defina o raio de atendimento da loja (km), o tempo estimado (min) e a taxa (R$)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDeliveryConfigModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-stone-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Map Bar Header inside Modal */}
+            <div className="p-3.5 bg-amber-50 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2 text-xs text-amber-950">
+                <MapPin size={16} className="text-[#D94B2B] shrink-0" />
+                <span className="font-bold">Loja Centralizada:</span>
+                <span className="font-medium text-amber-900 truncate max-w-md">
+                  {enderecoLoja || 'Av. Ana Costa, 123 - Gonzaga, Santos - SP'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirm('Deseja restaurar a tabela padrão inicial de 30 raios e taxas?')) {
+                      setDeliveryTiers([...DEFAULT_DELIVERY_TIERS]);
+                    }
+                  }}
+                  className="px-3 py-1.5 bg-white hover:bg-stone-100 text-stone-700 font-bold text-xs rounded-lg border border-stone-300 transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                >
+                  <RotateCcw size={13} className="text-amber-700" />
+                  <span>Restaurar Padrão (30 Raios)</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Search & Actions Bar */}
+            <div className="p-4 bg-stone-50 border-b border-stone-200 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+              <div className="relative w-full sm:w-72">
+                <Search size={15} className="absolute left-3 top-2.5 text-stone-400" />
+                <input
+                  type="text"
+                  value={tierFilterQuery}
+                  onChange={(e) => setTierFilterQuery(e.target.value)}
+                  placeholder="Filtrar por km ou valor..."
+                  className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-stone-300 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
+                <span className="text-xs font-bold text-stone-600">
+                  {deliveryTiers.length} faixas cadastradas
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const last = deliveryTiers[deliveryTiers.length - 1];
+                    const nextKm = last ? Math.round((last.distanciaKm + 0.5) * 10) / 10 : 1.0;
+                    const nextTime = last ? last.tempoMin + 2 : 35;
+                    const nextFee = last ? last.taxa + 1.0 : 3.99;
+                    setDeliveryTiers((prev) => [
+                      ...prev,
+                      { distanciaKm: nextKm, tempoMin: nextTime, taxa: nextFee },
+                    ]);
+                  }}
+                  className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus size={14} />
+                  <span>Adicionar Faixa</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body: Table of Tiers */}
+            <div className="p-4 overflow-y-auto flex-1 space-y-2">
+              <div className="rounded-xl border border-stone-200 overflow-hidden bg-white shadow-2xs">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-stone-100 text-stone-700 font-extrabold uppercase text-[10px] tracking-wider border-b border-stone-200 sticky top-0 z-10">
+                    <tr>
+                      <th className="px-3 py-3 w-12 text-center">#</th>
+                      <th className="px-4 py-3">Raio (km)</th>
+                      <th className="px-4 py-3">Tempo Estimado (min)</th>
+                      <th className="px-4 py-3">Taxa de Entrega (R$)</th>
+                      <th className="px-3 py-3 w-16 text-center">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-200 text-stone-900 font-medium">
+                    {deliveryTiers
+                      .map((tier, originalIdx) => ({ tier, originalIdx }))
+                      .filter(({ tier }) => {
+                        if (!tierFilterQuery.trim()) return true;
+                        const q = tierFilterQuery.toLowerCase();
+                        return (
+                          tier.distanciaKm.toString().includes(q) ||
+                          tier.tempoMin.toString().includes(q) ||
+                          tier.taxa.toString().includes(q)
+                        );
+                      })
+                      .map(({ tier, originalIdx }) => (
+                        <tr key={originalIdx} className="hover:bg-amber-50/40 transition-colors">
+                          <td className="px-3 py-2 text-center text-stone-400 font-bold text-[11px]">
+                            {originalIdx + 1}
+                          </td>
+                          <td className="px-4 py-2">
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="0.1"
+                                value={tier.distanciaKm}
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value) || 0;
+                                  setDeliveryTiers((prev) =>
+                                    prev.map((t, i) => (i === originalIdx ? { ...t, distanciaKm: val } : t))
+                                  );
+                                }}
+                                className="w-24 px-2.5 py-1.5 rounded-lg border border-stone-300 font-extrabold text-stone-900 text-xs focus:ring-2 focus:ring-amber-500 bg-white"
+                              />
+                              <span className="text-xs text-stone-500 font-bold">km</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-2">
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                step="1"
+                                min="1"
+                                value={tier.tempoMin}
+                                onChange={(e) => {
+                                  const val = parseInt(e.target.value) || 0;
+                                  setDeliveryTiers((prev) =>
+                                    prev.map((t, i) => (i === originalIdx ? { ...t, tempoMin: val } : t))
+                                  );
+                                }}
+                                className="w-24 px-2.5 py-1.5 rounded-lg border border-stone-300 font-bold text-stone-900 text-xs focus:ring-2 focus:ring-amber-500 bg-white"
+                              />
+                              <span className="text-xs text-stone-500 font-medium">min</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-extrabold text-amber-900">R$</span>
+                              <input
+                                type="number"
+                                step="0.10"
+                                min="0"
+                                value={tier.taxa}
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value) || 0;
+                                  setDeliveryTiers((prev) =>
+                                    prev.map((t, i) => (i === originalIdx ? { ...t, taxa: val } : t))
+                                  );
+                                }}
+                                className="w-28 px-2.5 py-1.5 rounded-lg border border-stone-300 font-black text-amber-950 text-xs focus:ring-2 focus:ring-amber-500 bg-white"
+                              />
+                            </div>
+                          </td>
+                          <td className="px-3 py-2 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeliveryTiers((prev) => prev.filter((_, i) => i !== originalIdx));
+                              }}
+                              className="p-1.5 text-red-600 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                              title="Remover faixa"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 bg-stone-50 border-t border-stone-200 flex items-center justify-between gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (confirm('Deseja restaurar a tabela padrão inicial?')) {
+                    setDeliveryTiers([...DEFAULT_DELIVERY_TIERS]);
+                  }
+                }}
+                className="px-3.5 py-2 text-stone-600 hover:text-stone-900 text-xs font-bold hover:bg-stone-200/60 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <RotateCcw size={14} />
+                <span>Restaurar Padrão</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsDeliveryConfigModalOpen(false)}
+                  className="px-4 py-2 border border-stone-300 hover:bg-stone-100 text-stone-700 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateSettings({
+                      ...settings,
+                      deliveryTiers,
+                    });
+                    setIsDeliveryConfigModalOpen(false);
+                    alert('Configurações de entrega atualizadas e salvas com sucesso!');
+                  }}
+                  className="px-5 py-2 bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs rounded-xl shadow-md transition-colors cursor-pointer flex items-center gap-1.5 active:scale-98"
+                >
+                  <Save size={15} />
+                  <span>Salvar Alterações</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+

@@ -1,0 +1,1270 @@
+import React, { useState } from 'react';
+import { useStore } from '../context/StoreContext';
+import { Product, Category } from '../types';
+import { ComplementGroupsView } from './ComplementGroupsView';
+import { IngredientsView } from './IngredientsView';
+import {
+  Plus,
+  Edit2,
+  Trash2,
+  Star,
+  X,
+  Folder,
+  FolderPlus,
+  Package,
+  GripVertical,
+  Check,
+  Search,
+  Filter,
+  Layers,
+  Utensils,
+  LayoutList,
+  LayoutGrid,
+} from 'lucide-react';
+
+interface ProductsViewProps {
+  initialTab?: 'produtos' | 'categorias' | 'complementos' | 'ingredientes';
+}
+
+export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produtos' }) => {
+  const {
+    products,
+    categories,
+    ingredients,
+    complementGroups,
+    settings,
+    addProduct,
+    updateProduct,
+    deleteProduct,
+    addCategory,
+    updateCategory,
+    deleteCategory,
+  } = useStore();
+
+  const [activeTab, setActiveTab] = useState<'produtos' | 'categorias' | 'complementos' | 'ingredientes'>(initialTab);
+  const [viewMode, setViewMode] = useState<'tabela' | 'cards'>('tabela');
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('todas');
+  const [searchTerm, setSearchTerm] = useState<string>('');
+
+  // Modals state
+  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+
+  // Product Form State
+  const [nome, setNome] = useState('');
+  const [preco, setPreco] = useState('');
+  const [descricao, setDescricao] = useState('');
+  const [categoriaId, setCategoriaId] = useState('');
+  const [imagem, setImagem] = useState('');
+  const [ingredientesPadraoIds, setIngredientesPadraoIds] = useState<string[]>([]);
+  const [gruposComplementosIds, setGruposComplementosIds] = useState<string[]>([]);
+  const [tempoPreparo, setTempoPreparo] = useState(10);
+  const [ativo, setAtivo] = useState(true);
+  const [destaque, setDestaque] = useState(false);
+  const [turnosIds, setTurnosIds] = useState<string[]>([]);
+
+  // Category Form State
+  const [catNome, setCatNome] = useState('');
+  const [catImagem, setCatImagem] = useState('');
+  const [catDisplayOrder, setCatDisplayOrder] = useState<number>(1);
+  const [catAtiva, setCatAtiva] = useState(true);
+
+  const defaultRemovableIngredients = ingredients.filter((i) => i.removivel && !i.grupoId);
+
+  // Open Product Modal
+  const handleOpenProductModal = (product?: Product, defaultCatId?: string) => {
+    if (product) {
+      setEditingProduct(product);
+      setNome(product.nome);
+      setPreco(product.preco.toString());
+      setDescricao(product.descricao);
+      setCategoriaId(product.categoriaId);
+      setImagem(product.imagem);
+      setIngredientesPadraoIds(product.ingredientesPadraoIds || []);
+      setGruposComplementosIds(product.gruposComplementosIds || []);
+      setTempoPreparo(product.tempoPreparo || 10);
+      setAtivo(product.ativo);
+      setDestaque(product.destaque);
+      setTurnosIds(product.turnosIds || []);
+    } else {
+      setEditingProduct(null);
+      setNome('');
+      setPreco('');
+      setDescricao('');
+      setCategoriaId(defaultCatId || categories[0]?.id || '');
+      setImagem('https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80');
+      setIngredientesPadraoIds(defaultRemovableIngredients.map((i) => i.id));
+      setGruposComplementosIds([]);
+      setTempoPreparo(10);
+      setAtivo(true);
+      setDestaque(false);
+      setTurnosIds([]);
+    }
+    setIsProductModalOpen(true);
+  };
+
+  // Open Category Modal
+  const handleOpenCategoryModal = (category?: Category) => {
+    if (category) {
+      setEditingCategory(category);
+      setCatNome(category.nome);
+      setCatImagem(category.imagem);
+      setCatDisplayOrder(category.display_order);
+      setCatAtiva(category.ativa);
+    } else {
+      setEditingCategory(null);
+      setCatNome('');
+      setCatImagem('https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80');
+      setCatDisplayOrder(categories.length + 1);
+      setCatAtiva(true);
+    }
+    setIsCategoryModalOpen(true);
+  };
+
+  // Save Product
+  const handleSaveProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nome.trim() || !categoriaId) return;
+
+    const numericPrice = parseFloat(preco.replace(',', '.')) || 0;
+
+    const productData = {
+      nome: nome.trim(),
+      preco: numericPrice,
+      descricao: descricao.trim(),
+      categoriaId,
+      imagem: imagem.trim() || 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80',
+      ingredientesPadraoIds,
+      gruposComplementosIds,
+      tempoPreparo: Number(tempoPreparo),
+      ativo,
+      destaque,
+      turnosIds,
+    };
+
+    if (editingProduct) {
+      updateProduct({ ...editingProduct, ...productData });
+    } else {
+      addProduct(productData);
+    }
+
+    setIsProductModalOpen(false);
+  };
+
+  // Save Category
+  const handleSaveCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!catNome.trim()) return;
+
+    if (editingCategory) {
+      updateCategory({
+        ...editingCategory,
+        nome: catNome.trim(),
+        imagem: catImagem.trim(),
+        display_order: Number(catDisplayOrder),
+        ativa: catAtiva,
+      });
+    } else {
+      const newCatId = addCategory({
+        nome: catNome.trim(),
+        imagem: catImagem.trim(),
+        display_order: Number(catDisplayOrder),
+        ativa: catAtiva,
+      });
+      // If product modal is currently open, set newly created category as selected
+      if (isProductModalOpen && newCatId) {
+        setCategoriaId(newCatId);
+      }
+    }
+
+    setIsCategoryModalOpen(false);
+  };
+
+  const toggleIngredientePadrao = (id: string) => {
+    setIngredientesPadraoIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleGrupoComplemento = (id: string) => {
+    setGruposComplementosIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleImageFileProduct = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => setImagem(reader.result as string);
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleImageFileCategory = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => setCatImagem(reader.result as string);
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // Filtered Products
+  const filteredProducts = products.filter((p) => {
+    const matchesCategory =
+      selectedCategoryFilter === 'todas' || p.categoriaId === selectedCategoryFilter;
+    const matchesSearch =
+      p.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      p.descricao.toLowerCase().includes(searchTerm.toLowerCase());
+    return matchesCategory && matchesSearch;
+  });
+
+  const sortedCategories = [...categories].sort((a, b) => a.display_order - b.display_order);
+
+  return (
+    <div className="p-8 space-y-6 max-w-7xl mx-auto">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-200 pb-5">
+        <div>
+          <h1 className="text-3xl font-serif font-bold text-stone-900 tracking-tight">
+            Gestão de Produtos
+          </h1>
+          <p className="text-stone-500 text-xs font-medium mt-1">
+            Cadastre e organize produtos, categorias, grupos de complementos e ingredientes
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => handleOpenCategoryModal()}
+            className="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-xs px-4 py-2.5 rounded-lg transition-all border border-stone-300 flex items-center gap-2"
+          >
+            <FolderPlus size={16} className="text-stone-700" />
+            <span>Nova Categoria</span>
+          </button>
+          <button
+            onClick={() => handleOpenProductModal()}
+            className="bg-[#D94B2B] hover:bg-[#B83214] text-white font-semibold text-xs px-5 py-2.5 rounded-lg transition-all shadow-2xs flex items-center gap-2 uppercase tracking-wider"
+          >
+            <Plus size={16} />
+            <span>Novo Produto</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Main Tab Navigation: Produtos, Categorias, Complementos, Ingredientes */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-2 bg-stone-100/80 p-1 rounded-xl border border-stone-200/90 w-fit">
+          <button
+            onClick={() => setActiveTab('produtos')}
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 ${
+              activeTab === 'produtos'
+                ? 'bg-white text-stone-900 shadow-2xs'
+                : 'text-stone-600 hover:text-stone-900'
+            }`}
+          >
+            <Package size={15} />
+            <span>Produtos ({products.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('categorias')}
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 ${
+              activeTab === 'categorias'
+                ? 'bg-white text-stone-900 shadow-2xs'
+                : 'text-stone-600 hover:text-stone-900'
+            }`}
+          >
+            <Folder size={15} />
+            <span>Categorias ({categories.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('complementos')}
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 ${
+              activeTab === 'complementos'
+                ? 'bg-white text-stone-900 shadow-2xs'
+                : 'text-stone-600 hover:text-stone-900'
+            }`}
+          >
+            <Layers size={15} />
+            <span>Complementos ({complementGroups.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('ingredientes')}
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 ${
+              activeTab === 'ingredientes'
+                ? 'bg-white text-stone-900 shadow-2xs'
+                : 'text-stone-600 hover:text-stone-900'
+            }`}
+          >
+            <Utensils size={15} />
+            <span>Ingredientes ({ingredients.length})</span>
+          </button>
+        </div>
+
+        {/* Search Bar & View Mode Toggle for Products Tab */}
+        {activeTab === 'produtos' && (
+          <div className="flex items-center gap-3 max-w-md w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <Search size={15} className="absolute left-3 top-2.5 text-stone-400" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Buscar produto..."
+                className="w-full pl-9 pr-3 py-2 bg-white border border-stone-300 rounded-lg text-xs font-medium text-stone-900 focus:outline-none focus:border-[#D94B2B]"
+              />
+            </div>
+
+            {/* Visual Mode Selector */}
+            <div className="flex items-center p-1 bg-stone-100/90 rounded-xl border border-stone-200/90 shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewMode('tabela')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  viewMode === 'tabela'
+                    ? 'bg-white text-stone-900 shadow-2xs border border-stone-200/60'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+                title="Modo Tabela (Estilo Categorias)"
+              >
+                <LayoutList size={14} />
+                <span className="hidden sm:inline">Tabela</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  viewMode === 'cards'
+                    ? 'bg-white text-stone-900 shadow-2xs border border-stone-200/60'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+                title="Modo Cards (Grade)"
+              >
+                <LayoutGrid size={14} />
+                <span className="hidden sm:inline">Cards</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ----------------- TAB 1: PRODUTOS ----------------- */}
+      {activeTab === 'produtos' && (
+        <div className="space-y-6">
+          {/* Category Filter Pills */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar border-b border-stone-200/80">
+            <span className="text-xs font-bold text-stone-400 uppercase tracking-wider shrink-0 flex items-center gap-1 mr-1">
+              <Filter size={13} /> Filtrar:
+            </span>
+            <button
+              onClick={() => setSelectedCategoryFilter('todas')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+                selectedCategoryFilter === 'todas'
+                  ? 'bg-stone-900 text-white shadow-2xs'
+                  : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+              }`}
+            >
+              Todas as Categorias ({products.length})
+            </button>
+
+            {sortedCategories.map((cat) => {
+              const count = products.filter((p) => p.categoriaId === cat.id).length;
+              const isSelected = selectedCategoryFilter === cat.id;
+
+              return (
+                <button
+                  key={cat.id}
+                  onClick={() => setSelectedCategoryFilter(cat.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                    isSelected
+                      ? 'bg-[#D94B2B] text-white shadow-2xs'
+                      : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-100'
+                  }`}
+                >
+                  <span>{cat.nome}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                      isSelected ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-600'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Grouped View by Category if "Todas as Categorias" selected */}
+          {selectedCategoryFilter === 'todas' && !searchTerm ? (
+            <div className="space-y-8">
+              {sortedCategories.map((cat) => {
+                const catProducts = products.filter((p) => p.categoriaId === cat.id);
+
+                return (
+                  <div key={cat.id} className="space-y-4">
+                    {/* Category Header Bar */}
+                    <div className="flex items-center justify-between bg-stone-100/90 border border-stone-200/90 px-4 py-2.5 rounded-xl">
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={cat.imagem}
+                          alt={cat.nome}
+                          className="w-7 h-7 rounded-md object-cover border border-stone-300"
+                        />
+                        <h2 className="text-base font-serif font-bold text-stone-900 flex items-center gap-2">
+                          <span>{cat.nome}</span>
+                          <span className="text-xs font-sans font-semibold text-stone-500 bg-white border border-stone-200 px-2 py-0.5 rounded-full">
+                            {catProducts.length} {catProducts.length === 1 ? 'produto' : 'produtos'}
+                          </span>
+                        </h2>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleOpenCategoryModal(cat)}
+                          className="p-1.5 text-stone-600 hover:text-stone-900 hover:bg-white rounded-lg transition-colors border border-transparent hover:border-stone-200 text-xs font-semibold flex items-center gap-1"
+                          title="Editar Categoria"
+                        >
+                          <Edit2 size={13} />
+                          <span className="hidden sm:inline">Editar Categoria</span>
+                        </button>
+                        <button
+                          onClick={() => handleOpenProductModal(undefined, cat.id)}
+                          className="px-2.5 py-1 bg-white hover:bg-stone-50 text-stone-800 border border-stone-300 rounded-lg text-xs font-semibold flex items-center gap-1"
+                        >
+                          <Plus size={13} />
+                          <span>Adicionar Item</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Products Display for this Category */}
+                    {catProducts.length > 0 ? (
+                      viewMode === 'tabela' ? (
+                        <div className="bg-white rounded-xl border border-stone-200 shadow-2xs overflow-hidden">
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-left border-collapse">
+                              <thead>
+                                <tr className="border-b border-stone-200 text-[11px] font-semibold text-stone-500 uppercase tracking-widest bg-[#FAF8F5]">
+                                  <th className="py-3 px-4">Imagem</th>
+                                  <th className="py-3 px-4">Produto</th>
+                                  <th className="py-3 px-4">Preço</th>
+                                  <th className="py-3 px-4">Status</th>
+                                  <th className="py-3 px-4 text-right">Ações</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-stone-100 text-xs font-medium">
+                                {catProducts.map((prod) => (
+                                  <tr key={prod.id} className="hover:bg-[#FAF8F5]/60 transition-colors">
+                                    <td className="py-3 px-4">
+                                      <img
+                                        src={prod.imagem}
+                                        alt={prod.nome}
+                                        className="w-10 h-10 rounded-lg object-cover border border-stone-200 shadow-2xs"
+                                        onError={(e) => {
+                                          (e.target as HTMLImageElement).src =
+                                            'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
+                                        }}
+                                      />
+                                    </td>
+                                    <td className="py-3 px-4">
+                                      <div className="flex items-center gap-2">
+                                        <span className="font-serif font-bold text-stone-900 text-sm">{prod.nome}</span>
+                                        {prod.destaque && (
+                                          <span className="bg-amber-100 text-amber-900 border border-amber-200 px-1.5 py-0.2 rounded text-[10px] font-semibold flex items-center gap-0.5">
+                                            <Star size={10} className="fill-amber-700 text-amber-700" />
+                                            Destaque
+                                          </span>
+                                        )}
+                                      </div>
+                                      {prod.descricao && (
+                                        <p className="text-[11px] text-stone-500 line-clamp-1 mt-0.5">{prod.descricao}</p>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-4 font-serif font-bold text-[#D94B2B] text-sm whitespace-nowrap">
+                                      R$ {prod.preco.toFixed(2).replace('.', ',')}
+                                    </td>
+                                    <td className="py-3 px-4 whitespace-nowrap">
+                                      {prod.ativo ? (
+                                        <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase">
+                                          ● Ativo
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 bg-stone-100 text-stone-500 border border-stone-200 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase">
+                                          ○ Inativo
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                                      <div className="flex items-center justify-end gap-1.5">
+                                        <button
+                                          onClick={() => handleOpenProductModal(prod)}
+                                          className="px-2.5 py-1 rounded-lg border border-stone-200 bg-white text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors inline-flex items-center gap-1"
+                                        >
+                                          <Edit2 size={12} />
+                                          <span>Editar</span>
+                                        </button>
+                                        <button
+                                          onClick={() => {
+                                            if (confirm(`Deseja excluir o produto "${prod.nome}"?`)) {
+                                              deleteProduct(prod.id);
+                                            }
+                                          }}
+                                          className="p-1 text-[#D94B2B] hover:bg-rose-50 rounded-lg border border-rose-200/80 bg-white transition-colors"
+                                          title="Excluir"
+                                        >
+                                          <Trash2 size={14} />
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                          {catProducts.map((prod) => (
+                            <ProductCard
+                              key={prod.id}
+                              product={prod}
+                              categoryName={cat.nome}
+                              onEdit={() => handleOpenProductModal(prod)}
+                              onDelete={() => {
+                                if (confirm(`Deseja excluir o produto "${prod.nome}"?`)) {
+                                  deleteProduct(prod.id);
+                                }
+                              }}
+                            />
+                          ))}
+                        </div>
+                      )
+                    ) : (
+                      <div className="p-6 bg-white rounded-xl border border-dashed border-stone-300 text-center space-y-2">
+                        <p className="text-xs text-stone-500 font-medium">Nenhum produto cadastrado nesta categoria.</p>
+                        <button
+                          onClick={() => handleOpenProductModal(undefined, cat.id)}
+                          className="text-xs font-bold text-[#D94B2B] hover:underline inline-flex items-center gap-1"
+                        >
+                          <Plus size={13} /> Adicionar primeiro produto em {cat.nome}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            /* Flat View for Filtered or Searched Products */
+            viewMode === 'tabela' ? (
+              <div className="bg-white rounded-xl border border-stone-200 shadow-2xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-stone-200 text-[11px] font-semibold text-stone-500 uppercase tracking-widest bg-[#FAF8F5]">
+                        <th className="py-3.5 px-6">Imagem</th>
+                        <th className="py-3.5 px-6">Nome do Produto</th>
+                        <th className="py-3.5 px-6">Categoria</th>
+                        <th className="py-3.5 px-6">Preço</th>
+                        <th className="py-3.5 px-6">Status</th>
+                        <th className="py-3.5 px-6 text-right">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100 text-xs font-medium">
+                      {filteredProducts.map((prod) => {
+                        const catName = categories.find((c) => c.id === prod.categoriaId)?.nome || 'Sem Categoria';
+                        return (
+                          <tr key={prod.id} className="hover:bg-[#FAF8F5]/60 transition-colors">
+                            <td className="py-3.5 px-6">
+                              <img
+                                src={prod.imagem}
+                                alt={prod.nome}
+                                className="w-11 h-11 rounded-lg object-cover border border-stone-200 shadow-2xs"
+                                onError={(e) => {
+                                  (e.target as HTMLImageElement).src =
+                                    'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
+                                }}
+                              />
+                            </td>
+                            <td className="py-3.5 px-6">
+                              <div className="flex items-center gap-2">
+                                <span className="font-serif font-bold text-stone-900 text-sm">{prod.nome}</span>
+                                {prod.destaque && (
+                                  <span className="bg-amber-100 text-amber-900 border border-amber-200 px-1.5 py-0.2 rounded text-[10px] font-semibold flex items-center gap-0.5">
+                                    <Star size={10} className="fill-amber-700 text-amber-700" />
+                                    Destaque
+                                  </span>
+                                )}
+                              </div>
+                              {prod.descricao && (
+                                <p className="text-[11px] text-stone-500 line-clamp-1 mt-0.5">{prod.descricao}</p>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-6 font-semibold text-stone-600">
+                              {catName}
+                            </td>
+                            <td className="py-3.5 px-6 font-serif font-bold text-[#D94B2B] text-sm whitespace-nowrap">
+                              R$ {prod.preco.toFixed(2).replace('.', ',')}
+                            </td>
+                            <td className="py-3.5 px-6 whitespace-nowrap">
+                              {prod.ativo ? (
+                                <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase">
+                                  ● Ativo
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 bg-stone-100 text-stone-500 border border-stone-200 px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase">
+                                  ○ Inativo
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-6 text-right whitespace-nowrap">
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  onClick={() => handleOpenProductModal(prod)}
+                                  className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors inline-flex items-center gap-1.5"
+                                >
+                                  <Edit2 size={13} />
+                                  <span>Editar</span>
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    if (confirm(`Deseja excluir o produto "${prod.nome}"?`)) {
+                                      deleteProduct(prod.id);
+                                    }
+                                  }}
+                                  className="p-1.5 text-[#D94B2B] hover:bg-rose-50 rounded-lg border border-rose-200/80 bg-white transition-colors"
+                                  title="Excluir"
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                      {filteredProducts.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-12 text-center text-stone-500 font-medium text-xs">
+                            Nenhum produto encontrado.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredProducts.map((prod) => {
+                  const catName = categories.find((c) => c.id === prod.categoriaId)?.nome || 'Sem Categoria';
+                  return (
+                    <ProductCard
+                      key={prod.id}
+                      product={prod}
+                      categoryName={catName}
+                      onEdit={() => handleOpenProductModal(prod)}
+                      onDelete={() => {
+                        if (confirm(`Deseja excluir o produto "${prod.nome}"?`)) {
+                          deleteProduct(prod.id);
+                        }
+                      }}
+                    />
+                  );
+                })}
+
+                {filteredProducts.length === 0 && (
+                  <div className="col-span-full py-12 text-center bg-white rounded-xl border border-stone-200">
+                    <p className="text-stone-500 font-medium text-xs">Nenhum produto encontrado.</p>
+                  </div>
+                )}
+              </div>
+            )
+          )}
+        </div>
+      )}
+
+      {/* ----------------- TAB 2: GERENCIAR CATEGORIAS ----------------- */}
+      {activeTab === 'categorias' && (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between bg-stone-50 p-4 rounded-xl border border-stone-200">
+            <div>
+              <h2 className="text-base font-serif font-bold text-stone-900">Categorias Cadastradas</h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Defina a ordem de exibição das categorias no Totem de autoatendimento
+              </p>
+            </div>
+            <button
+              onClick={() => handleOpenCategoryModal()}
+              className="bg-[#D94B2B] hover:bg-[#B83214] text-white font-semibold text-xs px-4 py-2 rounded-lg transition-all shadow-2xs flex items-center gap-2 uppercase tracking-wider"
+            >
+              <Plus size={15} />
+              Nova Categoria
+            </button>
+          </div>
+
+          <div className="bg-white rounded-xl border border-stone-200 shadow-2xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-stone-200 text-[11px] font-semibold text-stone-500 uppercase tracking-widest bg-[#FAF8F5]">
+                    <th className="py-3.5 px-6">Ordem</th>
+                    <th className="py-3.5 px-6">Imagem</th>
+                    <th className="py-3.5 px-6">Nome da Categoria</th>
+                    <th className="py-3.5 px-6 text-center">Produtos</th>
+                    <th className="py-3.5 px-6">Status</th>
+                    <th className="py-3.5 px-6 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 text-xs font-medium">
+                  {sortedCategories.map((cat) => {
+                    const prodCount = products.filter((p) => p.categoriaId === cat.id).length;
+
+                    return (
+                      <tr key={cat.id} className="hover:bg-[#FAF8F5]/60 transition-colors">
+                        <td className="py-4 px-6 font-semibold text-stone-500">
+                          <div className="flex items-center gap-2">
+                            <GripVertical size={16} className="text-stone-300" />
+                            <span className="font-mono text-sm">{cat.display_order}</span>
+                          </div>
+                        </td>
+                        <td className="py-4 px-6">
+                          <img
+                            src={cat.imagem}
+                            alt={cat.nome}
+                            className="w-11 h-11 rounded-lg object-cover border border-stone-200 shadow-2xs"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src =
+                                'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
+                            }}
+                          />
+                        </td>
+                        <td className="py-4 px-6 font-serif font-bold text-sm text-stone-900">{cat.nome}</td>
+                        <td className="py-4 px-6 text-center">
+                          <span className="px-2.5 py-1 bg-stone-100 text-stone-700 rounded-md font-bold text-xs border border-stone-200">
+                            {prodCount}
+                          </span>
+                        </td>
+                        <td className="py-4 px-6">
+                          {cat.ativa ? (
+                            <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/80">
+                              Ativo
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-stone-100 text-stone-600 border border-stone-200">
+                              Inativo
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-4 px-6 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              onClick={() => {
+                                setSelectedCategoryFilter(cat.id);
+                                setActiveTab('produtos');
+                              }}
+                              className="px-2.5 py-1 text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-md transition-colors text-xs font-semibold border border-stone-200"
+                              title="Ver produtos desta categoria"
+                            >
+                              Ver Produtos
+                            </button>
+                            <button
+                              onClick={() => handleOpenCategoryModal(cat)}
+                              className="p-1.5 text-stone-600 hover:text-stone-900 hover:bg-stone-100 rounded-md transition-colors border border-stone-200"
+                              title="Editar Categoria"
+                            >
+                              <Edit2 size={15} />
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (confirm(`Deseja excluir a categoria "${cat.nome}"?`)) {
+                                  deleteCategory(cat.id);
+                                }
+                              }}
+                              className="p-1.5 text-[#D94B2B] hover:bg-red-50 rounded-md transition-colors border border-rose-200/80"
+                              title="Excluir Categoria"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ----------------- TAB 3: GERENCIAR COMPLEMENTOS ----------------- */}
+      {activeTab === 'complementos' && (
+        <ComplementGroupsView embedded />
+      )}
+
+      {/* ----------------- TAB 4: GERENCIAR INGREDIENTES ----------------- */}
+      {activeTab === 'ingredientes' && (
+        <IngredientsView embedded />
+      )}
+
+      {/* ----------------- MODAL NOVO / EDITAR PRODUTO ----------------- */}
+      {isProductModalOpen && (
+        <div className="fixed inset-0 bg-stone-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+          <div className="bg-[#FDFCFB] rounded-2xl max-w-lg w-full p-6 shadow-xl border border-stone-200 relative my-8 max-h-[90vh] overflow-y-auto">
+            <button
+              onClick={() => setIsProductModalOpen(false)}
+              className="absolute top-4 right-4 text-stone-400 hover:text-stone-600 p-1 rounded-lg"
+            >
+              <X size={18} />
+            </button>
+
+            <h2 className="text-xl font-serif font-bold text-stone-900 mb-5">
+              {editingProduct ? 'Editar Produto' : 'Novo Produto'}
+            </h2>
+
+            <form onSubmit={handleSaveProduct} className="space-y-4">
+              <div className="grid grid-cols-3 gap-4">
+                <div className="col-span-2">
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                    Nome
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={nome}
+                    onChange={(e) => setNome(e.target.value)}
+                    placeholder="Ex: X-Burguer Especial"
+                    className="w-full px-3.5 py-2 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-sm bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                    Preço (R$)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={preco}
+                    onChange={(e) => setPreco(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full px-3.5 py-2 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-sm bg-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                  Descrição
+                </label>
+                <textarea
+                  rows={2}
+                  value={descricao}
+                  onChange={(e) => setDescricao(e.target.value)}
+                  placeholder="Ingredientes e detalhes do produto..."
+                  className="w-full px-3.5 py-2 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-xs bg-white"
+                />
+              </div>
+
+              {/* Category Select + Quick Add Category Button */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                    Categoria
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenCategoryModal()}
+                    className="text-[11px] font-bold text-[#D94B2B] hover:underline flex items-center gap-1"
+                  >
+                    <Plus size={12} /> Nova Categoria
+                  </button>
+                </div>
+                <select
+                  value={categoriaId}
+                  onChange={(e) => setCategoriaId(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-xs bg-white"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Image Input */}
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                  Imagem do Produto
+                </label>
+                <div className="flex items-center gap-3 mb-2">
+                  <img
+                    src={imagem || 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80'}
+                    alt="Preview"
+                    className="w-14 h-14 rounded-lg object-cover border border-stone-200 shrink-0"
+                  />
+                  <div className="flex-1 space-y-1.5">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageFileProduct}
+                      className="text-xs text-stone-500 file:mr-3 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-stone-100 file:text-stone-700 hover:file:bg-stone-200"
+                    />
+                    <input
+                      type="url"
+                      value={imagem}
+                      onChange={(e) => setImagem(e.target.value)}
+                      placeholder="URL da imagem..."
+                      className="w-full px-3 py-1.5 rounded-lg border border-stone-300 text-xs text-stone-900 bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Ingredientes Padrão (removíveis) */}
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1.5">
+                  Ingredientes Padrão (removíveis)
+                </label>
+                <div className="p-3 bg-[#FAF8F5] border border-stone-200/80 rounded-xl grid grid-cols-3 gap-2 max-h-32 overflow-y-auto">
+                  {defaultRemovableIngredients.map((ing) => (
+                    <label key={ing.id} className="flex items-center gap-2 cursor-pointer text-xs font-medium text-stone-800">
+                      <input
+                        type="checkbox"
+                        checked={ingredientesPadraoIds.includes(ing.id)}
+                        onChange={() => toggleIngredientePadrao(ing.id)}
+                        className="rounded border-stone-300 text-[#D94B2B] focus:ring-[#D94B2B] h-4 w-4"
+                      />
+                      <span>{ing.nome}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* Grupos de Complementos */}
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1.5">
+                  Grupos de Complementos
+                </label>
+                <div className="p-3 bg-[#FAF8F5] border border-stone-200/80 rounded-xl grid grid-cols-2 gap-2 max-h-32 overflow-y-auto">
+                  {complementGroups.map((grp) => (
+                    <label key={grp.id} className="flex items-center gap-2 cursor-pointer text-xs font-medium text-stone-800">
+                      <input
+                        type="checkbox"
+                        checked={gruposComplementosIds.includes(grp.id)}
+                        onChange={() => toggleGrupoComplemento(grp.id)}
+                        className="rounded border-stone-300 text-[#D94B2B] focus:ring-[#D94B2B] h-4 w-4"
+                      />
+                      <span>{grp.nome}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* Tempo de Preparo */}
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                  Tempo de Preparo (minutos)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={tempoPreparo}
+                  onChange={(e) => setTempoPreparo(parseInt(e.target.value) || 10)}
+                  className="w-full px-3.5 py-2 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-sm bg-white"
+                />
+              </div>
+
+              {/* Turnos / Horários de Exibição */}
+              {settings.turno?.turnos && settings.turno.turnos.length > 0 && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1.5">
+                    Turnos de Exibição Vinculados
+                  </label>
+                  <p className="text-[11px] text-stone-500 mb-1.5 leading-tight">
+                    Selecione os turnos nos quais este produto deve aparecer. Se nenhum for marcado, o produto ficará disponível em todos os turnos normais.
+                  </p>
+                  <div className="p-3 bg-[#FAF8F5] border border-stone-200/80 rounded-xl space-y-2 max-h-36 overflow-y-auto">
+                    {settings.turno.turnos.map((t) => {
+                      const isChecked = turnosIds.includes(t.id);
+                      return (
+                        <label
+                          key={t.id}
+                          className={`flex items-center justify-between p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                            isChecked
+                              ? 'bg-white border-stone-800 text-stone-900 shadow-2xs font-semibold'
+                              : 'bg-white/60 border-stone-200 text-stone-600 hover:bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => {
+                                if (isChecked) {
+                                  setTurnosIds(turnosIds.filter((id) => id !== t.id));
+                                } else {
+                                  setTurnosIds([...turnosIds, t.id]);
+                                }
+                              }}
+                              className="rounded border-stone-300 text-stone-900 focus:ring-stone-900 h-4 w-4"
+                            />
+                            <span>{t.nome}</span>
+                          </div>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              t.tipo === 'especial'
+                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                : 'bg-blue-100 text-blue-900 border border-blue-200'
+                            }`}
+                          >
+                            {t.tipo === 'especial' ? '⭐ Turno Especial' : 'Turno Normal'}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Switches */}
+              <div className="flex items-center justify-between pt-2">
+                <div className="flex items-center gap-3">
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={ativo}
+                      onChange={(e) => setAtivo(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-stone-900"></div>
+                  </label>
+                  <span className="text-xs font-semibold text-stone-800">Produto Ativo</span>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={destaque}
+                      onChange={(e) => setDestaque(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#D94B2B]"></div>
+                  </label>
+                  <span className="text-xs font-semibold text-stone-800">Destaque</span>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex justify-end gap-3 pt-5 border-t border-stone-200">
+                <button
+                  type="button"
+                  onClick={() => setIsProductModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-stone-300 text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-[#D94B2B] text-white font-semibold text-xs hover:bg-[#B83214] transition-colors shadow-2xs uppercase tracking-wider"
+                >
+                  Salvar Produto
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ----------------- MODAL NOVO / EDITAR CATEGORIA ----------------- */}
+      {isCategoryModalOpen && (
+        <div className="fixed inset-0 bg-stone-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-60">
+          <div className="bg-[#FDFCFB] rounded-2xl max-w-md w-full p-6 shadow-xl border border-stone-200 relative">
+            <button
+              onClick={() => setIsCategoryModalOpen(false)}
+              className="absolute top-4 right-4 text-stone-400 hover:text-stone-600 p-1 rounded-lg"
+            >
+              <X size={18} />
+            </button>
+
+            <h2 className="text-xl font-serif font-bold text-stone-900 mb-5">
+              {editingCategory ? 'Editar Categoria' : 'Nova Categoria'}
+            </h2>
+
+            <form onSubmit={handleSaveCategory} className="space-y-4">
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                  Nome da Categoria
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={catNome}
+                  onChange={(e) => setCatNome(e.target.value)}
+                  placeholder="Ex: Lanches, Bebidas, Porções..."
+                  className="w-full px-3.5 py-2 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-sm bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                  Ordem de Exibição
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={catDisplayOrder}
+                  onChange={(e) => setCatDisplayOrder(parseInt(e.target.value) || 1)}
+                  className="w-full px-3.5 py-2 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-sm bg-white"
+                />
+              </div>
+
+              {/* Image Input for Category */}
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                  Imagem de Capa
+                </label>
+                <div className="flex items-center gap-3 mb-2">
+                  <img
+                    src={catImagem || 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80'}
+                    alt="Preview Categoria"
+                    className="w-12 h-12 rounded-lg object-cover border border-stone-200 shrink-0"
+                  />
+                  <div className="flex-1 space-y-1.5">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageFileCategory}
+                      className="text-xs text-stone-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-stone-100 file:text-stone-700 hover:file:bg-stone-200"
+                    />
+                    <input
+                      type="url"
+                      value={catImagem}
+                      onChange={(e) => setCatImagem(e.target.value)}
+                      placeholder="URL da imagem..."
+                      className="w-full px-3 py-1.5 rounded-lg border border-stone-300 text-xs text-stone-900 bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Toggle */}
+              <div className="flex items-center gap-3 pt-2">
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={catAtiva}
+                    onChange={(e) => setCatAtiva(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-stone-900"></div>
+                </label>
+                <span className="text-xs font-semibold text-stone-800">Categoria Ativa no Totem</span>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex justify-end gap-3 pt-4 border-t border-stone-200">
+                <button
+                  type="button"
+                  onClick={() => setIsCategoryModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-stone-300 text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-[#D94B2B] text-white font-semibold text-xs hover:bg-[#B83214] transition-colors shadow-2xs uppercase tracking-wider"
+                >
+                  Salvar Categoria
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Reusable Product Card Component
+interface ProductCardProps {
+  product: Product;
+  categoryName: string;
+  onEdit: () => void;
+  onDelete: () => void;
+}
+
+const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName, onEdit, onDelete }) => {
+  return (
+    <div
+      className={`bg-white rounded-xl border ${
+        product.ativo ? 'border-stone-200/90' : 'border-stone-300 opacity-60'
+      } shadow-2xs overflow-hidden flex flex-col justify-between transition-all hover:shadow-xs relative`}
+    >
+      <div>
+        {/* Image & Destaque Badge */}
+        <div className="relative h-44 w-full bg-stone-100 overflow-hidden">
+          <img
+            src={product.imagem}
+            alt={product.nome}
+            className="w-full h-full object-cover"
+            onError={(e) => {
+              (e.target as HTMLImageElement).src =
+                'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
+            }}
+          />
+          {product.destaque && (
+            <div className="absolute top-3 left-3 bg-amber-100 text-amber-900 border border-amber-200/90 px-2.5 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider shadow-2xs flex items-center gap-1">
+              <Star size={11} className="fill-amber-700 text-amber-700" />
+              Destaque
+            </div>
+          )}
+          {!product.ativo && (
+            <div className="absolute top-3 right-3 bg-stone-900/80 text-white px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider">
+              Inativo
+            </div>
+          )}
+        </div>
+
+        {/* Content */}
+        <div className="p-5">
+          <div className="flex items-start justify-between gap-2 mb-1">
+            <h3 className="text-base font-serif font-bold text-stone-900 leading-snug">{product.nome}</h3>
+            <span className="text-base font-serif font-bold text-[#D94B2B] shrink-0">
+              R$ {product.preco.toFixed(2).replace('.', ',')}
+            </span>
+          </div>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-2">{categoryName}</p>
+          <p className="text-xs text-stone-600 line-clamp-2 min-h-[32px]">{product.descricao || 'Sem descrição'}</p>
+        </div>
+      </div>
+
+      {/* Action Footer */}
+      <div className="p-3.5 border-t border-stone-100 flex items-center gap-2 bg-[#FAF8F5]/60">
+        <button
+          onClick={onEdit}
+          className="flex-1 py-1.5 px-3 rounded-lg border border-stone-200 bg-white text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors flex items-center justify-center gap-1.5"
+        >
+          <Edit2 size={13} />
+          Editar
+        </button>
+        <button
+          onClick={onDelete}
+          className="p-1.5 text-[#D94B2B] hover:bg-rose-50 rounded-lg border border-rose-200/80 bg-white transition-colors"
+          title="Excluir"
+        >
+          <Trash2 size={15} />
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export default ProductsView;

@@ -1,0 +1,1673 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { useStore } from '../context/StoreContext';
+import { Product, OrderItem, SelectedComplement, PaymentMethod, Order } from '../types';
+import { printOrderReceipt } from '../utils/printer';
+import { getAvailableProductsForCurrentShift } from '../utils/shiftUtils';
+import {
+  RotateCcw,
+  ShoppingCart,
+  Star,
+  Plus,
+  Minus,
+  Trash2,
+  X,
+  QrCode,
+  Printer,
+  ArrowLeft,
+  Delete,
+  Check,
+  CheckCircle2,
+  LogOut,
+  Loader2,
+  Copy,
+  RefreshCw,
+  MessageSquare,
+  Send,
+  Sparkles,
+  MousePointerClick,
+  Utensils,
+  Clock,
+} from 'lucide-react';
+
+interface TotemViewProps {
+  onBackToAdmin?: () => void;
+}
+
+export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
+  const { categories, products, complementGroups, ingredients, settings, createOrder, confirmPayment, playCallSound, orders } = useStore();
+
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+  const [cart, setCart] = useState<OrderItem[]>([]);
+
+  // Customization Modal State
+  const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
+  const [removedDefaultIngs, setRemovedDefaultIngs] = useState<string[]>([]);
+  const [selectedComplements, setSelectedComplements] = useState<SelectedComplement[]>([]);
+  const [itemQuantity, setItemQuantity] = useState(1);
+
+  // Cart & Checkout Flow Modals
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [checkoutStep, setCheckoutStep] = useState<'cart' | 'data' | 'payment' | 'ticket' | null>(null);
+
+  // Customer Data & Keyboard
+  const [customerName, setCustomerName] = useState('');
+  const [customerWhatsapp, setCustomerWhatsapp] = useState('');
+  const [activeInput, setActiveInput] = useState<'name' | 'whatsapp'>('name');
+  const [isShiftKey, setIsShiftKey] = useState(false);
+
+  // Payment Selection & PIX QR Code State
+  const [selectedPayment, setSelectedPayment] = useState<PaymentMethod>('Caixa');
+  const [generatedOrderTicket, setGeneratedOrderTicket] = useState<{ senha: string; total: number } | null>(null);
+  const [lastCreatedOrder, setLastCreatedOrder] = useState<Order | null>(null);
+  const [pixQrCodeUrl, setPixQrCodeUrl] = useState<string>('');
+  const [pixQrCodeBase64, setPixQrCodeBase64] = useState<string>('');
+  const [pixCopyPaste, setPixCopyPaste] = useState<string>('');
+  const [pixLoading, setPixLoading] = useState<boolean>(false);
+  const [copiedPix, setCopiedPix] = useState<boolean>(false);
+  const [pixError, setPixError] = useState<string>('');
+  const [pixPaymentId, setPixPaymentId] = useState<string | number | null>(null);
+  const [pixStatus, setPixStatus] = useState<'pending' | 'approved' | 'rejected' | null>(null);
+
+  // Inactivity Timer & Screensaver (Tela de Descanso) State
+  const [isScreensaverActive, setIsScreensaverActive] = useState(false);
+
+  // Auto-fill customer name from previous order if WhatsApp matches
+  useEffect(() => {
+    if (!customerWhatsapp) return;
+    const cleanWa = customerWhatsapp.replace(/\D/g, '');
+    if (cleanWa.length < 10) return;
+
+    if (!customerName || customerName.trim() === '') {
+      const found = (orders || []).find((o) => {
+        if (!o.whatsapp || !o.cliente) return false;
+        const cleanO = o.whatsapp.replace(/\D/g, '');
+        return cleanO === cleanWa || (cleanO.length >= 10 && cleanWa.endsWith(cleanO.slice(-10)));
+      });
+      if (found && found.cliente) {
+        setCustomerName(found.cliente);
+      }
+    }
+  }, [customerWhatsapp, customerName, orders]);
+  const [totemWaMsg, setTotemWaMsg] = useState<string>('');
+  const [totemSendingWa, setTotemSendingWa] = useState<boolean>(false);
+
+  const handleTotemSendPixWhatsApp = async () => {
+    if (!pixCopyPaste || !customerWhatsapp || !generatedOrderTicket) return;
+    setTotemSendingWa(true);
+    setTotemWaMsg('');
+
+    const message = `Olá ${customerName || 'Cliente'}! 👋\n\nSegue o código PIX Copia e Cola para pagamento do seu pedido *#${generatedOrderTicket.senha}* (Valor: *R$ ${generatedOrderTicket.total.toFixed(2).replace('.', ',')}*):\n\n${pixCopyPaste}\n\nAbra o aplicativo do seu banco, escolha PIX -> Copia e Cola e cole o código acima para concluir o pagamento.`;
+
+    try {
+      const res = await fetch('/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiUrl: settings.evolutionApiUrl,
+          apiKey: settings.evolutionApiKey,
+          instance: settings.evolutionInstance,
+          phone: customerWhatsapp,
+          message,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success && data.method === 'evolution') {
+        setTotemWaMsg('Enviado com sucesso via WhatsApp!');
+      } else if (data.waLink) {
+        window.open(data.waLink, '_blank');
+        setTotemWaMsg('WhatsApp Web aberto para envio!');
+      } else {
+        setTotemWaMsg('Link WhatsApp gerado!');
+      }
+    } catch (err) {
+      console.error('Erro ao enviar WhatsApp:', err);
+      let clean = customerWhatsapp.replace(/\D/g, '');
+      if (clean.length === 10 || clean.length === 11) clean = `55${clean}`;
+      window.open(`https://wa.me/${clean}?text=${encodeURIComponent(message)}`, '_blank');
+      setTotemWaMsg('WhatsApp Web aberto!');
+    } finally {
+      setTotemSendingWa(false);
+    }
+  };
+
+  // Filter products according to current shift rules (Normal vs Especial priority)
+  const { availableProducts: activeProducts, shiftStatus } = getAvailableProductsForCurrentShift(
+    products,
+    settings.turno
+  );
+  const activeCategories = categories.filter((c) => c.ativa).sort((a, b) => a.display_order - b.display_order);
+
+  const displayedProducts =
+    selectedCategoryId === 'all'
+      ? activeProducts
+      : activeProducts.filter((p) => p.categoriaId === selectedCategoryId);
+
+  // Open Customization Modal
+  const handleOpenCustomize = (product: Product) => {
+    setCustomizingProduct(product);
+    setRemovedDefaultIngs([]);
+    setSelectedComplements([]);
+    setItemQuantity(1);
+  };
+
+  const handleToggleRemoveDefault = (ingName: string) => {
+    setRemovedDefaultIngs((prev) =>
+      prev.includes(ingName) ? prev.filter((n) => n !== ingName) : [...prev, ingName]
+    );
+  };
+
+  const handleToggleComplement = (
+    grpId: string,
+    grpNome: string,
+    ingId: string,
+    ingNome: string,
+    preco: number,
+    maximo: number
+  ) => {
+    setSelectedComplements((prev) => {
+      const isAlready = prev.some((c) => c.grupoId === grpId && c.ingredienteId === ingId);
+      if (isAlready) {
+        return prev.filter((c) => !(c.grupoId === grpId && c.ingredienteId === ingId));
+      } else {
+        // Check maximo limit for group
+        const countInGroup = prev.filter((c) => c.grupoId === grpId).length;
+        if (maximo === 1) {
+          // Replace single selection
+          const filtered = prev.filter((c) => c.grupoId !== grpId);
+          return [...filtered, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
+        } else if (countInGroup < maximo) {
+          return [...prev, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
+        }
+        return prev;
+      }
+    });
+  };
+
+  const calculateCustomizedItemUnitPrice = () => {
+    if (!customizingProduct) return 0;
+    const basePrice = customizingProduct.preco;
+    const complementsPrice = selectedComplements.reduce((acc, c) => acc + c.preco, 0);
+    return basePrice + complementsPrice;
+  };
+
+  const handleAddToCart = () => {
+    if (!customizingProduct) return;
+
+    const unitPrice = calculateCustomizedItemUnitPrice();
+    const newItem: OrderItem = {
+      id: 'cart-item-' + Date.now(),
+      produtoId: customizingProduct.id,
+      nomeProduto: customizingProduct.nome,
+      precoUnitario: unitPrice,
+      quantidade: itemQuantity,
+      ingredientesRemovidos: removedDefaultIngs,
+      complementosSelecionados: selectedComplements,
+    };
+
+    setCart((prev) => [...prev, newItem]);
+    setCustomizingProduct(null);
+  };
+
+  const cartTotal = cart.reduce((acc, item) => acc + item.precoUnitario * item.quantidade, 0);
+  const cartItemCount = cart.reduce((acc, item) => acc + item.quantidade, 0);
+
+  // Helper to approve and create PIX order ONLY when payment is confirmed
+  const handleApprovePixOrder = useCallback(() => {
+    if (lastCreatedOrder) return; // already created
+    if (cart.length === 0) return;
+
+    const created = createOrder(
+      customerName || 'Cliente Totem',
+      customerWhatsapp,
+      cart,
+      cartTotal,
+      'PIX',
+      {
+        formaPagamentoDetalhe: 'PIX Totem',
+        pagamentoPendente: false,
+        status: 'Pago',
+        tipoPedido: 'balcao',
+      }
+    );
+
+    setLastCreatedOrder(created);
+    setGeneratedOrderTicket({ senha: created.senha, total: created.total });
+    setPixStatus('approved');
+    playCallSound?.();
+
+    if (settings.impressoras?.totem?.modo === 'automatica') {
+      printOrderReceipt(created, settings, 'totem');
+    }
+  }, [lastCreatedOrder, cart, customerName, customerWhatsapp, cartTotal, createOrder, playCallSound, settings]);
+
+  // Auto-polling Mercado Pago Payment Status every 3 seconds
+  useEffect(() => {
+    if (checkoutStep !== 'ticket' || selectedPayment !== 'PIX' || !pixPaymentId || pixStatus === 'approved') {
+      return;
+    }
+
+    const token = settings.mercadoPagoToken?.trim();
+    if (!token) return;
+
+    const interval = setInterval(async () => {
+      try {
+        const response = await fetch('/api/pix/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, paymentId: pixPaymentId }),
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data.status === 'approved') {
+            handleApprovePixOrder();
+            clearInterval(interval);
+          } else if (data.status === 'rejected' || data.status === 'cancelled') {
+            setPixStatus('rejected');
+          }
+        }
+      } catch (err) {
+        console.warn('Erro na verificação do pagamento PIX:', err);
+      }
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [checkoutStep, selectedPayment, pixPaymentId, pixStatus, settings.mercadoPagoToken, handleApprovePixOrder]);
+
+  const handleRemoveFromCart = (id: string) => {
+    setCart((prev) => prev.filter((i) => i.id !== id));
+  };
+
+  const handleUpdateCartQuantity = (id: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) => {
+          if (item.id === id) {
+            const newQty = item.quantidade + delta;
+            return newQty > 0 ? { ...item, quantidade: newQty } : null;
+          }
+          return item;
+        })
+        .filter(Boolean) as OrderItem[]
+    );
+  };
+
+  const formatWhatsapp = (val: string) => {
+    const digits = val.replace(/\D/g, '').slice(0, 11);
+    if (digits.length === 0) return '';
+    if (digits.length <= 2) return `(${digits}`;
+    if (digits.length <= 7) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  };
+
+  // Virtual Keyboard Input Handler
+  const handleKeyPress = (key: string) => {
+    if (activeInput === 'name') {
+      let targetVal = customerName;
+      if (key === 'BACKSPACE') {
+        targetVal = targetVal.slice(0, -1);
+      } else if (key === 'CLEAR') {
+        targetVal = '';
+      } else if (key === 'SPACE') {
+        targetVal += ' ';
+      } else {
+        const charToAdd = isShiftKey ? key.toUpperCase() : key.toLowerCase();
+        targetVal += charToAdd;
+      }
+      setCustomerName(targetVal);
+    } else {
+      let digits = customerWhatsapp.replace(/\D/g, '');
+      if (key === 'BACKSPACE') {
+        digits = digits.slice(0, -1);
+      } else if (key === 'CLEAR') {
+        digits = '';
+      } else if (/\d/.test(key)) {
+        if (digits.length < 11) {
+          digits += key;
+        }
+      }
+      setCustomerWhatsapp(formatWhatsapp(digits));
+    }
+  };
+
+  // Process Final Order
+  const handleConfirmOrder = async (paymentMethod: PaymentMethod) => {
+    if (cart.length === 0) return;
+
+    if (paymentMethod === 'Caixa') {
+      const created = createOrder(
+        customerName || 'Cliente Totem',
+        customerWhatsapp,
+        cart,
+        cartTotal,
+        'Caixa',
+        {
+          formaPagamentoDetalhe: 'Pagar no Caixa',
+          pagamentoPendente: true,
+          status: 'Aguardando Pagamento',
+          tipoPedido: 'balcao',
+        }
+      );
+
+      setLastCreatedOrder(created);
+      setGeneratedOrderTicket({ senha: created.senha, total: created.total });
+      setCheckoutStep('ticket');
+
+      // Automatic printing for Totem (Caixa)
+      if (settings.impressoras?.totem?.modo === 'automatica') {
+        printOrderReceipt(created, settings, 'totem');
+      }
+      return;
+    }
+
+    // Payment method is PIX: DO NOT create order in system until PIX is confirmed
+    setLastCreatedOrder(null);
+    const previewSenha = `#${String(settings.contadorSenha).padStart(3, '0')}`;
+    setGeneratedOrderTicket({ senha: previewSenha, total: cartTotal });
+    setCheckoutStep('ticket');
+
+    setPixLoading(true);
+    setPixQrCodeUrl('');
+    setPixQrCodeBase64('');
+    setPixCopyPaste('');
+    setCopiedPix(false);
+    setPixError('');
+    setPixPaymentId(null);
+    setPixStatus('pending');
+
+    const token = settings.mercadoPagoToken?.trim();
+
+    try {
+      const response = await fetch('/api/pix', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          token: token || '',
+          amount: cartTotal,
+          description: `Pedido ${previewSenha} - ${settings.nomeLoja || 'FastOrder'}`,
+          payerName: customerName || 'Cliente Totem',
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || data.error) {
+        setPixError(data.error || 'Erro ao gerar o QR Code no Mercado Pago.');
+        setPixStatus(null);
+      } else {
+        if (data.id) {
+          setPixPaymentId(data.id);
+          setPixStatus('pending');
+        }
+        if (data.qrCodeBase64) {
+          setPixQrCodeBase64(data.qrCodeBase64);
+        }
+        if (data.qrCode) {
+          setPixCopyPaste(data.qrCode);
+          setPixQrCodeUrl(
+            `https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=10&data=${encodeURIComponent(
+              data.qrCode
+            )}`
+          );
+        }
+      }
+    } catch (err: any) {
+      console.error('Erro na chamada /api/pix:', err);
+      setPixError('Não foi possível conectar ao servidor para gerar o PIX.');
+      setPixStatus(null);
+    } finally {
+      setPixLoading(false);
+    }
+  };
+
+  const handleResetTotem = () => {
+    setCart([]);
+    setCustomizingProduct(null);
+    setIsCartOpen(false);
+    setCheckoutStep(null);
+    setCustomerName('');
+    setCustomerWhatsapp('');
+    setActiveInput('name');
+    setGeneratedOrderTicket(null);
+    setPixQrCodeUrl('');
+    setPixQrCodeBase64('');
+    setPixCopyPaste('');
+    setPixLoading(false);
+    setPixPaymentId(null);
+    setPixStatus(null);
+    setPixError('');
+  };
+
+  // Inactivity timeout handler (Tela de Descanso)
+  const timeoutMinutes = settings.totemTempoInatividadeMinutos ?? 4;
+  const timeoutMs = (timeoutMinutes > 0 ? timeoutMinutes : 4) * 60 * 1000;
+
+  useEffect(() => {
+    if (timeoutMinutes <= 0) return;
+
+    let timer: NodeJS.Timeout;
+
+    const resetInactivityTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        handleResetTotem();
+        setIsScreensaverActive(true);
+      }, timeoutMs);
+    };
+
+    resetInactivityTimer();
+
+    const handleUserInteraction = () => {
+      if (isScreensaverActive) {
+        setIsScreensaverActive(false);
+        handleResetTotem();
+      } else {
+        resetInactivityTimer();
+      }
+    };
+
+    const events = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart', 'click'];
+    events.forEach((evt) => window.addEventListener(evt, handleUserInteraction, { passive: true }));
+
+    return () => {
+      clearTimeout(timer);
+      events.forEach((evt) => window.removeEventListener(evt, handleUserInteraction));
+    };
+  }, [timeoutMs, timeoutMinutes, isScreensaverActive]);
+
+  const keyboardRows = [
+    ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+    ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'ç'],
+    ['z', 'x', 'c', 'v', 'b', 'n', 'm'],
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#FDFCFB] text-[#1A1A1B] flex flex-col font-sans select-none relative overflow-x-hidden">
+      {/* Main Totem Content Area */}
+      <main className="flex-1 max-w-7xl w-full mx-auto p-8 space-y-8 pb-28">
+        {/* Banner de Aviso de Turno Especial ou Pausa */}
+        {shiftStatus.mode === 'especial' && (
+          <div className="bg-amber-500 text-stone-950 px-5 py-3.5 rounded-2xl shadow-sm flex items-center justify-between gap-3 font-medium text-xs sm:text-sm border border-amber-400">
+            <div className="flex items-center gap-2.5">
+              <span className="bg-white/25 p-1.5 rounded-xl text-xl">⭐</span>
+              <div>
+                <strong className="font-bold text-base text-stone-950">Turno Especial</strong>
+              </div>
+            </div>
+            <span className="bg-white text-amber-950 px-3.5 py-1.5 rounded-xl font-extrabold text-xs uppercase tracking-wider shrink-0 shadow-2xs">
+              CARDÁPIO ESPECIAL
+            </span>
+          </div>
+        )}
+
+        {shiftStatus.mode === 'pausado' && (
+          <div className="bg-stone-800 text-amber-300 px-5 py-3 rounded-2xl shadow-sm flex items-center gap-3 font-medium text-xs sm:text-sm border border-stone-700">
+            <span className="text-xl">⏸️</span>
+            <div>
+              <strong className="font-bold text-white">Atendimento em Pausa Programada:</strong> {shiftStatus.message}
+            </div>
+          </div>
+        )}
+        {/* Totem Hero Banner */}
+        <section className="relative w-full h-44 sm:h-56 rounded-2xl overflow-hidden shadow-sm border border-stone-200/80 bg-stone-900 flex items-end p-6 text-white">
+          {settings.bannerUrl ? (
+            <>
+              <img
+                src={settings.bannerUrl}
+                alt="Banner Promocional"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-black/20" />
+            </>
+          ) : (
+            <div className="absolute inset-0 bg-gradient-to-r from-amber-900 via-stone-900 to-amber-950" />
+          )}
+
+          <div className="relative z-10 flex items-center gap-4">
+            {settings.logoUrl ? (
+              <img
+                src={settings.logoUrl}
+                alt="Logo"
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl object-cover border-2 border-amber-400 shadow-md bg-white shrink-0"
+              />
+            ) : (
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-amber-500 text-stone-950 flex items-center justify-center font-serif font-extrabold text-xl border-2 border-amber-400 shadow-md shrink-0">
+                {settings.nomeLoja ? settings.nomeLoja.slice(0, 2).toUpperCase() : 'HL'}
+              </div>
+            )}
+            <div>
+              <span className="text-[10px] font-extrabold bg-[#D94B2B] text-white px-2.5 py-0.5 rounded uppercase tracking-wider mb-1 inline-block">
+                Destaque da Loja
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-serif font-bold text-white tracking-tight drop-shadow-sm">
+                {settings.nomeLoja || 'Sua Loja'}
+              </h2>
+              <p className="text-xs sm:text-sm text-stone-200 font-medium drop-shadow-xs">
+                Faça seu pedido no totem e retire no balcão!
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Categories Bar */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-[#D94B2B] uppercase tracking-widest">Selecione a Categoria</p>
+            <span className="text-xs font-medium text-stone-500">
+              {activeCategories.length} {activeCategories.length === 1 ? 'categoria' : 'categorias'} ativas
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3 overflow-x-auto pb-2 scrollbar-none">
+            <button
+              onClick={() => setSelectedCategoryId('all')}
+              className={`px-5 py-2.5 rounded-xl font-semibold text-xs uppercase tracking-wider shrink-0 transition-all flex items-center gap-2 border ${
+                selectedCategoryId === 'all'
+                  ? 'bg-[#D94B2B] text-white border-[#D94B2B] shadow-xs'
+                  : 'bg-white text-stone-800 border-stone-200/90 hover:bg-[#FAF8F5]'
+              }`}
+            >
+              <span>Todos os Itens</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  selectedCategoryId === 'all' ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-600'
+                }`}
+              >
+                {activeProducts.length}
+              </span>
+            </button>
+
+            {activeCategories.map((cat) => {
+              const isSelected = selectedCategoryId === cat.id;
+              const count = activeProducts.filter((p) => p.categoriaId === cat.id).length;
+
+              return (
+                <button
+                  key={cat.id}
+                  onClick={() => setSelectedCategoryId(cat.id)}
+                  className={`px-4 py-2.5 rounded-xl font-semibold text-xs uppercase tracking-wider shrink-0 transition-all flex items-center gap-2.5 border ${
+                    isSelected
+                      ? 'bg-[#D94B2B] text-white border-[#D94B2B] shadow-xs'
+                      : 'bg-white text-stone-800 border-stone-200/90 hover:bg-[#FAF8F5]'
+                  }`}
+                >
+                  <img
+                    src={cat.imagem}
+                    alt={cat.nome}
+                    className="w-6 h-6 rounded-md object-cover border border-stone-200/50"
+                  />
+                  <span>{cat.nome}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      isSelected ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-600'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Categorized Products Display */}
+        <section className="space-y-8">
+          {selectedCategoryId === 'all' ? (
+            /* Grouped View by Category */
+            activeCategories.map((cat) => {
+              const catProducts = activeProducts.filter((p) => p.categoriaId === cat.id);
+              if (catProducts.length === 0) return null;
+
+              return (
+                <div key={cat.id} className="space-y-4">
+                  {/* Category Header Bar */}
+                  <div className="flex items-center justify-between border-b border-stone-200/90 pb-3">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={cat.imagem}
+                        alt={cat.nome}
+                        className="w-8 h-8 rounded-lg object-cover border border-stone-200 shadow-2xs"
+                      />
+                      <div>
+                        <h2 className="text-xl font-serif font-bold text-stone-900 leading-none">{cat.nome}</h2>
+                        <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">
+                          {catProducts.length} {catProducts.length === 1 ? 'item' : 'itens'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => setSelectedCategoryId(cat.id)}
+                      className="text-xs font-semibold text-[#D94B2B] hover:underline"
+                    >
+                      Ver apenas {cat.nome} &rarr;
+                    </button>
+                  </div>
+
+                  {/* Product Cards Grid for this Category */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                    {catProducts.map((prod) => (
+                      <TotemProductCard
+                        key={prod.id}
+                        product={prod}
+                        categoryName={cat.nome}
+                        onCustomize={() => handleOpenCustomize(prod)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            /* Single Category Filtered View */
+            (() => {
+              const selectedCat = activeCategories.find((c) => c.id === selectedCategoryId);
+              const catProducts = activeProducts.filter((p) => p.categoriaId === selectedCategoryId);
+
+              return (
+                <div className="space-y-6">
+                  {selectedCat && (
+                    <div className="flex items-center justify-between border-b border-stone-200/80 pb-4">
+                      <div className="flex items-center gap-4">
+                        <img
+                          src={selectedCat.imagem}
+                          alt={selectedCat.nome}
+                          className="w-12 h-12 rounded-xl object-cover border border-stone-200 shadow-2xs"
+                        />
+                        <div>
+                          <h2 className="text-2xl font-serif font-bold text-stone-900">{selectedCat.nome}</h2>
+                          <p className="text-xs font-semibold text-stone-500 uppercase tracking-widest mt-0.5">
+                            {catProducts.length} {catProducts.length === 1 ? 'item disponível' : 'itens disponíveis'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => setSelectedCategoryId('all')}
+                        className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold text-xs rounded-lg transition-colors border border-stone-200"
+                      >
+                        Mostrar Todos os Itens
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                    {catProducts.map((prod) => (
+                      <TotemProductCard
+                        key={prod.id}
+                        product={prod}
+                        categoryName={selectedCat?.nome || 'Item'}
+                        onCustomize={() => handleOpenCustomize(prod)}
+                      />
+                    ))}
+                  </div>
+
+                  {catProducts.length === 0 && (
+                    <div className="text-center py-12 bg-white rounded-2xl border border-stone-200">
+                      <p className="text-stone-500 text-xs font-medium">Nenhum item disponível nesta categoria.</p>
+                    </div>
+                  )}
+                </div>
+              );
+            })()
+          )}
+        </section>
+      </main>
+
+      {/* Floating Bottom Cart Bar */}
+      {cart.length > 0 && (
+        <div className="fixed bottom-6 right-6 z-40">
+          <button
+            onClick={() => {
+              setIsCartOpen(true);
+              setCheckoutStep('cart');
+            }}
+            className="bg-[#D94B2B] hover:bg-[#B83214] text-white font-semibold px-6 py-3.5 rounded-xl shadow-lg flex items-center gap-4 text-sm active:scale-95 transition-all border border-red-400/40"
+          >
+            <div className="relative">
+              <ShoppingCart size={20} />
+              <span className="absolute -top-2 -right-2 bg-stone-900 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
+                {cartItemCount}
+              </span>
+            </div>
+            <span className="font-serif text-base">Ver Pedido</span>
+            <span className="bg-white/20 px-3 py-1 rounded-lg text-white font-serif font-bold">
+              R$ {cartTotal.toFixed(2).replace('.', ',')}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Product Customization Modal */}
+      {customizingProduct && (
+        <div
+          onClick={() => setCustomizingProduct(null)}
+          className="fixed inset-0 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FDFCFB] text-stone-900 rounded-2xl max-w-lg w-full p-6 shadow-xl border border-stone-200 relative space-y-6 my-8 max-h-[90vh] overflow-y-auto cursor-default"
+          >
+            <button
+              onClick={() => setCustomizingProduct(null)}
+              className="absolute top-4 right-4 text-stone-400 hover:text-stone-900 p-2 rounded-lg bg-stone-100"
+            >
+              <X size={18} />
+            </button>
+
+            {/* Product Header */}
+            <div className="flex gap-4 items-center border-b border-stone-200/80 pb-4">
+              <img
+                src={customizingProduct.imagem}
+                alt={customizingProduct.nome}
+                className="w-20 h-20 rounded-xl object-cover border border-stone-200 shrink-0"
+              />
+              <div>
+                <span className="text-[10px] font-semibold text-[#D94B2B] uppercase tracking-widest">Personalizar Item</span>
+                <h3 className="text-xl font-serif font-bold text-stone-900">{customizingProduct.nome}</h3>
+                <p className="text-xs text-stone-500 leading-relaxed">{customizingProduct.descricao}</p>
+                <p className="text-lg font-serif font-bold text-[#D94B2B] mt-1">
+                  R$ {customizingProduct.preco.toFixed(2).replace('.', ',')}
+                </p>
+              </div>
+            </div>
+
+            {/* Default Removable Ingredients */}
+            {customizingProduct.ingredientesPadraoIds?.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="text-[11px] font-semibold text-stone-500 uppercase tracking-widest">
+                  Ingredientes Padrão (toque para remover)
+                </h4>
+                <div className="grid grid-cols-2 gap-2">
+                  {customizingProduct.ingredientesPadraoIds.map((ingId) => {
+                    const ing = ingredients.find((i) => i.id === ingId);
+                    if (!ing) return null;
+                    const isRemoved = removedDefaultIngs.includes(ing.nome);
+
+                    return (
+                      <button
+                        key={ing.id}
+                        onClick={() => handleToggleRemoveDefault(ing.nome)}
+                        type="button"
+                        className={`p-3 rounded-lg border text-xs font-medium flex items-center justify-between transition-all ${
+                          isRemoved
+                            ? 'bg-rose-50 text-rose-800 border-rose-300 line-through'
+                            : 'bg-white text-stone-800 border-stone-200 hover:bg-[#FAF8F5]'
+                        }`}
+                      >
+                        <span>{ing.nome}</span>
+                        {isRemoved ? <X size={14} className="text-rose-600" /> : <Check size={14} className="text-emerald-600" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Complement Groups */}
+            {customizingProduct.gruposComplementosIds?.length > 0 && (
+              <div className="space-y-4">
+                {customizingProduct.gruposComplementosIds.map((grpId) => {
+                  const grp = complementGroups.find((g) => g.id === grpId);
+                  if (!grp || !grp.ativo) return null;
+
+                  const groupIngs = ingredients.filter((i) => i.grupoId === grp.id && i.ativo);
+
+                  return (
+                    <div key={grp.id} className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-[11px] font-semibold text-stone-700 uppercase tracking-widest">
+                          {grp.nome}
+                        </h4>
+                        <span className="text-[11px] font-semibold text-[#D94B2B]">
+                          {grp.obrigatorio ? 'Obrigatório' : 'Opcional'} (Escolha até {grp.maximo})
+                        </span>
+                      </div>
+
+                      <div className="space-y-2">
+                        {groupIngs.map((ing) => {
+                          const isSelected = selectedComplements.some(
+                            (c) => c.grupoId === grp.id && c.ingredienteId === ing.id
+                          );
+
+                          return (
+                            <button
+                              key={ing.id}
+                              type="button"
+                              onClick={() =>
+                                handleToggleComplement(
+                                  grp.id,
+                                  grp.nome,
+                                  ing.id,
+                                  ing.nome,
+                                  ing.precoAdicional,
+                                  grp.maximo
+                                )
+                              }
+                              className={`w-full p-3 rounded-lg border text-xs font-medium flex items-center justify-between transition-all ${
+                                isSelected
+                                  ? 'bg-[#D94B2B] text-white border-[#D94B2B]'
+                                  : 'bg-white text-stone-800 border-stone-200 hover:bg-[#FAF8F5]'
+                              }`}
+                            >
+                              <span>{ing.nome}</span>
+                              <div className="flex items-center gap-2">
+                                {ing.precoAdicional > 0 ? (
+                                  <span className={`text-[11px] font-bold ${isSelected ? 'text-white' : 'text-[#D94B2B]'}`}>
+                                    + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')}
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] opacity-70">Grátis</span>
+                                )}
+                                <div
+                                  className={`w-4 h-4 rounded border flex items-center justify-center ${
+                                    isSelected ? 'bg-white text-[#D94B2B] border-white' : 'border-stone-400'
+                                  }`}
+                                >
+                                  {isSelected && <Check size={11} strokeWidth={3} />}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Quantity Controls */}
+            <div className="flex items-center justify-between pt-4 border-t border-stone-200">
+              <span className="text-xs font-semibold text-stone-600 uppercase tracking-widest">Quantidade</span>
+              <div className="flex items-center gap-3 bg-white p-1.5 rounded-lg border border-stone-200">
+                <button
+                  type="button"
+                  onClick={() => setItemQuantity((q) => Math.max(1, q - 1))}
+                  className="w-7 h-7 rounded bg-stone-100 text-stone-800 font-bold flex items-center justify-center hover:bg-stone-200"
+                >
+                  <Minus size={12} />
+                </button>
+                <span className="w-6 text-center font-serif font-bold text-sm">{itemQuantity}</span>
+                <button
+                  type="button"
+                  onClick={() => setItemQuantity((q) => q + 1)}
+                  className="w-7 h-7 rounded bg-stone-100 text-stone-800 font-bold flex items-center justify-center hover:bg-stone-200"
+                >
+                  <Plus size={12} />
+                </button>
+              </div>
+            </div>
+
+            {/* Submit Add to Cart Button */}
+            <button
+              type="button"
+              onClick={handleAddToCart}
+              className="w-full py-3.5 rounded-xl bg-[#D94B2B] hover:bg-[#B83214] text-white font-semibold text-sm shadow-sm transition-all flex items-center justify-between px-6 uppercase tracking-wider"
+            >
+              <span>Adicionar ao Pedido</span>
+              <span className="font-serif font-bold text-base">
+                R$ {(calculateCustomizedItemUnitPrice() * itemQuantity).toFixed(2).replace('.', ',')}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Cart Drawer / Modal */}
+      {isCartOpen && checkoutStep === 'cart' && (
+        <div
+          onClick={() => setIsCartOpen(false)}
+          className="fixed inset-0 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FDFCFB] text-stone-900 rounded-2xl max-w-lg w-full p-6 shadow-xl border border-stone-200 relative space-y-6 cursor-default"
+          >
+            <button
+              onClick={() => setIsCartOpen(false)}
+              className="absolute top-4 right-4 text-stone-400 hover:text-stone-900 p-2 rounded-lg bg-stone-100"
+            >
+              <X size={18} />
+            </button>
+
+            <h2 className="text-xl font-serif font-bold text-stone-900 flex items-center gap-2">
+              <ShoppingCart size={20} className="text-[#D94B2B]" /> Seu Pedido
+            </h2>
+
+            {/* Item List */}
+            <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+              {cart.map((item) => (
+                <div key={item.id} className="p-4 bg-white rounded-xl border border-stone-200/90 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h4 className="font-serif font-bold text-sm text-stone-900">{item.nomeProduto}</h4>
+                      <p className="text-xs text-[#D94B2B] font-semibold">
+                        R$ {item.precoUnitario.toFixed(2).replace('.', ',')} cada
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => handleRemoveFromCart(item.id)}
+                      className="text-stone-400 hover:text-rose-600 p-1"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+
+                  {item.ingredientesRemovidos.length > 0 && (
+                    <p className="text-xs text-rose-700 font-medium">
+                      ❌ Sem: {item.ingredientesRemovidos.join(', ')}
+                    </p>
+                  )}
+
+                  {item.complementosSelecionados.length > 0 && (
+                    <p className="text-xs text-emerald-700 font-medium">
+                      ✅ + {item.complementosSelecionados.map((c) => c.ingredienteNome).join(', ')}
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-between pt-2 border-t border-stone-100">
+                    <div className="flex items-center gap-2 bg-stone-100 px-2 py-1 rounded-md">
+                      <button
+                        onClick={() => handleUpdateCartQuantity(item.id, -1)}
+                        className="text-stone-600 hover:text-stone-900 p-1"
+                      >
+                        <Minus size={11} />
+                      </button>
+                      <span className="font-bold text-xs px-2">{item.quantidade}</span>
+                      <button
+                        onClick={() => handleUpdateCartQuantity(item.id, 1)}
+                        className="text-stone-600 hover:text-stone-900 p-1"
+                      >
+                        <Plus size={11} />
+                      </button>
+                    </div>
+                    <span className="font-serif font-bold text-sm text-stone-900">
+                      R$ {(item.precoUnitario * item.quantidade).toFixed(2).replace('.', ',')}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Total Footer */}
+            <div className="border-t border-stone-200 pt-4 flex items-center justify-between">
+              <span className="font-semibold text-xs text-stone-500 uppercase tracking-widest">Total do Pedido</span>
+              <span className="text-2xl font-serif font-bold text-[#D94B2B]">
+                R$ {cartTotal.toFixed(2).replace('.', ',')}
+              </span>
+            </div>
+
+            <button
+              onClick={() => {
+                setActiveInput('name');
+                setCheckoutStep('data');
+              }}
+              className="w-full py-3.5 rounded-xl bg-[#D94B2B] hover:bg-[#B83214] text-white font-semibold text-sm shadow-sm transition-all uppercase tracking-wider"
+            >
+              Avançar para Identificação
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Customer Data & Keyboard Modal */}
+      {isCartOpen && checkoutStep === 'data' && (
+        <div
+          onClick={() => setIsCartOpen(false)}
+          className="fixed inset-0 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FDFCFB] text-stone-900 rounded-2xl max-w-md w-full shadow-xl border border-stone-200 overflow-hidden cursor-default"
+          >
+            <div className="bg-[#18181B] text-white px-6 py-4 flex items-center justify-between border-b border-stone-800">
+              <button
+                onClick={() => {
+                  if (activeInput === 'whatsapp') {
+                    setActiveInput('name');
+                  } else {
+                    setCheckoutStep('cart');
+                  }
+                }}
+                className="text-stone-300 hover:text-white p-1"
+              >
+                <ArrowLeft size={18} />
+              </button>
+              <h3 className="text-base font-serif font-bold text-white">Identificação do Cliente</h3>
+              <button onClick={() => setIsCartOpen(false)} className="text-stone-300 hover:text-white p-1">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-stone-600 uppercase tracking-widest mb-1.5">
+                  Seu nome <span className="text-[#D94B2B]">*</span>
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  onClick={() => setActiveInput('name')}
+                  value={customerName}
+                  placeholder="Toque para digitar seu nome"
+                  className={`w-full px-4 py-2.5 rounded-lg border font-medium text-stone-900 bg-white text-sm focus:outline-hidden ${
+                    activeInput === 'name' ? 'ring-2 ring-[#D94B2B] border-[#D94B2B]' : 'border-stone-300'
+                  }`}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-600 uppercase tracking-widest mb-1.5">
+                  WhatsApp (opcional)
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  onClick={() => setActiveInput('whatsapp')}
+                  value={customerWhatsapp}
+                  placeholder="(00) 00000-0000"
+                  className={`w-full px-4 py-2.5 rounded-lg border font-medium text-stone-900 bg-white text-sm focus:outline-hidden ${
+                    activeInput === 'whatsapp' ? 'ring-2 ring-[#D94B2B] border-[#D94B2B]' : 'border-stone-300'
+                  }`}
+                />
+              </div>
+
+              {/* Touch Keyboard */}
+              {activeInput === 'whatsapp' ? (
+                /* Numeric Keypad for WhatsApp */
+                <div className="bg-stone-100 p-3 rounded-xl border border-stone-200 space-y-2">
+                  <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-stone-500 px-1 mb-1">
+                    <span>Teclado Numérico</span>
+                    <span className="text-[#D94B2B] flex items-center gap-1 font-bold">
+                      <Check size={11} /> Digite o WhatsApp (Opcional)
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5 max-w-xs mx-auto">
+                    {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
+                      <button
+                        key={num}
+                        onClick={() => handleKeyPress(num)}
+                        className="h-10 rounded-lg bg-white hover:bg-stone-200 active:bg-[#D94B2B] active:text-white text-stone-900 font-bold text-sm border border-stone-200/90 shadow-2xs flex items-center justify-center transition-colors"
+                      >
+                        {num}
+                      </button>
+                    ))}
+                    <button
+                      onClick={() => handleKeyPress('CLEAR')}
+                      className="h-10 rounded-lg bg-stone-200 hover:bg-stone-300 active:bg-stone-400 text-stone-700 font-semibold text-xs border border-stone-300 flex items-center justify-center"
+                    >
+                      Limpar
+                    </button>
+                    <button
+                      onClick={() => handleKeyPress('0')}
+                      className="h-10 rounded-lg bg-white hover:bg-stone-200 active:bg-[#D94B2B] active:text-white text-stone-900 font-bold text-sm border border-stone-200/90 shadow-2xs flex items-center justify-center transition-colors"
+                    >
+                      0
+                    </button>
+                    <button
+                      onClick={() => handleKeyPress('BACKSPACE')}
+                      className="h-10 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-900 font-semibold text-xs border border-rose-200 flex items-center justify-center gap-1"
+                    >
+                      <Delete size={13} /> Apagar
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                /* QWERTY Alphabetic Keyboard for Name */
+                <div className="bg-stone-100 p-3 rounded-xl border border-stone-200 space-y-2">
+                  <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-stone-500 px-1 mb-1">
+                    <span>Teclado Touch</span>
+                    <span className="text-[#D94B2B] flex items-center gap-1 font-bold">
+                      <Check size={11} /> Digite seu Nome
+                    </span>
+                  </div>
+
+                  {keyboardRows.map((row, rIdx) => (
+                    <div key={rIdx} className="flex justify-center gap-1">
+                      {row.map((key) => (
+                        <button
+                          key={key}
+                          onClick={() => handleKeyPress(key)}
+                          className="w-8 h-9 rounded bg-white hover:bg-stone-200 active:bg-[#D94B2B] active:text-white text-stone-900 font-semibold text-xs border border-stone-200/90 shadow-2xs flex items-center justify-center transition-colors"
+                        >
+                          {isShiftKey ? key.toUpperCase() : key}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+
+                  <div className="flex justify-center gap-1 pt-1">
+                    <button
+                      onClick={() => setIsShiftKey(!isShiftKey)}
+                      className={`px-3 h-9 rounded font-semibold text-xs border ${
+                        isShiftKey ? 'bg-[#D94B2B] text-white border-[#D94B2B]' : 'bg-white text-stone-700 border-stone-200'
+                      }`}
+                    >
+                      ⇧
+                    </button>
+                    <button
+                      onClick={() => handleKeyPress('SPACE')}
+                      className="flex-1 h-9 rounded bg-white hover:bg-stone-200 text-stone-900 font-semibold text-xs border border-stone-200 shadow-2xs"
+                    >
+                      Espaço
+                    </button>
+                    <button
+                      onClick={() => handleKeyPress('BACKSPACE')}
+                      className="px-3 h-9 rounded bg-rose-100 hover:bg-rose-200 text-rose-900 font-semibold text-xs border border-rose-200 flex items-center gap-1"
+                    >
+                      <Delete size={13} /> Apagar
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <button
+                onClick={() => {
+                  if (activeInput === 'name') {
+                    if (!customerName.trim()) return;
+                    setActiveInput('whatsapp');
+                  } else {
+                    setCheckoutStep('payment');
+                  }
+                }}
+                disabled={activeInput === 'name' ? !customerName.trim() : false}
+                className="w-full py-3.5 rounded-xl bg-[#D94B2B] hover:bg-[#B83214] disabled:opacity-50 text-white font-semibold text-sm shadow-sm transition-all uppercase tracking-wider flex items-center justify-center gap-2"
+              >
+                {activeInput === 'name' ? 'Avançar' : 'Avançar para Pagamento'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Payment Selection Modal */}
+      {isCartOpen && checkoutStep === 'payment' && (
+        <div
+          onClick={() => setIsCartOpen(false)}
+          className="fixed inset-0 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FDFCFB] text-stone-900 rounded-2xl max-w-md w-full shadow-xl border border-stone-200 overflow-hidden cursor-default"
+          >
+            <div className="bg-[#18181B] text-white px-6 py-4 flex items-center justify-between border-b border-stone-800">
+              <button
+                onClick={() => setCheckoutStep('data')}
+                className="text-stone-300 hover:text-white p-1"
+              >
+                <ArrowLeft size={18} />
+              </button>
+              <h3 className="text-base font-serif font-bold text-white">Forma de Pagamento</h3>
+              <button onClick={() => setIsCartOpen(false)} className="text-stone-300 hover:text-white p-1">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-6 text-center">
+              <div>
+                <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-widest mb-1">Total a Pagar</p>
+                <p className="text-3xl font-serif font-bold text-[#D94B2B]">
+                  R$ {cartTotal.toFixed(2).replace('.', ',')}
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                {(settings.totemAceitaPix ?? true) && (
+                  <button
+                    onClick={() => {
+                      setSelectedPayment('PIX');
+                      handleConfirmOrder('PIX');
+                    }}
+                    className="w-full p-4 rounded-xl bg-white text-stone-900 font-medium border border-stone-200 hover:border-[#D94B2B] hover:bg-[#FAF8F5] transition-all flex items-center gap-4 text-left shadow-2xs group"
+                  >
+                    <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center justify-center shrink-0">
+                      <QrCode size={20} />
+                    </div>
+                    <div>
+                      <span className="block font-serif font-bold text-stone-900 text-sm group-hover:text-[#D94B2B]">
+                        Pagar com PIX
+                      </span>
+                      <span className="block text-xs text-stone-500">
+                        Escaneie o QR Code no seu banco
+                      </span>
+                    </div>
+                  </button>
+                )}
+
+                {(settings.totemAceitaPagarNoCaixa ?? true) && (
+                  <button
+                    onClick={() => {
+                      setSelectedPayment('Caixa');
+                      handleConfirmOrder('Caixa');
+                    }}
+                    className="w-full p-4 rounded-xl bg-white text-stone-900 font-medium border border-stone-200 hover:border-[#D94B2B] hover:bg-[#FAF8F5] transition-all flex items-center gap-4 text-left shadow-2xs group"
+                  >
+                    <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 flex items-center justify-center shrink-0">
+                      <Printer size={20} />
+                    </div>
+                    <div>
+                      <span className="block font-serif font-bold text-stone-900 text-sm group-hover:text-[#D94B2B]">
+                        Pagar no Caixa
+                      </span>
+                      <span className="block text-xs text-stone-500">
+                        Retire seu ticket e pague no balcão
+                      </span>
+                    </div>
+                  </button>
+                )}
+
+                {!(settings.totemAceitaPix ?? true) && !(settings.totemAceitaPagarNoCaixa ?? true) && (
+                  <div className="p-4 bg-stone-100 rounded-xl text-stone-500 text-xs font-semibold">
+                    Nenhuma forma de pagamento habilitada no Totem momento.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Ticket Printed / Success Modal */}
+      {checkoutStep === 'ticket' && generatedOrderTicket && (
+        <div
+          onClick={handleResetTotem}
+          className="fixed inset-0 bg-stone-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FDFCFB] text-stone-900 rounded-2xl max-w-sm w-full shadow-2xl border border-stone-200 overflow-hidden cursor-default"
+          >
+            <div className="bg-[#18181B] text-white px-6 py-4 text-center border-b border-stone-800">
+              <h3 className="text-lg font-serif font-bold text-white">
+                {selectedPayment === 'PIX' ? 'Pagamento PIX Gerado' : 'Pedido Confirmado'}
+              </h3>
+            </div>
+
+            <div className="p-6 space-y-5 text-center">
+              <div className="bg-amber-50/80 text-stone-900 p-6 rounded-xl border border-amber-200 shadow-2xs space-y-2">
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-widest">Sua Senha de Atendimento</p>
+                <p className="text-5xl font-serif font-bold text-[#D94B2B]">{generatedOrderTicket.senha}</p>
+                <p className="text-xs font-semibold text-stone-700">
+                  Total: R$ {generatedOrderTicket.total.toFixed(2).replace('.', ',')}
+                </p>
+              </div>
+
+              {selectedPayment === 'PIX' ? (
+                <div className="space-y-3 bg-stone-100 p-4 rounded-xl border border-stone-200">
+                  {pixLoading ? (
+                    <div className="py-8 flex flex-col items-center justify-center gap-2">
+                      <Loader2 className="animate-spin text-[#D94B2B]" size={32} />
+                      <p className="text-xs font-semibold text-stone-600">Gerando QR Code PIX Mercado Pago...</p>
+                    </div>
+                  ) : pixStatus === 'approved' ? (
+                    <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-xl text-center space-y-2">
+                      <div className="w-12 h-12 bg-emerald-500 text-white rounded-full mx-auto flex items-center justify-center shadow-xs">
+                        <CheckCircle2 size={28} />
+                      </div>
+                      <p className="text-xs font-bold text-emerald-950 uppercase tracking-wide">
+                        Pagamento Aprovado com Sucesso!
+                      </p>
+                      <p className="text-[11px] text-emerald-800 leading-snug">
+                        Seu pedido <strong>#{generatedOrderTicket.senha}</strong> foi enviado para a cozinha.
+                      </p>
+                    </div>
+                  ) : pixError ? (
+                    <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-center space-y-1.5">
+                      <p className="text-xs font-bold text-rose-800">Atenção no PIX Mercado Pago</p>
+                      <p className="text-[11px] text-rose-700 leading-snug">{pixError}</p>
+                      <p className="text-[10px] text-stone-500 pt-1">
+                        Pague no balcão apresentando sua senha <strong>#{generatedOrderTicket.senha}</strong>
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="w-44 h-44 bg-white p-2 rounded-xl mx-auto flex items-center justify-center border border-stone-300 shadow-xs relative">
+                        {pixQrCodeBase64 ? (
+                          <img
+                            src={pixQrCodeBase64}
+                            alt="QR Code PIX Mercado Pago"
+                            className="w-full h-full object-contain rounded-lg"
+                          />
+                        ) : pixQrCodeUrl ? (
+                          <img
+                            src={pixQrCodeUrl}
+                            alt="QR Code PIX"
+                            className="w-full h-full object-contain rounded-lg"
+                          />
+                        ) : (
+                          <QrCode size={110} className="text-stone-900" />
+                        )}
+                      </div>
+
+                      {pixCopyPaste && (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(pixCopyPaste);
+                              setCopiedPix(true);
+                              setTimeout(() => setCopiedPix(false), 2000);
+                            }}
+                            className="w-full py-2 px-3 bg-white hover:bg-stone-200 text-stone-800 font-semibold text-xs rounded-lg border border-stone-300 flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
+                          >
+                            <Copy size={13} />
+                            {copiedPix ? 'Código PIX Copiado!' : 'Copiar Código PIX (Copia e Cola)'}
+                          </button>
+
+                          {/* WhatsApp Sending box */}
+                          <div className="p-2.5 bg-stone-900 text-white rounded-lg border border-stone-800 space-y-2 text-left">
+                            <label className="block text-[11px] font-semibold text-stone-300 flex items-center gap-1">
+                              <MessageSquare size={13} className="text-emerald-400" /> Receber Copia e Cola via WhatsApp
+                            </label>
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                placeholder="WhatsApp (ex: 11999998888)"
+                                value={customerWhatsapp}
+                                onChange={(e) => setCustomerWhatsapp(e.target.value)}
+                                className="flex-1 bg-stone-950 border border-stone-700 rounded-md px-2 py-1 text-xs text-white placeholder-stone-500 focus:outline-none focus:border-emerald-500 font-mono"
+                              />
+                              <button
+                                type="button"
+                                disabled={totemSendingWa || !customerWhatsapp.trim()}
+                                onClick={handleTotemSendPixWhatsApp}
+                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs rounded-md flex items-center gap-1 transition-colors shrink-0"
+                              >
+                                {totemSendingWa ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
+                                <span>Enviar</span>
+                              </button>
+                            </div>
+                            {totemWaMsg && (
+                              <p className="text-[10px] font-semibold text-emerald-400 text-center animate-fade-in">
+                                ✓ {totemWaMsg}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-center gap-1.5 text-xs text-amber-900 font-semibold bg-amber-50 p-2.5 rounded-lg border border-amber-200">
+                        <Loader2 className="animate-spin text-amber-600" size={15} />
+                        <span>Aguardando confirmação do pagamento...</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-stone-600">
+                  Dirija-se ao balcão com a senha para efetuar o pagamento.
+                </p>
+              )}
+
+              {/* Print Button for Totem - Only if PIX is approved or payment is non-PIX */}
+              {(selectedPayment !== 'PIX' || pixStatus === 'approved') &&
+                lastCreatedOrder &&
+                settings.impressoras?.totem?.modo !== 'desativado' && (
+                  <button
+                    type="button"
+                    onClick={() => printOrderReceipt(lastCreatedOrder, settings, 'totem')}
+                    className="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-2xs transition-all flex items-center justify-center gap-2 uppercase tracking-wider"
+                  >
+                    <Printer size={16} /> Imprimir Comprovante / Senha
+                  </button>
+                )}
+
+              {/* Conditional Action Buttons */}
+              {selectedPayment === 'PIX' ? (
+                pixStatus === 'approved' ? (
+                  <button
+                    onClick={handleResetTotem}
+                    className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2 uppercase tracking-wider"
+                  >
+                    <Check size={18} strokeWidth={2.5} /> Finalizar
+                  </button>
+                ) : (
+                  <div className="space-y-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCartOpen(true);
+                        setCheckoutStep('cart');
+                      }}
+                      className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-2 uppercase tracking-wider cursor-pointer"
+                    >
+                      <ShoppingCart size={16} /> Editar Carrinho / Continuar Comprando
+                    </button>
+
+                    <button
+                      onClick={() => setCheckoutStep('payment')}
+                      className="w-full py-3 rounded-xl bg-[#D94B2B] hover:bg-[#B83214] text-white font-semibold text-xs shadow-sm transition-all flex items-center justify-center gap-2 uppercase tracking-wider"
+                    >
+                      <RefreshCw size={15} /> Trocar Modo de Pagamento
+                    </button>
+
+                    <button
+                      onClick={() => handleConfirmOrder('Caixa')}
+                      className="w-full py-2 text-stone-500 hover:text-stone-800 text-xs font-medium transition-colors text-center"
+                    >
+                      Pagar no Balcão e Finalizar
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        handleApprovePixOrder();
+                      }}
+                      className="w-full text-[10px] text-stone-400 hover:text-emerald-700 transition-colors text-center"
+                    >
+                      Simular Aprovação (Modo Teste)
+                    </button>
+                  </div>
+                )
+              ) : (
+                <div className="space-y-2 pt-1">
+                  <button
+                    onClick={handleResetTotem}
+                    className="w-full py-3.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold text-xs shadow-sm transition-all flex items-center justify-center gap-2 uppercase tracking-wider"
+                  >
+                    <Check size={16} strokeWidth={2.5} /> Finalizar
+                  </button>
+
+                  <button
+                    onClick={() => setCheckoutStep('payment')}
+                    className="w-full py-2 text-stone-600 hover:text-stone-900 text-xs font-medium transition-colors text-center"
+                  >
+                    Trocar Modo de Pagamento
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TELA DE DESCANSO / SCREENSAVER DO TOTEM */}
+      {isScreensaverActive && (
+        <div
+          onClick={() => {
+            setIsScreensaverActive(false);
+            handleResetTotem();
+          }}
+          className="fixed inset-0 z-50 bg-stone-950 text-white flex flex-col justify-between p-6 md:p-12 cursor-pointer select-none overflow-hidden"
+        >
+          <style>{`
+            @keyframes totemMarquee {
+              0% { transform: translateX(0%); }
+              100% { transform: translateX(-50%); }
+            }
+            .animate-totem-marquee {
+              display: flex;
+              width: 200%;
+              animation: totemMarquee 25s linear infinite;
+            }
+          `}</style>
+
+          {/* Background Image Banner if exists */}
+          {settings.bannerUrl ? (
+            <div className="absolute inset-0 z-0 opacity-30">
+              <img
+                src={settings.bannerUrl}
+                alt="Banner Totem"
+                className="w-full h-full object-cover scale-105 transition-transform duration-10000 ease-linear animate-pulse"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/80 to-stone-950/60" />
+            </div>
+          ) : (
+            <div className="absolute inset-0 z-0 bg-gradient-to-br from-stone-900 via-amber-950/30 to-stone-950">
+              <div className="absolute -top-32 -left-32 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl" />
+              <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-orange-500/10 rounded-full blur-3xl" />
+            </div>
+          )}
+
+          {/* Top Info Bar */}
+          <div className="relative z-10 flex items-center justify-between w-full max-w-5xl mx-auto">
+            <div className="flex items-center gap-2.5 bg-stone-900/80 backdrop-blur-md px-4 py-2 rounded-full border border-stone-800">
+              <span className="w-3 h-3 rounded-full bg-emerald-500 animate-ping" />
+              <span className="text-xs font-bold tracking-wider text-stone-300 uppercase">Totem de Autoatendimento</span>
+            </div>
+            {onBackToAdmin && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onBackToAdmin();
+                }}
+                className="px-4 py-2 rounded-full bg-stone-900/80 hover:bg-stone-800 text-stone-300 font-semibold text-xs border border-stone-800 flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <LogOut size={14} /> Sair do Totem
+              </button>
+            )}
+          </div>
+
+          {/* Main Central Call-To-Action */}
+          <div className="relative z-10 flex flex-col items-center justify-center text-center my-auto max-w-3xl mx-auto space-y-8">
+            {/* Store Logo or Icon */}
+            {settings.logoUrl ? (
+              <div className="relative group">
+                <div className="absolute -inset-1 rounded-3xl bg-gradient-to-r from-amber-500 to-orange-500 opacity-75 blur-lg group-hover:opacity-100 transition duration-1000 animate-pulse" />
+                <img
+                  src={settings.logoUrl}
+                  alt={settings.nomeLoja || 'Logo'}
+                  className="relative w-36 h-36 md:w-44 md:h-44 rounded-2xl object-cover border-4 border-amber-500 shadow-2xl bg-stone-900"
+                />
+              </div>
+            ) : (
+              <div className="w-32 h-32 md:w-40 md:h-40 rounded-3xl bg-amber-500 text-stone-950 flex items-center justify-center font-bold font-serif text-5xl md:text-6xl shadow-2xl shadow-amber-500/30 border-4 border-amber-400">
+                {settings.nomeLoja ? settings.nomeLoja.slice(0, 2).toUpperCase() : 'HL'}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <h1 className="text-4xl md:text-6xl font-serif font-black text-white tracking-tight leading-tight">
+                {settings.nomeLoja || 'Faça seu Pedido'}
+              </h1>
+              <p className="text-lg md:text-xl font-medium text-stone-300 max-w-xl mx-auto">
+                Escolha seus lanches, monte seu pedido e pague direto no totem!
+              </p>
+            </div>
+
+            {/* Pulsing Touch Button */}
+            <div className="pt-4">
+              <div className="inline-flex items-center gap-4 px-8 md:px-12 py-5 md:py-6 rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 font-black text-xl md:text-3xl tracking-wide shadow-2xl shadow-amber-500/50 animate-pulse border-2 border-amber-200">
+                <Sparkles size={28} className="text-stone-950 shrink-0" />
+                <span>TOQUE NA TELA PARA FAZER SEU PEDIDO</span>
+                <MousePointerClick size={32} className="text-stone-950 shrink-0 animate-bounce" />
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Scrolling Banner */}
+          <div className="relative z-10 w-full overflow-hidden border-t border-stone-800/80 pt-4">
+            <div className="animate-totem-marquee whitespace-nowrap flex items-center gap-8 text-amber-400 font-bold text-sm tracking-widest uppercase opacity-90">
+              <span className="flex items-center gap-2"><Utensils size={16} /> Lanches Artesanais</span>
+              <span>•</span>
+              <span className="flex items-center gap-2"><Sparkles size={16} /> Bebidas Geladas</span>
+              <span>•</span>
+              <span className="flex items-center gap-2"><Utensils size={16} /> Porções e Acompanhamentos</span>
+              <span>•</span>
+              <span className="flex items-center gap-2"><Sparkles size={16} /> Pagamento Rápido via PIX ou Caixa</span>
+              <span>•</span>
+              <span className="flex items-center gap-2"><Utensils size={16} /> Lanches Artesanais</span>
+              <span>•</span>
+              <span className="flex items-center gap-2"><Sparkles size={16} /> Bebidas Geladas</span>
+              <span>•</span>
+              <span className="flex items-center gap-2"><Utensils size={16} /> Porções e Acompanhamentos</span>
+              <span>•</span>
+              <span className="flex items-center gap-2"><Sparkles size={16} /> Pagamento Rápido via PIX ou Caixa</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface TotemProductCardProps {
+  product: Product;
+  categoryName: string;
+  onCustomize: () => void;
+}
+
+const TotemProductCard: React.FC<TotemProductCardProps> = ({
+  product,
+  categoryName,
+  onCustomize,
+}) => {
+  return (
+    <div
+      onClick={onCustomize}
+      className="bg-white rounded-xl border border-stone-200/90 overflow-hidden shadow-2xs flex flex-col justify-between hover:border-[#D94B2B]/50 hover:shadow-md transition-all group relative cursor-pointer"
+    >
+      <div>
+        <div className="relative h-44 w-full overflow-hidden bg-stone-100">
+          <img
+            src={product.imagem}
+            alt={product.nome}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+            onError={(e) => {
+              (e.target as HTMLImageElement).src =
+                'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
+            }}
+          />
+          <div className="absolute top-3 left-3 flex items-center gap-1.5 flex-wrap">
+            {product.destaque && (
+              <span className="bg-[#D94B2B] text-white text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-widest shadow-2xs">
+                Destaque
+              </span>
+            )}
+            <span className="bg-stone-900/80 backdrop-blur-xs text-white text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wider">
+              {categoryName}
+            </span>
+          </div>
+        </div>
+
+        <div className="p-4 space-y-1.5">
+          <h3 className="font-serif font-bold text-base text-stone-900 leading-snug group-hover:text-[#D94B2B] transition-colors">{product.nome}</h3>
+          <p className="text-xs text-stone-500 line-clamp-2 min-h-[32px] leading-relaxed">
+            {product.descricao || 'Delicioso item do cardápio'}
+          </p>
+        </div>
+      </div>
+
+      <div className="p-4 pt-0 flex items-center justify-between gap-2 mt-2 border-t border-stone-100 pt-3">
+        <span className="text-lg font-serif font-bold text-[#D94B2B]">
+          R$ {product.preco.toFixed(2).replace('.', ',')}
+        </span>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onCustomize();
+          }}
+          className="bg-stone-900 group-hover:bg-[#D94B2B] text-white font-semibold text-xs px-4 py-2 rounded-lg transition-all shadow-2xs active:scale-95 flex items-center gap-1 uppercase tracking-wider"
+        >
+          Adicionar
+        </button>
+      </div>
+    </div>
+  );
+};
