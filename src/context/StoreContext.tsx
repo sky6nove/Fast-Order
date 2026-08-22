@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import {
   Category,
   Ingredient,
@@ -9,6 +9,8 @@ import {
   OrderStatus,
   PaymentMethod,
   OrderItem,
+  AppUser,
+  SystemPermission,
 } from '../types';
 import {
   INITIAL_CATEGORIES,
@@ -17,6 +19,7 @@ import {
   INITIAL_PRODUCTS,
   INITIAL_ORDERS,
   INITIAL_SETTINGS,
+  INITIAL_USERS,
 } from '../data/initialData';
 
 interface StoreContextType {
@@ -34,6 +37,10 @@ interface StoreContextType {
   addComplementGroup: (group: Omit<ComplementGroup, 'id'>) => void;
   updateComplementGroup: (group: ComplementGroup) => void;
   deleteComplementGroup: (id: string) => void;
+  saveComplementGroupWithItems: (
+    groupData: { id?: string; nome: string; descricao?: string; minimo: number; maximo: number; obrigatorio: boolean; ativo: boolean; finalPedido?: boolean },
+    items: Array<{ id?: string; nome: string; precoAdicional: number; ativo: boolean }>
+  ) => void;
 
   products: Product[];
   addProduct: (product: Omit<Product, 'id'>) => void;
@@ -86,6 +93,16 @@ interface StoreContextType {
   updateSettings: (newSettings: Partial<StoreSettings>) => void;
   resetTicketCounter: () => void;
 
+  // Users & Auth
+  users: AppUser[];
+  currentUser: AppUser | null;
+  login: (username: string, password: string) => { success: boolean; message?: string };
+  logout: () => void;
+  addUser: (user: Omit<AppUser, 'id' | 'criadoEm'>) => void;
+  updateUser: (id: string, user: Partial<AppUser>) => void;
+  deleteUser: (id: string) => boolean;
+  hasPermission: (permission: SystemPermission) => boolean;
+
   clearOrders: () => void;
   clearDatabaseKeepMenu: () => void;
   resetEntireDatabase: () => void;
@@ -111,6 +128,20 @@ const STORAGE_KEYS = {
   PRODUCTS: 'fastorder_products_v1',
   ORDERS: 'fastorder_orders_v1',
   SETTINGS: 'fastorder_settings_v1',
+  USERS: 'fastorder_users_v1',
+  CURRENT_USER: 'fastorder_current_user_v1',
+};
+
+const getTabFromHash = (): string => {
+  if (typeof window === 'undefined') return 'dashboard';
+  try {
+    const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
+    if (!rawHash) return 'dashboard';
+    const decoded = decodeURIComponent(rawHash).toLowerCase();
+    return decoded || 'dashboard';
+  } catch (e) {
+    return 'dashboard';
+  }
 };
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -144,8 +175,81 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return saved ? { ...INITIAL_SETTINGS, ...JSON.parse(saved) } : INITIAL_SETTINGS;
   });
 
-  const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [users, setUsers] = useState<AppUser[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.USERS);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (e) {
+      console.warn('Erro ao carregar usuários:', e);
+    }
+    return INITIAL_USERS;
+  });
+
+  const [currentUser, setCurrentUser] = useState<AppUser | null>(() => {
+    try {
+      const savedUser = localStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+      if (savedUser) {
+        const parsed = JSON.parse(savedUser);
+        return parsed;
+      }
+    } catch (e) {
+      console.warn('Erro ao carregar sessão:', e);
+    }
+    return null;
+  });
+
+  const [activeTab, setActiveTabState] = useState<string>(() => {
+    return getTabFromHash();
+  });
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+
+  // Sync activeTab with browser URL hash and History navigation (Back / Forward)
+  const setActiveTab = useCallback((tab: string) => {
+    setActiveTabState(tab);
+    if (typeof window !== 'undefined') {
+      try {
+        const currentHash = decodeURIComponent(window.location.hash.replace(/^#\/?/, '').trim()).toLowerCase();
+        if (currentHash !== tab.toLowerCase()) {
+          window.history.pushState({ tab }, '', `#${tab}`);
+        }
+      } catch (e) {
+        window.history.pushState({ tab }, '', `#${tab}`);
+      }
+    }
+  }, []);
+
+  // Listen to browser Back / Forward buttons and URL hash changes
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const initialTab = getTabFromHash();
+    if (!window.location.hash) {
+      window.history.replaceState({ tab: initialTab }, '', `#${initialTab}`);
+    } else {
+      setActiveTabState(initialTab);
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      const tabFromState = (event.state && event.state.tab) || getTabFromHash();
+      setActiveTabState(tabFromState || 'dashboard');
+    };
+
+    const handleHashChange = () => {
+      const tab = getTabFromHash();
+      setActiveTabState(tab || 'dashboard');
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('hashchange', handleHashChange);
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('hashchange', handleHashChange);
+    };
+  }, []);
 
   // Persist to localStorage safely
   useEffect(() => {
@@ -196,6 +300,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [settings]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
+    } catch (e) {
+      console.warn('Erro ao salvar usuários no localStorage:', e);
+    }
+  }, [users]);
+
+  useEffect(() => {
+    try {
+      if (currentUser) {
+        localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(currentUser));
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+      }
+    } catch (e) {
+      console.warn('Erro ao salvar sessão no localStorage:', e);
+    }
+  }, [currentUser]);
+
   // Sync state across browser tabs
   useEffect(() => {
     const handleStorageChange = (e: StorageEvent) => {
@@ -207,6 +331,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setProducts(JSON.parse(e.newValue));
       } else if (e.key === STORAGE_KEYS.CATEGORIES && e.newValue) {
         setCategories(JSON.parse(e.newValue));
+      } else if (e.key === STORAGE_KEYS.USERS && e.newValue) {
+        setUsers(JSON.parse(e.newValue));
       }
     };
     window.addEventListener('storage', handleStorageChange);
@@ -298,6 +424,63 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const deleteComplementGroup = (id: string) => {
     setComplementGroups((prev) => prev.filter((g) => g.id !== id));
+    setIngredients((prev) => prev.filter((i) => i.grupoId !== id));
+    setProducts((prev) =>
+      prev.map((p) => ({
+        ...p,
+        gruposComplementosIds: (p.gruposComplementosIds || []).filter((gId) => gId !== id),
+      }))
+    );
+  };
+
+  const saveComplementGroupWithItems = (
+    groupData: { id?: string; nome: string; descricao?: string; minimo: number; maximo: number; obrigatorio: boolean; ativo: boolean; finalPedido?: boolean },
+    items: Array<{ id?: string; nome: string; precoAdicional: number; ativo: boolean }>
+  ) => {
+    let groupId = groupData.id;
+    if (!groupId) {
+      groupId = 'grp-' + Date.now();
+      const newGroup: ComplementGroup = {
+        id: groupId,
+        nome: groupData.nome,
+        descricao: groupData.descricao,
+        minimo: groupData.minimo,
+        maximo: groupData.maximo,
+        obrigatorio: groupData.obrigatorio,
+        ativo: groupData.ativo,
+        finalPedido: groupData.finalPedido || false,
+      };
+      setComplementGroups((prev) => [...prev, newGroup]);
+    } else {
+      const updatedGroup: ComplementGroup = {
+        id: groupId,
+        nome: groupData.nome,
+        descricao: groupData.descricao,
+        minimo: groupData.minimo,
+        maximo: groupData.maximo,
+        obrigatorio: groupData.obrigatorio,
+        ativo: groupData.ativo,
+        finalPedido: groupData.finalPedido || false,
+      };
+      setComplementGroups((prev) => prev.map((g) => (g.id === groupId ? updatedGroup : g)));
+    }
+
+    // Now update ingredients for this group
+    const targetGroupId = groupId;
+    const finalItems: Ingredient[] = items.map((item, idx) => ({
+      id: item.id || `ing-grp-${targetGroupId}-${Date.now()}-${idx}`,
+      nome: item.nome.trim(),
+      removivel: false,
+      ativo: item.ativo,
+      grupoId: targetGroupId,
+      precoAdicional: Number(item.precoAdicional) || 0,
+    }));
+
+    setIngredients((prev) => {
+      // Keep ingredients not belonging to this group
+      const otherIngredients = prev.filter((i) => i.grupoId !== targetGroupId);
+      return [...otherIngredients, ...finalItems];
+    });
   };
 
   // Product Actions
@@ -331,6 +514,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       tipoPedido?: 'delivery' | 'retirada' | 'balcao';
       isAgendado?: boolean;
       agendadoPara?: string;
+      complementosPedido?: SelectedComplement[];
       enderecoEntrega?: {
         rua: string;
         numero: string;
@@ -373,6 +557,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cliente: cliente.trim() || 'Cliente',
       whatsapp: whatsapp || '',
       itens,
+      complementosPedido: options?.complementosPedido || [],
       total,
       metodoPagamento,
       formaPagamentoDetalhe: defaultFormaDetalhe,
@@ -512,6 +697,97 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setOrders((prev) => prev.filter((o) => o.id !== orderId));
   };
 
+  // User Authentication & Permissions Logic
+  const login = (usernameInput: string, passwordInput: string): { success: boolean; message?: string } => {
+    const cleanUser = usernameInput.trim().toLowerCase();
+    const cleanPass = passwordInput.trim();
+
+    if (!cleanUser || !cleanPass) {
+      return { success: false, message: 'Informe o usuário e a senha.' };
+    }
+
+    const foundUser = users.find(
+      (u) => u.username.trim().toLowerCase() === cleanUser && u.password === cleanPass
+    );
+
+    if (!foundUser) {
+      return { success: false, message: 'Usuário ou senha incorretos.' };
+    }
+
+    if (!foundUser.ativo) {
+      return { success: false, message: 'Esta conta de usuário está desativada. Contate o Administrador.' };
+    }
+
+    const nowFormatted = new Date().toLocaleDateString('pt-BR') + ' às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const updatedUser: AppUser = {
+      ...foundUser,
+      ultimoAcesso: nowFormatted,
+    };
+
+    setUsers((prev) => prev.map((u) => (u.id === foundUser.id ? updatedUser : u)));
+    setCurrentUser(updatedUser);
+    return { success: true };
+  };
+
+  const logout = () => {
+    setCurrentUser(null);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+    } catch (e) {
+      console.warn('Erro ao limpar sessão:', e);
+    }
+  };
+
+  const addUser = (userData: Omit<AppUser, 'id' | 'criadoEm'>) => {
+    const newUser: AppUser = {
+      ...userData,
+      id: `usr-${Date.now()}`,
+      username: userData.username.trim().toLowerCase(),
+      criadoEm: new Date().toLocaleDateString('pt-BR') + ' ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+    };
+    setUsers((prev) => [...prev, newUser]);
+  };
+
+  const updateUser = (id: string, updatedFields: Partial<AppUser>) => {
+    setUsers((prev) =>
+      prev.map((u) => {
+        if (u.id === id) {
+          const updated = { ...u, ...updatedFields };
+          if (updatedFields.username) {
+            updated.username = updatedFields.username.trim().toLowerCase();
+          }
+          if (currentUser && currentUser.id === id) {
+            setCurrentUser(updated);
+          }
+          return updated;
+        }
+        return u;
+      })
+    );
+  };
+
+  const deleteUser = (id: string): boolean => {
+    const targetUser = users.find((u) => u.id === id);
+    if (!targetUser) return false;
+
+    // Prevent deleting the main admin or if it's the last admin
+    if (targetUser.username === 'admin' || (targetUser.role === 'admin' && users.filter((u) => u.role === 'admin').length <= 1)) {
+      return false;
+    }
+
+    setUsers((prev) => prev.filter((u) => u.id !== id));
+    if (currentUser && currentUser.id === id) {
+      logout();
+    }
+    return true;
+  };
+
+  const hasPermission = (permission: SystemPermission): boolean => {
+    if (!currentUser) return false;
+    if (currentUser.role === 'admin') return true;
+    return currentUser.permissoes.includes(permission);
+  };
+
   // Settings Actions
   const updateSettings = (newSettings: Partial<StoreSettings>) => {
     setSettings((prev) => ({ ...prev, ...newSettings }));
@@ -548,6 +824,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setProducts(INITIAL_PRODUCTS);
     setOrders([]);
     setSettings({ ...INITIAL_SETTINGS, contadorSenha: 1 });
+    setUsers(INITIAL_USERS);
     try {
       localStorage.removeItem(STORAGE_KEYS.CATEGORIES);
       localStorage.removeItem(STORAGE_KEYS.INGREDIENTS);
@@ -555,6 +832,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       localStorage.removeItem(STORAGE_KEYS.PRODUCTS);
       localStorage.removeItem(STORAGE_KEYS.ORDERS);
       localStorage.removeItem(STORAGE_KEYS.SETTINGS);
+      localStorage.removeItem(STORAGE_KEYS.USERS);
       localStorage.removeItem('orders_operational_view');
       localStorage.removeItem('orders_collapsed_columns');
       localStorage.removeItem('orders_expanded_cards');
@@ -565,7 +843,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const exportDatabaseBackup = () => {
     const backupData = {
-      version: '1.0',
+      version: '1.1',
       exportedAt: new Date().toISOString(),
       categories,
       ingredients,
@@ -573,6 +851,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       products,
       orders,
       settings,
+      users,
     };
     return JSON.stringify(backupData, null, 2);
   };
@@ -586,6 +865,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (data.products && Array.isArray(data.products)) setProducts(data.products);
       if (data.orders && Array.isArray(data.orders)) setOrders(data.orders);
       if (data.settings && typeof data.settings === 'object') setSettings((prev) => ({ ...prev, ...data.settings }));
+      if (data.users && Array.isArray(data.users)) setUsers(data.users);
       return true;
     } catch (err) {
       console.error('Erro ao importar backup:', err);
@@ -608,6 +888,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addComplementGroup,
         updateComplementGroup,
         deleteComplementGroup,
+        saveComplementGroupWithItems,
         products,
         addProduct,
         updateProduct,
@@ -621,6 +902,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         markOutForDelivery,
         updateOrderPaymentMethod,
         deleteOrder,
+        users,
+        currentUser,
+        login,
+        logout,
+        addUser,
+        updateUser,
+        deleteUser,
+        hasPermission,
         settings,
         updateSettings,
         resetTicketCounter,

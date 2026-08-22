@@ -1222,7 +1222,7 @@ export const OrdersView: React.FC = () => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-stone-200/80 text-[11px] font-semibold text-stone-500 uppercase tracking-widest bg-[#FAF8F5]">
-                  <th className="py-3.5 px-6">Senha</th>
+                  <th className="py-3.5 px-6">Nº Pedido</th>
                   <th className="py-3.5 px-6">Cliente</th>
                   <th className="py-3.5 px-6">Itens</th>
                   <th className="py-3.5 px-6">Total</th>
@@ -2011,7 +2011,7 @@ export const OrdersView: React.FC = () => {
                   Confirmar Entrega do Pedido
                 </h3>
                 <p className="text-xs text-stone-500 font-medium">
-                  Senha <span className="font-bold text-[#D94B2B]">{deliveryModalOrder.senha}</span> • {deliveryModalOrder.cliente}
+                  Pedido <span className="font-bold text-[#D94B2B]">{deliveryModalOrder.senha}</span> • {deliveryModalOrder.cliente}
                 </p>
               </div>
             </div>

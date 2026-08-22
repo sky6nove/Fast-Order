@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Product, OrderItem, SelectedComplement, PaymentMethod, Order, DeliveryRadiusTier } from '../types';
 import { getAvailableProductsForCurrentShift, getAvailableScheduleSlots } from '../utils/shiftUtils';
+import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import {
   Bike,
   Store,
@@ -416,15 +417,100 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     settings.deliveryMinutosAntesFechar
   );
 
-  // Calculate Delivery Fee
+  // Final of order / Bag Complements state
+  const [cartComplements, setCartComplements] = useState<SelectedComplement[]>([]);
+  const [cartComplementsError, setCartComplementsError] = useState<string | null>(null);
+
+  const checkoutComplementGroups = useMemo(() => {
+    return complementGroups.filter((g) => g.ativo && g.finalPedido);
+  }, [complementGroups]);
+
+  // Calculate Delivery Fee and Subtotals
   const deliveryFee = orderType === 'delivery' && !radiusInfo.isOutOfZone ? radiusInfo.fee : 0;
-  const cartSubtotal = cart.reduce((acc, item) => {
+  
+  const cartItemsSubtotal = cart.reduce((acc, item) => {
     const complementSum = item.complementosSelecionados.reduce((sum, c) => sum + c.preco, 0);
     return acc + (item.precoUnitario + complementSum) * item.quantidade;
   }, 0);
+
+  const cartComplementsTotal = cartComplements.reduce((sum, c) => sum + c.preco, 0);
+  const cartSubtotal = cartItemsSubtotal + cartComplementsTotal;
   const cartTotal = cartSubtotal + deliveryFee;
 
+  const handleToggleCartComplement = (group: ComplementGroup, ing: Ingredient) => {
+    setCartComplementsError(null);
+    const isSelected = cartComplements.some(
+      (c) => c.grupoId === group.id && c.ingredienteId === ing.id
+    );
+
+    if (isSelected) {
+      // If it's single selection and mandatory, don't allow unchecking if it would drop below minimum
+      if (group.maximo === 1 && (group.obrigatorio || group.minimo >= 1)) {
+        return; // keeps selected
+      }
+      setCartComplements((prev) =>
+        prev.filter((c) => !(c.grupoId === group.id && c.ingredienteId === ing.id))
+      );
+    } else {
+      const inGroup = cartComplements.filter((c) => c.grupoId === group.id);
+      if (group.maximo === 1) {
+        // Replace selection in this group
+        setCartComplements((prev) => [
+          ...prev.filter((c) => c.grupoId !== group.id),
+          {
+            grupoId: group.id,
+            grupoNome: group.nome,
+            ingredienteId: ing.id,
+            ingredienteNome: ing.nome,
+            preco: ing.precoAdicional,
+          },
+        ]);
+      } else {
+        if (inGroup.length < group.maximo) {
+          setCartComplements((prev) => [
+            ...prev,
+            {
+              grupoId: group.id,
+              grupoNome: group.nome,
+              ingredienteId: ing.id,
+              ingredienteNome: ing.nome,
+              preco: ing.precoAdicional,
+            },
+          ]);
+        }
+      }
+    }
+  };
+
   // Product Customization Handlers
+  const [isMeiaMeiaMode, setIsMeiaMeiaMode] = useState(false);
+  const [secondHalfProduct, setSecondHalfProduct] = useState<Product | null>(null);
+  const [secondHalfRemovedIngs, setSecondHalfRemovedIngs] = useState<string[]>([]);
+  const [secondHalfSearch, setSecondHalfSearch] = useState('');
+  const [meiaMeiaError, setMeiaMeiaError] = useState<string | null>(null);
+
+  const eligibleSecondHalves = useMemo(() => {
+    if (!customizingProduct) return [];
+    const eligible = getEligibleHalfProducts(customizingProduct, shiftProducts);
+    if (!secondHalfSearch.trim()) return eligible;
+    const term = secondHalfSearch.toLowerCase();
+    return eligible.filter(
+      (p) => p.nome.toLowerCase().includes(term) || p.descricao.toLowerCase().includes(term)
+    );
+  }, [customizingProduct, shiftProducts, secondHalfSearch]);
+
+  const calculatedMeiaMeiaUnitPrice = useMemo(() => {
+    if (!customizingProduct) return 0;
+    if (!isMeiaMeiaMode || !secondHalfProduct) {
+      return customizingProduct.preco;
+    }
+    return calculateMeiaMeiaPrice(
+      customizingProduct.preco,
+      secondHalfProduct.preco,
+      settings.regraCalculoMeiaMeia ?? 'maior_valor'
+    );
+  }, [customizingProduct, isMeiaMeiaMode, secondHalfProduct, settings.regraCalculoMeiaMeia]);
+
   const handleOpenCustomization = (product: Product) => {
     setCustomizingProduct(product);
     setRemovedDefaultIngs([]);
@@ -432,10 +518,21 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     setItemNotes('');
     setItemQuantity(1);
     setMissingGroupIds([]);
+    setIsMeiaMeiaMode(false);
+    setSecondHalfProduct(null);
+    setSecondHalfRemovedIngs([]);
+    setSecondHalfSearch('');
+    setMeiaMeiaError(null);
   };
 
   const toggleDefaultIngredient = (ingName: string) => {
     setRemovedDefaultIngs((prev) =>
+      prev.includes(ingName) ? prev.filter((i) => i !== ingName) : [...prev, ingName]
+    );
+  };
+
+  const toggleSecondHalfIngredient = (ingName: string) => {
+    setSecondHalfRemovedIngs((prev) =>
       prev.includes(ingName) ? prev.filter((i) => i !== ingName) : [...prev, ingName]
     );
   };
@@ -487,6 +584,12 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
   const handleAddToCart = () => {
     if (!customizingProduct) return;
+    setMeiaMeiaError(null);
+
+    if (isMeiaMeiaMode && !secondHalfProduct) {
+      setMeiaMeiaError('Por favor, selecione o 2º sabor da sua Pizza Meio a Meio antes de adicionar.');
+      return;
+    }
 
     // Check required complement groups
     const productGroupIds = customizingProduct.gruposComplementosIds || [];
@@ -518,15 +621,45 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       return;
     }
 
+    const unitPrice = isMeiaMeiaMode && secondHalfProduct
+      ? calculatedMeiaMeiaUnitPrice
+      : customizingProduct.preco;
+
+    const itemName = isMeiaMeiaMode && secondHalfProduct
+      ? formatMeiaMeiaItemName(customizingProduct.nome, secondHalfProduct.nome)
+      : customizingProduct.nome;
+
     const newItem: OrderItem = {
       id: 'item-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
       produtoId: customizingProduct.id,
-      nomeProduto: customizingProduct.nome,
-      precoUnitario: customizingProduct.preco,
+      nomeProduto: itemName,
+      precoUnitario: unitPrice,
       quantidade: itemQuantity,
       ingredientesRemovidos: removedDefaultIngs,
       complementosSelecionados: selectedComplements,
       observacao: itemNotes.trim() || undefined,
+      isMeiaMeia: isMeiaMeiaMode && Boolean(secondHalfProduct),
+      meia1: isMeiaMeiaMode && secondHalfProduct
+        ? {
+            produtoId: customizingProduct.id,
+            nome: customizingProduct.nome,
+            precoOriginal: customizingProduct.preco,
+            ingredientesRemovidos: removedDefaultIngs,
+          }
+        : undefined,
+      meia2: isMeiaMeiaMode && secondHalfProduct
+        ? {
+            produtoId: secondHalfProduct.id,
+            nome: secondHalfProduct.nome,
+            precoOriginal: secondHalfProduct.preco,
+            ingredientesRemovidos: secondHalfRemovedIngs,
+          }
+        : undefined,
+      tipoCalculoMeia: isMeiaMeiaMode && secondHalfProduct
+        ? (settings.regraCalculoMeiaMeia ?? 'maior_valor')
+        : undefined,
+      alertaEsquecimento: customizingProduct.alertaEsquecimento,
+      iconeEsquecimento: customizingProduct.iconeEsquecimento,
     };
 
     setCart((prev) => [...prev, newItem]);
@@ -705,6 +838,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       tipoPedido: (orderType === 'delivery' ? 'delivery' : 'retirada') as any,
       isAgendado: finalIsAgendado,
       agendadoPara: finalIsAgendado ? finalAgendadoPara : undefined,
+      complementosPedido: cartComplements,
       enderecoEntrega:
         orderType === 'delivery'
           ? {
@@ -819,6 +953,14 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       .map((it) => `• ${it.quantidade}x ${it.nomeProduto} (R$ ${it.precoUnitario.toFixed(2)})`)
       .join('\n');
 
+    let complementsBagText = '';
+    if (createdOrder.complementosPedido && createdOrder.complementosPedido.length > 0) {
+      complementsBagText = `\n*Adicionais da Sacola / Pedido:*\n` +
+        createdOrder.complementosPedido
+          .map((c) => `• ${c.ingredienteNome}${c.preco > 0 ? ` (+R$ ${c.preco.toFixed(2).replace('.', ',')})` : ' (Grátis)'}`)
+          .join('\n') + `\n`;
+    }
+
     let msg = `* NOVO PEDIDO DELIVERY #${createdOrder.senha}*\n\n`;
     msg += `*Cliente:* ${createdOrder.cliente}\n`;
     msg += `*Telefone:* ${createdOrder.whatsapp}\n`;
@@ -832,8 +974,9 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       msg += `\n*Taxa de Entrega:* R$ ${createdOrder.enderecoEntrega.taxaEntrega.toFixed(2)}\n`;
     }
 
-    msg += `\n*Itens:*\n${itemsText}\n\n`;
-    msg += `*Pagamento:* ${createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento}\n`;
+    msg += `\n*Itens:*\n${itemsText}\n`;
+    if (complementsBagText) msg += complementsBagText;
+    msg += `\n*Pagamento:* ${createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento}\n`;
     msg += `*TOTAL:* R$ ${createdOrder.total.toFixed(2).replace('.', ',')}\n\n`;
     msg += `Aguardando confirmação da loja!`;
 
@@ -1117,16 +1260,244 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                   {customizingProduct.nome}
                 </h3>
                 <p className="text-xs text-stone-500 mt-1">{customizingProduct.descricao}</p>
-                <div className="text-amber-800 font-serif font-bold text-lg mt-2">
-                  R$ {customizingProduct.preco.toFixed(2).replace('.', ',')}
+                <div className="text-amber-800 font-serif font-bold text-lg mt-2 flex items-center justify-between">
+                  <span>
+                    R${' '}
+                    {(isMeiaMeiaMode && secondHalfProduct
+                      ? calculatedMeiaMeiaUnitPrice
+                      : customizingProduct.preco
+                    )
+                      .toFixed(2)
+                      .replace('.', ',')}
+                  </span>
+                  {isMeiaMeiaMode && secondHalfProduct && (
+                    <span className="text-[11px] font-sans font-semibold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-200">
+                      {settings.regraCalculoMeiaMeia === 'media' ? 'Preço Médio' : 'Maior Valor'}
+                    </span>
+                  )}
                 </div>
               </div>
 
-              {/* Default removable ingredients */}
+              {/* Pizza Meio a Meio Mode Switcher */}
+              {customizingProduct.permiteMeiaMeia && (
+                <div className="border border-amber-200 bg-amber-50/60 p-3.5 rounded-2xl space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-base">🍕</span>
+                      <span className="text-xs font-bold text-stone-800 uppercase tracking-wider">
+                        Tipo de Pizza
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-bold text-amber-800 bg-amber-200/70 px-2 py-0.5 rounded-full">
+                      Opção Disponível
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMeiaMeiaMode(false);
+                        setMeiaMeiaError(null);
+                      }}
+                      className={`p-2.5 rounded-xl text-xs font-bold border transition-all flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                        !isMeiaMeiaMode
+                          ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                          : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                      }`}
+                    >
+                      <span>🍕 Inteira (1 Sabor)</span>
+                      <span className={`text-[10px] font-normal ${!isMeiaMeiaMode ? 'text-amber-100' : 'text-stone-500'}`}>
+                        R$ {customizingProduct.preco.toFixed(2).replace('.', ',')}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMeiaMeiaMode(true);
+                        setMeiaMeiaError(null);
+                      }}
+                      className={`p-2.5 rounded-xl text-xs font-bold border transition-all flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                        isMeiaMeiaMode
+                          ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                          : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                      }`}
+                    >
+                      <span>🍕½ Meio a Meio (2 Sabores)</span>
+                      <span className={`text-[10px] font-normal ${isMeiaMeiaMode ? 'text-amber-100' : 'text-stone-500'}`}>
+                        {secondHalfProduct
+                          ? `R$ ${calculatedMeiaMeiaUnitPrice.toFixed(2).replace('.', ',')}`
+                          : 'Escolha o 2º sabor'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {isMeiaMeiaMode && (
+                    <div className="space-y-3 pt-2 border-t border-amber-200/80">
+                      {/* 1st Half Info */}
+                      <div className="bg-white p-3 rounded-xl border border-amber-300 text-xs space-y-1">
+                        <div className="flex items-center justify-between font-bold text-stone-900">
+                          <span className="flex items-center gap-1">
+                            <span className="text-amber-600 font-extrabold">1ª Metade (50%):</span> {customizingProduct.nome}
+                          </span>
+                          <span className="text-stone-500 font-normal">
+                            R$ {customizingProduct.preco.toFixed(2).replace('.', ',')}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-stone-500">{customizingProduct.descricao}</p>
+                      </div>
+
+                      {/* 2nd Half Selection */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-bold text-stone-900 flex items-center gap-1">
+                            <span className="text-amber-600 font-extrabold">2ª Metade (50%):</span>
+                            {secondHalfProduct ? secondHalfProduct.nome : <span className="text-rose-600 font-bold">* Selecione o sabor</span>}
+                          </label>
+                          {secondHalfProduct && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSecondHalfProduct(null);
+                                setSecondHalfRemovedIngs([]);
+                              }}
+                              className="text-[10px] text-rose-600 hover:underline font-bold"
+                            >
+                              Trocar Sabor
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Search 2nd Half */}
+                        <div className="relative">
+                          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400" />
+                          <input
+                            type="text"
+                            value={secondHalfSearch}
+                            onChange={(e) => setSecondHalfSearch(e.target.value)}
+                            placeholder="Buscar sabor para a 2ª metade..."
+                            className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-stone-200 bg-white"
+                          />
+                        </div>
+
+                        {/* 2nd Half Product Cards */}
+                        <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                          {eligibleSecondHalves.map((p) => {
+                            const isSelected = secondHalfProduct?.id === p.id;
+                            const isCurrent = customizingProduct.id === p.id;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => {
+                                  setSecondHalfProduct(p);
+                                  setSecondHalfRemovedIngs([]);
+                                  setMeiaMeiaError(null);
+                                }}
+                                className={`w-full p-2.5 rounded-xl text-left border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                                  isSelected
+                                    ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                                    : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50'
+                                }`}
+                              >
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-bold text-xs truncate">{p.nome}</span>
+                                    {isCurrent && (
+                                      <span className={`text-[9px] px-1.5 py-0.2 rounded font-semibold ${isSelected ? 'bg-amber-800 text-amber-100' : 'bg-stone-200 text-stone-700'}`}>
+                                        Mesmo sabor
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className={`text-[10px] truncate ${isSelected ? 'text-amber-100' : 'text-stone-500'}`}>
+                                    {p.descricao}
+                                  </p>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <div className={`font-serif font-bold text-xs ${isSelected ? 'text-white' : 'text-amber-800'}`}>
+                                    R$ {p.preco.toFixed(2).replace('.', ',')}
+                                  </div>
+                                  {isSelected && (
+                                    <span className="text-[10px] font-bold text-amber-200 flex items-center gap-0.5 justify-end">
+                                      <Check size={12} /> Escolhido
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                          {eligibleSecondHalves.length === 0 && (
+                            <div className="p-3 text-center text-xs text-stone-500 bg-white rounded-xl border border-stone-200">
+                              Nenhum sabor encontrado.
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Removable ingredients for 2nd half if selected */}
+                        {secondHalfProduct && secondHalfProduct.ingredientesPadraoIds && secondHalfProduct.ingredientesPadraoIds.length > 0 && (
+                          <div className="pt-2 border-t border-amber-200/80">
+                            <h5 className="text-[11px] font-bold text-stone-800 uppercase tracking-wider mb-1.5">
+                              Remover da 2ª Metade ({secondHalfProduct.nome}):
+                            </h5>
+                            <div className="space-y-1">
+                              {secondHalfProduct.ingredientesPadraoIds.map((ingId) => {
+                                const ing = ingredients.find((i) => i.id === ingId);
+                                if (!ing) return null;
+                                const isRemoved = secondHalfRemovedIngs.includes(ing.nome);
+
+                                return (
+                                  <button
+                                    key={ing.id}
+                                    type="button"
+                                    onClick={() => toggleSecondHalfIngredient(ing.nome)}
+                                    className={`w-full p-2 rounded-lg text-xs font-medium border flex items-center justify-between transition-all cursor-pointer ${
+                                      isRemoved
+                                        ? 'bg-rose-50 border-rose-200 text-rose-800 line-through'
+                                        : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
+                                    }`}
+                                  >
+                                    <span>{ing.nome}</span>
+                                    <span className="text-[9px] uppercase font-bold">
+                                      {isRemoved ? 'Removido na 2ª metade' : 'Manter'}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Price Explanation */}
+                        {secondHalfProduct && (
+                          <div className="bg-amber-100/70 p-2.5 rounded-xl border border-amber-200 text-[11px] text-amber-950 flex items-start gap-1.5">
+                            <Info size={14} className="text-amber-700 shrink-0 mt-0.5" />
+                            <div>
+                              <strong>Cálculo do valor:</strong>{' '}
+                              {settings.regraCalculoMeiaMeia === 'media'
+                                ? `Média entre R$ ${customizingProduct.preco.toFixed(2).replace('.', ',')} e R$ ${secondHalfProduct.preco.toFixed(2).replace('.', ',')} = R$ ${calculatedMeiaMeiaUnitPrice.toFixed(2).replace('.', ',')}`
+                                : `Maior valor entre R$ ${customizingProduct.preco.toFixed(2).replace('.', ',')} e R$ ${secondHalfProduct.preco.toFixed(2).replace('.', ',')} = R$ ${calculatedMeiaMeiaUnitPrice.toFixed(2).replace('.', ',')}`}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {meiaMeiaError && (
+                <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl flex items-center gap-2">
+                  <AlertCircle size={16} className="text-red-600 shrink-0" />
+                  <span>{meiaMeiaError}</span>
+                </div>
+              )}
+
+              {/* Default removable ingredients for 1st half */}
               {customizingProduct.ingredientesPadraoIds && customizingProduct.ingredientesPadraoIds.length > 0 && (
                 <div className="border-t border-stone-100 pt-4">
                   <h4 className="text-xs font-bold text-stone-800 uppercase tracking-wider mb-2">
-                    Remover Ingredientes Padrão
+                    {isMeiaMeiaMode ? `Remover da 1ª Metade (${customizingProduct.nome})` : 'Remover Ingredientes Padrão'}
                   </h4>
                   <div className="space-y-1.5">
                     {customizingProduct.ingredientesPadraoIds.map((ingId) => {
@@ -1348,11 +1719,34 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       return (
                         <div key={item.id} className="py-3 flex items-start justify-between gap-3">
                           <div className="flex-1">
-                            <h4 className="text-xs font-bold text-stone-900">
-                              {item.quantidade}x {item.nomeProduto}
-                            </h4>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <h4 className="text-xs font-bold text-stone-900">
+                                {item.quantidade}x {item.nomeProduto}
+                              </h4>
+                              {item.isMeiaMeia && (
+                                <span className="text-[10px] font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-200">
+                                  🍕 2 Sabores
+                                </span>
+                              )}
+                            </div>
 
-                            {item.ingredientesRemovidos.length > 0 && (
+                            {item.isMeiaMeia && item.meia1 && item.meia2 && (
+                              <div className="text-[11px] text-stone-600 bg-amber-50/70 p-2 rounded-lg border border-amber-200/80 my-1 space-y-0.5">
+                                <div>• <strong>½ {item.meia1.nome}</strong> (R$ {item.meia1.precoOriginal.toFixed(2).replace('.', ',')})</div>
+                                {item.meia1.ingredientesRemovidos && item.meia1.ingredientesRemovidos.length > 0 && (
+                                  <div className="text-rose-600 text-[10px] pl-2">Sem: {item.meia1.ingredientesRemovidos.join(', ')}</div>
+                                )}
+                                <div>• <strong>½ {item.meia2.nome}</strong> (R$ {item.meia2.precoOriginal.toFixed(2).replace('.', ',')})</div>
+                                {item.meia2.ingredientesRemovidos && item.meia2.ingredientesRemovidos.length > 0 && (
+                                  <div className="text-rose-600 text-[10px] pl-2">Sem: {item.meia2.ingredientesRemovidos.join(', ')}</div>
+                                )}
+                                <div className="text-[10px] text-stone-500 italic pt-0.5 border-t border-amber-200/60">
+                                  Regra: {item.tipoCalculoMeia === 'media' ? 'Valor Médio' : 'Maior Valor'}
+                                </div>
+                              </div>
+                            )}
+
+                            {!item.isMeiaMeia && item.ingredientesRemovidos.length > 0 && (
                               <p className="text-[11px] text-rose-600 mt-0.5">
                                 Sem: {item.ingredientesRemovidos.join(', ')}
                               </p>
@@ -1404,12 +1798,125 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     })}
                   </div>
 
+                  {/* Final of Order / Bag Complements (Talheres, Sachês, etc.) */}
+                  {checkoutComplementGroups.length > 0 && (
+                    <div className="bg-[#FAF8F5] p-3.5 rounded-xl border border-stone-200/90 space-y-3 shadow-2xs">
+                      <div className="flex items-center justify-between border-b border-stone-200/80 pb-2">
+                        <div className="flex items-center gap-1.5">
+                          <ShoppingBag size={15} className="text-amber-800" />
+                          <h4 className="text-xs font-serif font-bold text-stone-900">
+                            Adicionais do Pedido (Finalização)
+                          </h4>
+                        </div>
+                        <span className="text-[10px] text-stone-500 font-medium">
+                          Talheres, sachês e extras
+                        </span>
+                      </div>
+
+                      {cartComplementsError && (
+                        <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-1.5 animate-pulse">
+                          <AlertCircle size={14} className="shrink-0" />
+                          <span>{cartComplementsError}</span>
+                        </div>
+                      )}
+
+                      <div className="space-y-3">
+                        {checkoutComplementGroups.map((grp) => {
+                          const groupItems = ingredients.filter((i) => i.grupoId === grp.id && i.ativo);
+                          const selectedInGrp = cartComplements.filter((c) => c.grupoId === grp.id);
+                          const isRequired = grp.obrigatorio || (grp.minimo && grp.minimo > 0);
+
+                          return (
+                            <div
+                              key={grp.id}
+                              id={`cart-complement-group-${grp.id}`}
+                              className="bg-white p-3 rounded-lg border border-stone-200 space-y-2"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-bold text-xs text-stone-900">{grp.nome}</span>
+                                    {isRequired ? (
+                                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                                        Obrigatório
+                                      </span>
+                                    ) : (
+                                      <span className="px-1.5 py-0.5 rounded text-[9px] font-medium bg-stone-100 text-stone-600 border border-stone-200">
+                                        Opcional
+                                      </span>
+                                    )}
+                                  </div>
+                                  {grp.descricao && (
+                                    <p className="text-[11px] text-stone-500 mt-0.5">{grp.descricao}</p>
+                                  )}
+                                </div>
+
+                                <span className="text-[10px] font-bold text-stone-400 shrink-0">
+                                  {grp.maximo === 1 ? 'Escolha 1' : `Até ${grp.maximo}`}
+                                </span>
+                              </div>
+
+                              <div className="grid grid-cols-1 gap-1.5 pt-1">
+                                {groupItems.map((ing) => {
+                                  const isSelected = selectedInGrp.some((c) => c.ingredienteId === ing.id);
+                                  return (
+                                    <button
+                                      key={ing.id}
+                                      type="button"
+                                      onClick={() => handleToggleCartComplement(grp, ing)}
+                                      className={`w-full p-2 rounded-lg border text-left flex items-center justify-between text-xs transition-all cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-amber-50/80 border-amber-400 text-amber-950 font-bold shadow-2xs'
+                                          : 'bg-stone-50/60 border-stone-200 text-stone-700 hover:bg-stone-100/80 font-medium'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <div
+                                          className={`w-4 h-4 rounded-${grp.maximo === 1 ? 'full' : 'md'} border flex items-center justify-center text-[10px] shrink-0 ${
+                                            isSelected
+                                              ? 'bg-amber-600 border-amber-600 text-white'
+                                              : 'bg-white border-stone-300'
+                                          }`}
+                                        >
+                                          {isSelected && <Check size={10} strokeWidth={3} />}
+                                        </div>
+                                        <span className="truncate">{ing.nome}</span>
+                                      </div>
+
+                                      <span
+                                        className={`text-[11px] shrink-0 font-bold ${
+                                          ing.precoAdicional > 0 ? 'text-amber-800' : 'text-stone-500 font-normal'
+                                        }`}
+                                      >
+                                        {ing.precoAdicional > 0
+                                          ? `+ R$ ${ing.precoAdicional.toFixed(2).replace('.', ',')}`
+                                          : 'Grátis'}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Summary Box */}
                   <div className="bg-stone-50 p-3.5 rounded-xl border border-stone-200 space-y-1.5 text-xs">
                     <div className="flex justify-between text-stone-600">
-                      <span>Subtotal Itens:</span>
-                      <span>R$ {cartSubtotal.toFixed(2).replace('.', ',')}</span>
+                      <span>Subtotal Produtos ({cart.reduce((s, i) => s + i.quantidade, 0)}):</span>
+                      <span>R$ {cartItemsSubtotal.toFixed(2).replace('.', ',')}</span>
                     </div>
+
+                    {cartComplementsTotal > 0 && (
+                      <div className="flex justify-between text-amber-800 font-medium">
+                        <span>Adicionais da Sacola:</span>
+                        <span>+ R$ {cartComplementsTotal.toFixed(2).replace('.', ',')}</span>
+                      </div>
+                    )}
+
                     <div className="flex justify-between text-stone-600">
                       <span>Taxa de Entrega:</span>
                       <span className={!isFeeCalculated && orderType !== 'retirada' ? 'text-amber-800 font-semibold italic' : ''}>
@@ -2334,14 +2841,39 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           );
                         })}
                       </div>
+
+                      {/* Bag Complements Summary in Review */}
+                      {cartComplements.length > 0 && (
+                        <div className="pt-2 border-t border-stone-100 space-y-1">
+                          <span className="text-[11px] font-bold text-amber-900 uppercase tracking-wider block">
+                            🛍️ Adicionais da Sacola ({cartComplements.length}):
+                          </span>
+                          <div className="space-y-1 pl-1">
+                            {cartComplements.map((comp, cIdx) => (
+                              <div key={cIdx} className="flex justify-between text-stone-700 text-[11px]">
+                                <span>• {comp.ingredienteNome}</span>
+                                <span className="font-semibold text-stone-900">
+                                  {comp.preco > 0 ? `+ R$ ${comp.preco.toFixed(2).replace('.', ',')}` : 'Grátis'}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     {/* Financial Totals */}
                     <div className="bg-stone-900 text-white p-3.5 rounded-xl space-y-1.5 text-xs shadow-md">
                       <div className="flex justify-between text-stone-300">
-                        <span>Subtotal dos Itens:</span>
-                        <span>R$ {cartSubtotal.toFixed(2).replace('.', ',')}</span>
+                        <span>Subtotal dos Produtos:</span>
+                        <span>R$ {cartItemsSubtotal.toFixed(2).replace('.', ',')}</span>
                       </div>
+                      {cartComplementsTotal > 0 && (
+                        <div className="flex justify-between text-amber-300 font-medium">
+                          <span>Adicionais da Sacola:</span>
+                          <span>+ R$ {cartComplementsTotal.toFixed(2).replace('.', ',')}</span>
+                        </div>
+                      )}
                       {orderType === 'delivery' && (
                         <div className="flex justify-between text-stone-300">
                           <span>Taxa de Entrega:</span>
@@ -2518,7 +3050,26 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                 {checkoutStep === 'cart' && (
                   <button
                     type="button"
-                    onClick={() => setCheckoutStep('details')}
+                    onClick={() => {
+                      setCartComplementsError(null);
+                      for (const grp of checkoutComplementGroups) {
+                        if (grp.obrigatorio || (grp.minimo && grp.minimo > 0)) {
+                          const minReq = grp.minimo && grp.minimo > 0 ? grp.minimo : 1;
+                          const count = cartComplements.filter((c) => c.grupoId === grp.id).length;
+                          if (count < minReq) {
+                            setCartComplementsError(`Por favor, responda a opção obrigatória: "${grp.nome}".`);
+                            setTimeout(() => {
+                              const el = document.getElementById(`cart-complement-group-${grp.id}`);
+                              if (el) {
+                                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                              }
+                            }, 50);
+                            return;
+                          }
+                        }
+                      }
+                      setCheckoutStep('details');
+                    }}
                     className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
                   >
                     <span>Avançar p/ Entrega</span>

@@ -1,32 +1,39 @@
-import { Category, Ingredient, ComplementGroup, Product, Order, StoreSettings, DeliveryRadiusTier } from '../types';
+import { Category, Ingredient, ComplementGroup, Product, Order, StoreSettings, DeliveryRadiusTier, AppUser, SystemPermission } from '../types';
 
 export const INITIAL_CATEGORIES: Category[] = [
+  {
+    id: 'cat-pizza',
+    nome: 'Pizzas',
+    imagem: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500&auto=format&fit=crop&q=80',
+    display_order: 1,
+    ativa: true,
+  },
   {
     id: 'cat-1',
     nome: 'Lanches',
     imagem: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80',
-    display_order: 1,
+    display_order: 2,
     ativa: true,
   },
   {
     id: 'cat-2',
     nome: 'Bebidas',
     imagem: 'https://images.unsplash.com/photo-1551024709-8f23befc6f87?w=500&auto=format&fit=crop&q=80',
-    display_order: 2,
+    display_order: 3,
     ativa: true,
   },
   {
     id: 'cat-3',
     nome: 'Porções',
     imagem: 'https://images.unsplash.com/photo-1576107232684-1279f3908594?w=500&auto=format&fit=crop&q=80',
-    display_order: 3,
+    display_order: 4,
     ativa: true,
   },
   {
     id: 'cat-4',
     nome: 'Sobremesas',
     imagem: 'https://images.unsplash.com/photo-1587314168485-3236d6710814?w=500&auto=format&fit=crop&q=80',
-    display_order: 4,
+    display_order: 5,
     ativa: true,
   },
 ];
@@ -40,6 +47,8 @@ export const INITIAL_INGREDIENTS: Ingredient[] = [
   { id: 'ing-5', nome: 'Mostarda', removivel: true, ativo: true, precoAdicional: 0 },
   { id: 'ing-6', nome: 'Cebola', removivel: true, ativo: true, precoAdicional: 0 },
   { id: 'ing-7', nome: 'Tomate', removivel: true, ativo: true, precoAdicional: 0 },
+  { id: 'ing-p-oregano', nome: 'Orégano', removivel: true, ativo: true, precoAdicional: 0 },
+  { id: 'ing-p-azeitona', nome: 'Azeitona', removivel: true, ativo: true, precoAdicional: 0 },
 
   // Ingredientes de complementos
   { id: 'ing-8', nome: 'Batata P', removivel: false, ativo: true, grupoId: 'grp-1', precoAdicional: 0 },
@@ -58,9 +67,53 @@ export const INITIAL_INGREDIENTS: Ingredient[] = [
   { id: 'ing-18', nome: 'Ovo', removivel: false, ativo: true, grupoId: 'grp-4', precoAdicional: 2.0 },
   { id: 'ing-19', nome: 'Cheddar', removivel: false, ativo: true, grupoId: 'grp-4', precoAdicional: 3.0 },
   { id: 'ing-20', nome: 'Bacon Extra', removivel: false, ativo: true, grupoId: 'grp-4', precoAdicional: 4.5 },
+
+  // Bordas de Pizza
+  { id: 'ing-borda-1', nome: 'Sem Borda Recheada', removivel: false, ativo: true, grupoId: 'grp-borda', precoAdicional: 0 },
+  { id: 'ing-borda-2', nome: 'Borda Catupiry Original', removivel: false, ativo: true, grupoId: 'grp-borda', precoAdicional: 8.0 },
+  { id: 'ing-borda-3', nome: 'Borda Cheddar Cremoso', removivel: false, ativo: true, grupoId: 'grp-borda', precoAdicional: 8.0 },
+  { id: 'ing-borda-4', nome: 'Borda Chocolate com Morango', removivel: false, ativo: true, grupoId: 'grp-borda', precoAdicional: 10.0 },
+
+  // Complementos de Final de Pedido / Sacola (Talheres, Sachês, Embalagem Especial)
+  { id: 'ing-sacola-1', nome: 'Sim, enviar talher descartável e guardanapos', removivel: false, ativo: true, grupoId: 'grp-talheres', precoAdicional: 0 },
+  { id: 'ing-sacola-2', nome: 'Não preciso de talheres (Ajude o meio ambiente 🌿)', removivel: false, ativo: true, grupoId: 'grp-talheres', precoAdicional: 0 },
+  { id: 'ing-sacola-3', nome: 'Sachê de Ketchup Tradicional', removivel: false, ativo: true, grupoId: 'grp-saches', precoAdicional: 0 },
+  { id: 'ing-sacola-4', nome: 'Sachê de Mostarda Amarela', removivel: false, ativo: true, grupoId: 'grp-saches', precoAdicional: 0 },
+  { id: 'ing-sacola-5', nome: 'Sachê de Maionese Temperada da Casa (30g)', removivel: false, ativo: true, grupoId: 'grp-saches', precoAdicional: 2.5 },
+  { id: 'ing-sacola-6', nome: 'Sachê Molho Barbecue Especial (30g)', removivel: false, ativo: true, grupoId: 'grp-saches', precoAdicional: 2.5 },
 ];
 
 export const INITIAL_COMPLEMENT_GROUPS: ComplementGroup[] = [
+  {
+    id: 'grp-talheres',
+    nome: 'Deseja Talheres & Guardanapos?',
+    descricao: 'Informe se precisa de talheres descartáveis para sua refeição',
+    minimo: 1,
+    maximo: 1,
+    obrigatorio: true,
+    ativo: true,
+    finalPedido: true,
+  },
+  {
+    id: 'grp-saches',
+    nome: 'Deseja Sachês & Molhos Extras?',
+    descricao: 'Selecione os molhos e sachês para acompanhar seus pedidos',
+    minimo: 0,
+    maximo: 4,
+    obrigatorio: false,
+    ativo: true,
+    finalPedido: true,
+  },
+  {
+    id: 'grp-borda',
+    nome: 'Borda Recheada',
+    descricao: 'Escolha o tipo de borda da sua pizza',
+    minimo: 0,
+    maximo: 1,
+    obrigatorio: false,
+    ativo: true,
+    finalPedido: false,
+  },
   {
     id: 'grp-1',
     nome: 'Batata',
@@ -69,6 +122,7 @@ export const INITIAL_COMPLEMENT_GROUPS: ComplementGroup[] = [
     maximo: 1,
     obrigatorio: true,
     ativo: true,
+    finalPedido: false,
   },
   {
     id: 'grp-2',
@@ -78,6 +132,7 @@ export const INITIAL_COMPLEMENT_GROUPS: ComplementGroup[] = [
     maximo: 1,
     obrigatorio: true,
     ativo: true,
+    finalPedido: false,
   },
   {
     id: 'grp-3',
@@ -87,6 +142,7 @@ export const INITIAL_COMPLEMENT_GROUPS: ComplementGroup[] = [
     maximo: 1,
     obrigatorio: true,
     ativo: true,
+    finalPedido: false,
   },
   {
     id: 'grp-4',
@@ -96,10 +152,81 @@ export const INITIAL_COMPLEMENT_GROUPS: ComplementGroup[] = [
     maximo: 5,
     obrigatorio: false,
     ativo: true,
+    finalPedido: false,
   },
 ];
 
 export const INITIAL_PRODUCTS: Product[] = [
+  {
+    id: 'prod-pizza-1',
+    nome: 'Pizza Calabresa',
+    descricao: 'Molho de tomate artesanal, fatias de calabresa defumada, cebola fatiada, azeitonas pretas e orégano.',
+    preco: 44.9,
+    imagem: 'https://images.unsplash.com/photo-1534308983496-4fabb1a015ee?w=500&auto=format&fit=crop&q=80',
+    categoriaId: 'cat-pizza',
+    ingredientesPadraoIds: ['ing-6', 'ing-p-oregano', 'ing-p-azeitona'],
+    gruposComplementosIds: ['grp-borda'],
+    tempoPreparo: 25,
+    ativo: true,
+    destaque: true,
+    permiteMeiaMeia: true,
+  },
+  {
+    id: 'prod-pizza-2',
+    nome: 'Pizza Quatro Queijos',
+    descricao: 'Molho de tomate, mussarela premium, provolone defumado, requeijão cremoso tipo catupiry e parmesão ralado.',
+    preco: 49.9,
+    imagem: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500&auto=format&fit=crop&q=80',
+    categoriaId: 'cat-pizza',
+    ingredientesPadraoIds: ['ing-p-oregano', 'ing-p-azeitona'],
+    gruposComplementosIds: ['grp-borda'],
+    tempoPreparo: 25,
+    ativo: true,
+    destaque: true,
+    permiteMeiaMeia: true,
+  },
+  {
+    id: 'prod-pizza-3',
+    nome: 'Pizza Frango com Catupiry',
+    descricao: 'Molho de tomate fresco, peito de frango desfiado temperado, generosa camada de Catupiry original e azeitonas.',
+    preco: 48.9,
+    imagem: 'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?w=500&auto=format&fit=crop&q=80',
+    categoriaId: 'cat-pizza',
+    ingredientesPadraoIds: ['ing-p-oregano', 'ing-p-azeitona'],
+    gruposComplementosIds: ['grp-borda'],
+    tempoPreparo: 25,
+    ativo: true,
+    destaque: true,
+    permiteMeiaMeia: true,
+  },
+  {
+    id: 'prod-pizza-4',
+    nome: 'Pizza Portuguesa Especial',
+    descricao: 'Molho especial, mussarela derretida, presunto picado, ovos cozidos fatiados, cebola, ervilhas frescas e orégano.',
+    preco: 47.9,
+    imagem: 'https://images.unsplash.com/photo-1604382355076-af4b0eb60143?w=500&auto=format&fit=crop&q=80',
+    categoriaId: 'cat-pizza',
+    ingredientesPadraoIds: ['ing-6', 'ing-p-oregano', 'ing-p-azeitona'],
+    gruposComplementosIds: ['grp-borda'],
+    tempoPreparo: 25,
+    ativo: true,
+    destaque: false,
+    permiteMeiaMeia: true,
+  },
+  {
+    id: 'prod-pizza-5',
+    nome: 'Pizza Margherita Suprema',
+    descricao: 'Molho de tomate pelati italiano, fatias de tomate fresco, mussarela de búfala, manjericão fresco e azeite extravirgem.',
+    preco: 46.9,
+    imagem: 'https://images.unsplash.com/photo-1574071318508-1cdbab80d002?w=500&auto=format&fit=crop&q=80',
+    categoriaId: 'cat-pizza',
+    ingredientesPadraoIds: ['ing-7', 'ing-p-oregano', 'ing-p-azeitona'],
+    gruposComplementosIds: ['grp-borda'],
+    tempoPreparo: 25,
+    ativo: true,
+    destaque: false,
+    permiteMeiaMeia: true,
+  },
   {
     id: 'prod-1',
     nome: 'teste',
@@ -177,6 +304,8 @@ export const INITIAL_PRODUCTS: Product[] = [
     tempoPreparo: 2,
     ativo: true,
     destaque: false,
+    alertaEsquecimento: true,
+    iconeEsquecimento: 'bebida',
   },
   {
     id: 'prod-7',
@@ -203,6 +332,8 @@ export const INITIAL_PRODUCTS: Product[] = [
     tempoPreparo: 2,
     ativo: true,
     destaque: false,
+    alertaEsquecimento: true,
+    iconeEsquecimento: 'bebida',
   },
   {
     id: 'prod-9',
@@ -216,6 +347,8 @@ export const INITIAL_PRODUCTS: Product[] = [
     tempoPreparo: 5,
     ativo: true,
     destaque: false,
+    alertaEsquecimento: true,
+    iconeEsquecimento: 'sobremesa',
   }
 ];
 
@@ -289,6 +422,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
   deliveryTiers: DEFAULT_DELIVERY_TIERS,
   pdvAdicionarSemVariacaoUmClique: false,
   alertaSonoroCozinha: true,
+  regraCalculoMeiaMeia: 'maior_valor',
   impressoras: {
     totem: {
       modo: 'botao',
@@ -371,3 +505,45 @@ export const INITIAL_SETTINGS: StoreSettings = {
     ],
   },
 };
+
+export const ALL_SYSTEM_PERMISSIONS: { id: SystemPermission; label: string; area: 'admin' | 'operacional'; descricao: string }[] = [
+  { id: 'dashboard', label: 'Dashboard Geral', area: 'admin', descricao: 'Visão geral, métricas do dia e resumo operacional' },
+  { id: 'desempenho', label: 'Desempenho & Relatórios', area: 'admin', descricao: 'Gráficos de vendas, faturamento e histórico financeiro' },
+  { id: 'products', label: 'Produtos & Cardápio', area: 'admin', descricao: 'Gerenciamento de produtos, categorias, adicionais e ingredientes' },
+  { id: 'orders', label: 'Gestão de Pedidos', area: 'admin', descricao: 'Painel operacional de pedidos em andamento e histórico' },
+  { id: 'settings', label: 'Configurações da Loja', area: 'admin', descricao: 'Dados da loja, taxas de entrega, impressoras e integrações' },
+  { id: 'users', label: 'Gerenciamento de Usuários', area: 'admin', descricao: 'Cadastrar operadores, redefinir senhas e gerenciar acessos' },
+  { id: 'manual', label: 'Manual do Sistema', area: 'admin', descricao: 'Documentação e guia passo a passo' },
+  { id: 'totem', label: 'Totem de Autoatendimento', area: 'operacional', descricao: 'Terminal de autoatendimento para clientes na loja' },
+  { id: 'cozinha', label: 'KDS Cozinha', area: 'operacional', descricao: 'Tela de preparo e fila de pedidos para a cozinha' },
+  { id: 'painel', label: 'Painel de Chamada', area: 'operacional', descricao: 'Painel de senhas para TV e salão de clientes' },
+  { id: 'delivery', label: 'Cardápio Delivery', area: 'operacional', descricao: 'Cardápio web para pedidos via WhatsApp / Delivery' },
+  { id: 'pdv', label: 'Painel PDV / Balcão', area: 'operacional', descricao: 'Frente de caixa para pedidos rápidos no balcão e mesas' },
+];
+
+export const INITIAL_USERS: AppUser[] = [
+  {
+    id: 'usr-admin',
+    nome: 'Administrador Geral',
+    username: 'admin',
+    password: 'admin',
+    role: 'admin',
+    ativo: true,
+    permissoes: [
+      'dashboard',
+      'desempenho',
+      'products',
+      'orders',
+      'settings',
+      'users',
+      'manual',
+      'totem',
+      'cozinha',
+      'painel',
+      'delivery',
+      'pdv',
+    ],
+    criadoEm: '2026-01-01 00:00',
+  },
+];
+

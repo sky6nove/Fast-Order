@@ -1,10 +1,12 @@
-import { Order, StoreSettings } from '../types';
+import { Order, StoreSettings, Product } from '../types';
+import { getOrderAttentionItems, getOrderUniqueAlertIcons } from './alertIcons';
 
 export function printOrderReceipt(
   order: Order,
   settings: StoreSettings,
   section: 'totem' | 'pedidos' | 'cozinha',
-  force: boolean = false
+  force: boolean = false,
+  allProducts?: Product[]
 ) {
   const printerConfig = settings.impressoras?.[section] || {
     modo: 'botao',
@@ -31,14 +33,26 @@ export function printOrderReceipt(
 
   const hideValues = Boolean('ocultarValores' in printerConfig && printerConfig.ocultarValores);
 
+  const attentionItems = getOrderAttentionItems(order, allProducts);
+  const uniqueAlertIcons = getOrderUniqueAlertIcons(order, allProducts);
+
   const itemsHtml = order.itens
-    .map(
-      (item) => `
+    .map((item) => {
+      return `
     <div style="border-bottom: 1px dashed #000; padding: 6px 0;">
       <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 900;">
         <span>${item.quantidade}x ${item.nomeProduto}</span>
         ${!hideValues ? `<span>R$ ${(item.precoUnitario * item.quantidade).toFixed(2).replace('.', ',')}</span>` : ''}
       </div>
+      ${
+        item.isMeiaMeia && item.meia1 && item.meia2
+          ? `<div style="font-size: 11px; font-weight: 900; color: #000; margin-top: 2px; background: #eee; padding: 3px 5px; border-radius: 3px;">
+              <div>🍕 ½ ${item.meia1.nome} ${!hideValues ? `(R$ ${item.meia1.precoOriginal.toFixed(2).replace('.', ',')})` : ''}</div>
+              <div>🍕 ½ ${item.meia2.nome} ${!hideValues ? `(R$ ${item.meia2.precoOriginal.toFixed(2).replace('.', ',')})` : ''}</div>
+              ${!hideValues ? `<div style="font-size: 10px; font-style: italic; color: #444;">Regra: Cobrado pelo ${item.tipoCalculoMeia === 'media' ? 'valor médio' : 'maior valor'}</div>` : ''}
+             </div>`
+          : ''
+      }
       ${
         item.ingredientesRemovidos.length > 0
           ? `<div style="font-size: 11px; font-weight: 900; color: #000; margin-top: 2px;">SEM: ${item.ingredientesRemovidos.join(', ')}</div>`
@@ -57,8 +71,8 @@ export function printOrderReceipt(
           : ''
       }
     </div>
-  `
-    )
+  `;
+    })
     .join('');
 
   const isPaid =
@@ -118,12 +132,70 @@ export function printOrderReceipt(
             text-align: center;
             border-bottom: 2px solid #000;
             padding-bottom: 8px;
-            margin-bottom: 10px;
+            margin-bottom: 8px;
           }
           .store-name { font-size: 16px; font-weight: 900; text-transform: uppercase; }
           .via { font-size: 11px; font-weight: 900; margin-top: 4px; background: #000; color: #fff; display: inline-block; padding: 2px 6px; border-radius: 3px; }
-          .senha-label { font-size: 11px; font-weight: 900; margin-top: 8px; color: #000; }
-          .senha { font-size: 38px; font-weight: 900; letter-spacing: -1px; margin: 2px 0; }
+          .senha-container {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            margin-top: 8px;
+            padding-top: 4px;
+            border-top: 1px dashed #000;
+          }
+          .senha-left {
+            text-align: left;
+            flex: 1;
+          }
+          .senha-label { font-size: 10px; font-weight: 900; color: #000; text-transform: uppercase; letter-spacing: 0.5px; }
+          .senha { font-size: 38px; font-weight: 900; letter-spacing: -1.5px; margin: 1px 0 0 0; line-height: 1; }
+          .alert-icons-wrap {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+          }
+          .alert-icon-card {
+            border: 2.5px solid #000;
+            border-radius: 4px;
+            padding: 2px 4px;
+            background: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-width: 44px;
+            text-align: center;
+          }
+          .alert-icon-label {
+            font-size: 8px;
+            font-weight: 900;
+            text-transform: uppercase;
+            color: #000;
+            line-height: 1;
+            margin-top: 1px;
+          }
+          .attention-box {
+            margin: 8px 0;
+            padding: 6px 8px;
+            border: 2.5px solid #000;
+            background: #fff;
+            text-align: left;
+          }
+          .attention-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid #000;
+            padding-bottom: 3px;
+            margin-bottom: 4px;
+            font-size: 11px;
+            font-weight: 900;
+            text-transform: uppercase;
+          }
           .info { font-size: 12px; font-weight: 900; margin-bottom: 10px; line-height: 1.4; color: #000; }
           .items-title { font-size: 12px; font-weight: 900; border-top: 2px solid #000; padding-top: 6px; margin-top: 6px; color: #000; }
           .total { font-size: 17px; font-weight: 900; text-align: right; margin-top: 10px; border-top: 2px solid #000; padding-top: 6px; color: #000; }
@@ -134,9 +206,59 @@ export function printOrderReceipt(
         <div class="header">
           <div class="store-name">${settings.nomeLoja || 'Hora do Lanche'}</div>
           <div class="via">${sectionLabel}</div>
-          <div class="senha-label">SENHA DE ATENDIMENTO</div>
-          <div class="senha">#${order.senha}</div>
+          
+          <!-- Order Number shifted left with Alert Icons beside it -->
+          <div class="senha-container">
+            <div class="senha-left">
+              <div class="senha-label">NÚMERO DO PEDIDO</div>
+              <div class="senha">#${order.senha}</div>
+            </div>
+            ${
+              uniqueAlertIcons.length > 0
+                ? `
+              <div class="alert-icons-wrap">
+                ${uniqueAlertIcons
+                  .map(
+                    (icon) => `
+                  <div class="alert-icon-card">
+                    <div style="width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;">
+                      ${icon.thermalSvg(28)}
+                    </div>
+                    <span class="alert-icon-label">${icon.shortLabel}</span>
+                  </div>
+                `
+                  )
+                  .join('')}
+              </div>`
+                : ''
+            }
+          </div>
         </div>
+
+        ${
+          attentionItems.length > 0
+            ? `
+          <div class="attention-box">
+            <div class="attention-header">
+              <span>⚠️ NÃO ESQUECER (${attentionItems.length}):</span>
+              <span style="background: #000; color: #fff; padding: 1px 4px; border-radius: 2px; font-size: 9px;">CONFERIR</span>
+            </div>
+            <div style="font-size: 11px; font-weight: 900; line-height: 1.4;">
+              ${attentionItems
+                .map(
+                  (att) => `
+                <div style="display: flex; align-items: center; gap: 4px; margin-top: 2px;">
+                  <span>[  ]</span>
+                  <span><strong>${att.item.quantidade}x ${att.item.nomeProduto}</strong></span>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+          </div>`
+            : ''
+        }
+
         <div class="info">
           <div><strong>Data/Hora:</strong> ${order.dataCriacao}</div>
           <div><strong>Tipo:</strong> ${order.tipoPedido === 'delivery' ? '🛵 DELIVERY (ENTREGA)' : '🏪 RETIRADA / BALCÃO'}</div>

@@ -126,6 +126,9 @@ export const SettingsView: React.FC = () => {
   const [pdvBuscarClientePorNomeEmBranco, setPdvBuscarClientePorNomeEmBranco] = useState(
     settings.pdvBuscarClientePorNomeEmBranco ?? true
   );
+  const [regraCalculoMeiaMeia, setRegraCalculoMeiaMeia] = useState<'maior_valor' | 'media'>(
+    settings.regraCalculoMeiaMeia ?? 'maior_valor'
+  );
   const [deliveryTaxaFixa, setDeliveryTaxaFixa] = useState(settings.deliveryTaxaFixa ?? 5.0);
   const [deliveryTempoEstimado, setDeliveryTempoEstimado] = useState(
     settings.deliveryTempoEstimado ?? '30-45 min'
@@ -619,6 +622,7 @@ export const SettingsView: React.FC = () => {
       autoPreencherEndereco,
       pdvAdicionarSemVariacaoUmClique,
       pdvBuscarClientePorNomeEmBranco,
+      regraCalculoMeiaMeia,
       deliveryTaxaFixa: Number(deliveryTaxaFixa) || 0,
       deliveryTempoEstimado,
       deliveryTiers,
@@ -961,7 +965,7 @@ export const SettingsView: React.FC = () => {
 
               <div>
                 <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
-                  Contador de Senhas Atual
+                  Contador de Pedidos Atual
                 </label>
                 <div className="flex items-center gap-3">
                   <input
@@ -973,7 +977,7 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (confirm('Tem certeza que deseja zerar o contador de senhas para 1?')) {
+                      if (confirm('Tem certeza que deseja zerar o contador de pedidos para 1?')) {
                         resetTicketCounter();
                       }
                     }}
@@ -982,7 +986,7 @@ export const SettingsView: React.FC = () => {
                     Zerar Contador
                   </button>
                 </div>
-                <p className="text-[11px] text-stone-400 mt-1">A próxima senha será: {nextSenhaFormatted}</p>
+                <p className="text-[11px] text-stone-400 mt-1">O próximo número de pedido será: {nextSenhaFormatted}</p>
               </div>
             </div>
           )}
@@ -1237,6 +1241,69 @@ export const SettingsView: React.FC = () => {
                     className="w-32 px-3 py-1.5 rounded-lg border border-amber-300 font-bold text-stone-900 text-sm focus:outline-none focus:border-amber-600 bg-white"
                   />
                   <span className="text-xs font-bold text-stone-700">minutos</span>
+                </div>
+              </div>
+
+              {/* Regra de Cobrança Pizza Meio a Meio */}
+              <div className="p-4 bg-amber-50/60 rounded-xl border border-amber-200/90 space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-serif font-bold text-stone-900 flex items-center gap-2">
+                    <span className="text-base">🍕</span>
+                    <span>Regra de Cálculo de Pizza Meio a Meio (2 Sabores)</span>
+                  </label>
+                  <span className="text-[10px] font-bold text-amber-900 bg-amber-200/80 px-2 py-0.5 rounded border border-amber-300">
+                    Totem / Delivery / PDV
+                  </span>
+                </div>
+                <p className="text-[11px] text-stone-600 leading-relaxed">
+                  Defina como o sistema deve precificar automaticamente uma pizza com 2 sabores diferentes no Delivery, Totem e PDV:
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                  <label
+                    className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
+                      regraCalculoMeiaMeia === 'maior_valor'
+                        ? 'bg-white border-amber-600 ring-2 ring-amber-500/20 shadow-xs'
+                        : 'bg-white/70 border-stone-200 hover:bg-white'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="regraCalculoMeiaMeia"
+                      value="maior_valor"
+                      checked={regraCalculoMeiaMeia === 'maior_valor'}
+                      onChange={() => setRegraCalculoMeiaMeia('maior_valor')}
+                      className="mt-0.5 text-amber-700 focus:ring-amber-700"
+                    />
+                    <div>
+                      <span className="block text-xs font-bold text-stone-900">Cobrar pelo sabor de MAIOR VALOR</span>
+                      <span className="block text-[11px] text-stone-500 mt-0.5">
+                        Ex: Calabresa (R$ 40) + Camarão (R$ 60) = <strong>R$ 60,00</strong> (Padrão mais usado por pizzarias)
+                      </span>
+                    </div>
+                  </label>
+
+                  <label
+                    className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
+                      regraCalculoMeiaMeia === 'media'
+                        ? 'bg-white border-amber-600 ring-2 ring-amber-500/20 shadow-xs'
+                        : 'bg-white/70 border-stone-200 hover:bg-white'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="regraCalculoMeiaMeia"
+                      value="media"
+                      checked={regraCalculoMeiaMeia === 'media'}
+                      onChange={() => setRegraCalculoMeiaMeia('media')}
+                      className="mt-0.5 text-amber-700 focus:ring-amber-700"
+                    />
+                    <div>
+                      <span className="block text-xs font-bold text-stone-900">Cobrar pela MÉDIA dos 2 valores</span>
+                      <span className="block text-[11px] text-stone-500 mt-0.5">
+                        Ex: Calabresa (R$ 40) + Camarão (R$ 60) = (40 + 60) / 2 = <strong>R$ 50,00</strong>
+                      </span>
+                    </div>
+                  </label>
                 </div>
               </div>
 
@@ -2394,10 +2461,10 @@ export const SettingsView: React.FC = () => {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <h3 className="text-sm font-serif font-bold text-stone-900 flex items-center gap-2">
-                      <Trash2 size={16} className="text-amber-700" /> Limpar Todos os Pedidos & Zerar Senhas
+                      <Trash2 size={16} className="text-amber-700" /> Limpar Todos os Pedidos & Reiniciar Contador
                     </h3>
                     <p className="text-xs text-stone-600 leading-relaxed max-w-2xl">
-                      Apaga todo o histórico de pedidos (ativos, em preparo, prontos e entregues) de todas as telas (Pedidos, Cozinha, Totem e Desempenho) e reinicia a contagem de senhas para <strong>#001</strong>.
+                      Apaga todo o histórico de pedidos (ativos, em preparo, prontos e entregues) de todas as telas (Pedidos, Cozinha, Totem e Desempenho) e reinicia a contagem de números de pedido para <strong>#001</strong>.
                     </p>
                     <p className="text-[11px] text-emerald-700 font-medium">
                       ✓ O cardápio completo (categorias, produtos e adicionais) e as configurações da loja permanecem intactos.
@@ -2407,9 +2474,9 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (window.confirm('Tem certeza de que deseja limpar todos os pedidos e reiniciar as senhas para #001?')) {
+                      if (window.confirm('Tem certeza de que deseja limpar todos os pedidos e reiniciar os números de pedido para #001?')) {
                         clearDatabaseKeepMenu();
-                        alert('Todos os pedidos foram apagados e as senhas foram reiniciadas para #001 com sucesso!');
+                        alert('Todos os pedidos foram apagados e o contador de pedidos foi reiniciado para #001 com sucesso!');
                       }
                     }}
                     className="px-4 py-2.5 bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold rounded-lg shadow-2xs transition-colors shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"

@@ -1028,7 +1028,7 @@ export const PerformanceView: React.FC = () => {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-stone-200 bg-stone-50 text-stone-500 font-semibold uppercase">
-                      <th className="py-2.5 px-3">Senha</th>
+                      <th className="py-2.5 px-3">Nº Pedido</th>
                       <th className="py-2.5 px-3">Cliente</th>
                       <th className="py-2.5 px-3">Data</th>
                       <th className="py-2.5 px-3 text-right">Valor</th>

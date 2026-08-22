@@ -27,7 +27,10 @@ export interface ComplementGroup {
   maximo: number;
   obrigatorio: boolean;
   ativo: boolean;
+  finalPedido?: boolean; // Se true, este grupo é oferecido na sacola / finalização do pedido (ex: Deseja talher? Deseja sachê?)
 }
+
+export type ItemAlertaEsquecimentoIcone = 'bebida' | 'talher' | 'sobremesa' | 'molho' | 'gelo' | 'aviso';
 
 export interface Product {
   id: string;
@@ -42,6 +45,10 @@ export interface Product {
   ativo: boolean;
   destaque: boolean;
   turnosIds?: string[]; // IDs dos turnos (normais ou especiais) aos quais este produto está vinculado
+  permiteMeiaMeia?: boolean; // Permite escolher pizza 2 sabores (meio a meio)
+  categoriaMeiaMeiaId?: string; // ID da categoria onde buscar sabores da outra metade (opcional)
+  alertaEsquecimento?: boolean; // Item com atenção especial / passível de esquecimento (bebida, talher, sobremesa...)
+  iconeEsquecimento?: ItemAlertaEsquecimentoIcone; // Ícone P&B para impressão e alerta visual
 }
 
 export interface SelectedComplement {
@@ -50,6 +57,13 @@ export interface SelectedComplement {
   ingredienteId: string;
   ingredienteNome: string;
   preco: number;
+}
+
+export interface PizzaHalfInfo {
+  produtoId: string;
+  nome: string;
+  precoOriginal: number;
+  ingredientesRemovidos?: string[];
 }
 
 export interface OrderItem {
@@ -61,6 +75,12 @@ export interface OrderItem {
   ingredientesRemovidos: string[]; // names of removed default ingredients
   complementosSelecionados: SelectedComplement[];
   observacao?: string;
+  isMeiaMeia?: boolean;
+  meia1?: PizzaHalfInfo;
+  meia2?: PizzaHalfInfo;
+  tipoCalculoMeia?: 'maior_valor' | 'media';
+  alertaEsquecimento?: boolean;
+  iconeEsquecimento?: ItemAlertaEsquecimentoIcone;
 }
 
 export interface Order {
@@ -69,6 +89,7 @@ export interface Order {
   cliente: string;
   whatsapp?: string;
   itens: OrderItem[];
+  complementosPedido?: SelectedComplement[]; // Complementos específicos de final de pedido / sacola (sachês, talheres, etc.)
   total: number;
   metodoPagamento: PaymentMethod;
   formaPagamentoDetalhe?: string; // e.g. 'Dinheiro', 'Cartão de Crédito', 'Cartão de Débito', 'PIX Caixa', 'PIX Delivery'
@@ -167,6 +188,32 @@ export interface PrinterSettings {
   cozinha: CozinhaPrinterSettings;
 }
 
+export type SystemPermission =
+  | 'dashboard'
+  | 'desempenho'
+  | 'products'
+  | 'orders'
+  | 'settings'
+  | 'users'
+  | 'manual'
+  | 'totem'
+  | 'cozinha'
+  | 'painel'
+  | 'delivery'
+  | 'pdv';
+
+export interface AppUser {
+  id: string;
+  nome: string;
+  username: string;
+  password: string;
+  role: 'admin' | 'operador';
+  ativo: boolean;
+  permissoes: SystemPermission[];
+  criadoEm: string;
+  ultimoAcesso?: string;
+}
+
 export interface DeliveryRadiusTier {
   distanciaKm: number;
   tempoMin: number;
@@ -210,6 +257,7 @@ export interface StoreSettings {
   pdvBuscarClientePorNomeEmBranco?: boolean;
   alertaSonoroCozinha?: boolean;
   imprimirAutoPdv?: boolean;
+  regraCalculoMeiaMeia?: 'maior_valor' | 'media'; // Como calcular o preço da pizza 2 sabores
   turno?: ShiftSettings;
   impressoras?: PrinterSettings;
 }

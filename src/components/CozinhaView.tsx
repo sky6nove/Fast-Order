@@ -285,10 +285,31 @@ export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
                         {item.quantidade}x <span className="font-serif font-bold text-sm">{item.nomeProduto}</span>
                       </p>
 
-                      {item.ingredientesRemovidos.length > 0 && (
-                        <p className="text-xs text-rose-700 font-medium">
-                          ❌ Sem: {item.ingredientesRemovidos.join(', ')}
-                        </p>
+                      {item.isMeiaMeia && item.meia1 && item.meia2 ? (
+                        <div className="text-xs space-y-1 my-1 p-2 bg-amber-50 rounded border border-amber-200">
+                          <div>
+                            <span className="font-bold text-amber-950">🍕 ½ 1: {item.meia1.nome}</span>
+                            {item.meia1.ingredientesRemovidos && item.meia1.ingredientesRemovidos.length > 0 && (
+                              <p className="text-xs text-rose-700 font-semibold pl-4">
+                                ❌ Sem: {item.meia1.ingredientesRemovidos.join(', ')}
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <span className="font-bold text-amber-950">🍕 ½ 2: {item.meia2.nome}</span>
+                            {item.meia2.ingredientesRemovidos && item.meia2.ingredientesRemovidos.length > 0 && (
+                              <p className="text-xs text-rose-700 font-semibold pl-4">
+                                ❌ Sem: {item.meia2.ingredientesRemovidos.join(', ')}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        item.ingredientesRemovidos.length > 0 && (
+                          <p className="text-xs text-rose-700 font-medium">
+                            ❌ Sem: {item.ingredientesRemovidos.join(', ')}
+                          </p>
+                        )
                       )}
 
                       {item.complementosSelecionados.length > 0 && (
@@ -366,10 +387,31 @@ export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
                         {item.quantidade}x <span className="font-serif font-bold text-sm">{item.nomeProduto}</span>
                       </p>
 
-                      {item.ingredientesRemovidos.length > 0 && (
-                        <p className="text-xs text-rose-700 font-medium">
-                          ❌ Sem: {item.ingredientesRemovidos.join(', ')}
-                        </p>
+                      {item.isMeiaMeia && item.meia1 && item.meia2 ? (
+                        <div className="text-xs space-y-1 my-1 p-2 bg-amber-50 rounded border border-amber-200">
+                          <div>
+                            <span className="font-bold text-amber-950">🍕 ½ 1: {item.meia1.nome}</span>
+                            {item.meia1.ingredientesRemovidos && item.meia1.ingredientesRemovidos.length > 0 && (
+                              <p className="text-xs text-rose-700 font-semibold pl-4">
+                                ❌ Sem: {item.meia1.ingredientesRemovidos.join(', ')}
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <span className="font-bold text-amber-950">🍕 ½ 2: {item.meia2.nome}</span>
+                            {item.meia2.ingredientesRemovidos && item.meia2.ingredientesRemovidos.length > 0 && (
+                              <p className="text-xs text-rose-700 font-semibold pl-4">
+                                ❌ Sem: {item.meia2.ingredientesRemovidos.join(', ')}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        item.ingredientesRemovidos.length > 0 && (
+                          <p className="text-xs text-rose-700 font-medium">
+                            ❌ Sem: {item.ingredientesRemovidos.join(', ')}
+                          </p>
+                        )
                       )}
 
                       {item.complementosSelecionados.length > 0 && (

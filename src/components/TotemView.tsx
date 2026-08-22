@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Product, OrderItem, SelectedComplement, PaymentMethod, Order } from '../types';
 import { printOrderReceipt } from '../utils/printer';
 import { getAvailableProductsForCurrentShift } from '../utils/shiftUtils';
+import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import {
   RotateCcw,
   ShoppingCart,
@@ -44,6 +45,11 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
   const [removedDefaultIngs, setRemovedDefaultIngs] = useState<string[]>([]);
   const [selectedComplements, setSelectedComplements] = useState<SelectedComplement[]>([]);
   const [itemQuantity, setItemQuantity] = useState(1);
+  const [isMeiaMeiaMode, setIsMeiaMeiaMode] = useState(false);
+  const [secondHalfProduct, setSecondHalfProduct] = useState<Product | null>(null);
+  const [secondHalfRemovedIngs, setSecondHalfRemovedIngs] = useState<string[]>([]);
+  const [secondHalfSearch, setSecondHalfSearch] = useState('');
+  const [meiaMeiaError, setMeiaMeiaError] = useState<string | null>(null);
 
   // Cart & Checkout Flow Modals
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -143,16 +149,37 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
       ? activeProducts
       : activeProducts.filter((p) => p.categoriaId === selectedCategoryId);
 
+  const eligibleSecondHalves = useMemo(() => {
+    if (!customizingProduct) return [];
+    const eligible = getEligibleHalfProducts(customizingProduct, activeProducts);
+    if (!secondHalfSearch.trim()) return eligible;
+    const term = secondHalfSearch.toLowerCase();
+    return eligible.filter(
+      (p) => p.nome.toLowerCase().includes(term) || p.descricao.toLowerCase().includes(term)
+    );
+  }, [customizingProduct, activeProducts, secondHalfSearch]);
+
   // Open Customization Modal
   const handleOpenCustomize = (product: Product) => {
     setCustomizingProduct(product);
     setRemovedDefaultIngs([]);
     setSelectedComplements([]);
     setItemQuantity(1);
+    setIsMeiaMeiaMode(false);
+    setSecondHalfProduct(null);
+    setSecondHalfRemovedIngs([]);
+    setSecondHalfSearch('');
+    setMeiaMeiaError(null);
   };
 
   const handleToggleRemoveDefault = (ingName: string) => {
     setRemovedDefaultIngs((prev) =>
+      prev.includes(ingName) ? prev.filter((n) => n !== ingName) : [...prev, ingName]
+    );
+  };
+
+  const handleToggleSecondHalfRemoveDefault = (ingName: string) => {
+    setSecondHalfRemovedIngs((prev) =>
       prev.includes(ingName) ? prev.filter((n) => n !== ingName) : [...prev, ingName]
     );
   };
@@ -186,23 +213,62 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
   const calculateCustomizedItemUnitPrice = () => {
     if (!customizingProduct) return 0;
-    const basePrice = customizingProduct.preco;
+    let basePrice = customizingProduct.preco;
+    if (isMeiaMeiaMode && secondHalfProduct) {
+      basePrice = calculateMeiaMeiaPrice(
+        customizingProduct.preco,
+        secondHalfProduct.preco,
+        settings.regraCalculoMeiaMeia ?? 'maior_valor'
+      );
+    }
     const complementsPrice = selectedComplements.reduce((acc, c) => acc + c.preco, 0);
     return basePrice + complementsPrice;
   };
 
   const handleAddToCart = () => {
     if (!customizingProduct) return;
+    setMeiaMeiaError(null);
+
+    if (isMeiaMeiaMode && !secondHalfProduct) {
+      setMeiaMeiaError('Por favor, selecione o 2º sabor da sua Pizza Meio a Meio antes de adicionar.');
+      return;
+    }
 
     const unitPrice = calculateCustomizedItemUnitPrice();
+    const itemName = isMeiaMeiaMode && secondHalfProduct
+      ? formatMeiaMeiaItemName(customizingProduct.nome, secondHalfProduct.nome)
+      : customizingProduct.nome;
+
     const newItem: OrderItem = {
       id: 'cart-item-' + Date.now(),
       produtoId: customizingProduct.id,
-      nomeProduto: customizingProduct.nome,
+      nomeProduto: itemName,
       precoUnitario: unitPrice,
       quantidade: itemQuantity,
       ingredientesRemovidos: removedDefaultIngs,
       complementosSelecionados: selectedComplements,
+      isMeiaMeia: isMeiaMeiaMode && Boolean(secondHalfProduct),
+      meia1: isMeiaMeiaMode && secondHalfProduct
+        ? {
+            produtoId: customizingProduct.id,
+            nome: customizingProduct.nome,
+            precoOriginal: customizingProduct.preco,
+            ingredientesRemovidos: removedDefaultIngs,
+          }
+        : undefined,
+      meia2: isMeiaMeiaMode && secondHalfProduct
+        ? {
+            produtoId: secondHalfProduct.id,
+            nome: secondHalfProduct.nome,
+            precoOriginal: secondHalfProduct.preco,
+            ingredientesRemovidos: secondHalfRemovedIngs,
+          }
+        : undefined,
+      tipoCalculoMeia: isMeiaMeiaMode && secondHalfProduct
+        ? (settings.regraCalculoMeiaMeia ?? 'maior_valor')
+        : undefined,
+      alertaEsquecimento: customizingProduct.alertaEsquecimento,
+      iconeEsquecimento: customizingProduct.iconeEsquecimento,
     };
 
     setCart((prev) => [...prev, newItem]);
@@ -765,21 +831,196 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                 alt={customizingProduct.nome}
                 className="w-20 h-20 rounded-xl object-cover border border-stone-200 shrink-0"
               />
-              <div>
+              <div className="flex-1">
                 <span className="text-[10px] font-semibold text-[#D94B2B] uppercase tracking-widest">Personalizar Item</span>
                 <h3 className="text-xl font-serif font-bold text-stone-900">{customizingProduct.nome}</h3>
                 <p className="text-xs text-stone-500 leading-relaxed">{customizingProduct.descricao}</p>
-                <p className="text-lg font-serif font-bold text-[#D94B2B] mt-1">
-                  R$ {customizingProduct.preco.toFixed(2).replace('.', ',')}
-                </p>
+                <div className="flex items-center justify-between mt-1">
+                  <p className="text-lg font-serif font-bold text-[#D94B2B]">
+                    R$ {calculateCustomizedItemUnitPrice().toFixed(2).replace('.', ',')}
+                  </p>
+                  {isMeiaMeiaMode && secondHalfProduct && (
+                    <span className="text-[10px] font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-200">
+                      {settings.regraCalculoMeiaMeia === 'media' ? 'Preço Médio' : 'Maior Valor'}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
+
+            {/* Pizza Meio a Meio Mode Switcher for Totem */}
+            {customizingProduct.permiteMeiaMeia && (
+              <div className="border border-amber-200 bg-amber-50/70 p-4 rounded-2xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xl">🍕</span>
+                    <span className="text-xs font-bold text-stone-900 uppercase tracking-wider">
+                      Tipo da Pizza
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-bold text-amber-900 bg-amber-200/80 px-2.5 py-0.5 rounded-full">
+                    Opção Meio a Meio
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMeiaMeiaMode(false);
+                      setMeiaMeiaError(null);
+                    }}
+                    className={`p-3 rounded-xl text-xs font-bold border transition-all flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                      !isMeiaMeiaMode
+                        ? 'bg-[#D94B2B] text-white border-[#B83214] shadow-sm'
+                        : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50'
+                    }`}
+                  >
+                    <span className="text-sm">🍕 Pizza Inteira</span>
+                    <span className={`text-[10px] font-normal ${!isMeiaMeiaMode ? 'text-white/90' : 'text-stone-500'}`}>
+                      1 Sabor - R$ {customizingProduct.preco.toFixed(2).replace('.', ',')}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMeiaMeiaMode(true);
+                      setMeiaMeiaError(null);
+                    }}
+                    className={`p-3 rounded-xl text-xs font-bold border transition-all flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                      isMeiaMeiaMode
+                        ? 'bg-[#D94B2B] text-white border-[#B83214] shadow-sm'
+                        : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50'
+                    }`}
+                  >
+                    <span className="text-sm">🍕½ Meio a Meio</span>
+                    <span className={`text-[10px] font-normal ${isMeiaMeiaMode ? 'text-white/90' : 'text-stone-500'}`}>
+                      {secondHalfProduct
+                        ? `R$ ${calculateCustomizedItemUnitPrice().toFixed(2).replace('.', ',')}`
+                        : 'Escolha 2 Sabores'}
+                    </span>
+                  </button>
+                </div>
+
+                {isMeiaMeiaMode && (
+                  <div className="space-y-3 pt-3 border-t border-amber-200/90">
+                    {/* 1st half box */}
+                    <div className="bg-white p-3 rounded-xl border border-amber-300 text-xs">
+                      <div className="flex items-center justify-between font-bold text-stone-900">
+                        <span>1ª Metade: <strong className="text-amber-800">{customizingProduct.nome}</strong></span>
+                        <span className="text-stone-500 font-normal">R$ {customizingProduct.preco.toFixed(2).replace('.', ',')}</span>
+                      </div>
+                    </div>
+
+                    {/* 2nd half selection */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-stone-900">
+                          2ª Metade: {secondHalfProduct ? <strong className="text-amber-800">{secondHalfProduct.nome}</strong> : <span className="text-rose-600 font-bold">* Toque para escolher</span>}
+                        </span>
+                        {secondHalfProduct && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSecondHalfProduct(null);
+                              setSecondHalfRemovedIngs([]);
+                            }}
+                            className="text-[10px] text-rose-600 hover:underline font-bold"
+                          >
+                            Trocar 2º Sabor
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Search */}
+                      <input
+                        type="text"
+                        value={secondHalfSearch}
+                        onChange={(e) => setSecondHalfSearch(e.target.value)}
+                        placeholder="Buscar sabor..."
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-stone-200 bg-white"
+                      />
+
+                      {/* Product list */}
+                      <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                        {eligibleSecondHalves.map((p) => {
+                          const isSelected = secondHalfProduct?.id === p.id;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => {
+                                setSecondHalfProduct(p);
+                                setSecondHalfRemovedIngs([]);
+                                setMeiaMeiaError(null);
+                              }}
+                              className={`w-full p-2.5 rounded-xl text-left border transition-all cursor-pointer flex items-center justify-between ${
+                                isSelected
+                                  ? 'bg-[#D94B2B] text-white border-[#B83214]'
+                                  : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50'
+                              }`}
+                            >
+                              <div className="flex-1 min-w-0 pr-2">
+                                <p className="text-xs font-bold truncate">{p.nome}</p>
+                                <p className={`text-[10px] truncate ${isSelected ? 'text-white/80' : 'text-stone-500'}`}>{p.descricao}</p>
+                              </div>
+                              <span className={`font-serif font-bold text-xs shrink-0 ${isSelected ? 'text-white' : 'text-[#D94B2B]'}`}>
+                                R$ {p.preco.toFixed(2).replace('.', ',')}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Removable ingredients for 2nd half */}
+                      {secondHalfProduct && secondHalfProduct.ingredientesPadraoIds && secondHalfProduct.ingredientesPadraoIds.length > 0 && (
+                        <div className="pt-2 border-t border-amber-200/90">
+                          <h5 className="text-[11px] font-bold text-stone-700 uppercase tracking-widest mb-1">
+                            Remover da 2ª Metade ({secondHalfProduct.nome}):
+                          </h5>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {secondHalfProduct.ingredientesPadraoIds.map((ingId) => {
+                              const ing = ingredients.find((i) => i.id === ingId);
+                              if (!ing) return null;
+                              const isRemoved = secondHalfRemovedIngs.includes(ing.nome);
+
+                              return (
+                                <button
+                                  key={ing.id}
+                                  onClick={() => handleToggleSecondHalfRemoveDefault(ing.nome)}
+                                  type="button"
+                                  className={`p-2 rounded-lg border text-[11px] font-medium flex items-center justify-between ${
+                                    isRemoved
+                                      ? 'bg-rose-50 text-rose-800 border-rose-300 line-through'
+                                      : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50'
+                                  }`}
+                                >
+                                  <span>{ing.nome}</span>
+                                  {isRemoved ? <X size={12} className="text-rose-600" /> : <Check size={12} className="text-emerald-600" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {meiaMeiaError && (
+              <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl flex items-center gap-2">
+                <span>{meiaMeiaError}</span>
+              </div>
+            )}
 
             {/* Default Removable Ingredients */}
             {customizingProduct.ingredientesPadraoIds?.length > 0 && (
               <div className="space-y-2">
                 <h4 className="text-[11px] font-semibold text-stone-500 uppercase tracking-widest">
-                  Ingredientes Padrão (toque para remover)
+                  {isMeiaMeiaMode ? `Ingredientes Padrão da 1ª Metade (${customizingProduct.nome})` : 'Ingredientes Padrão (toque para remover)'}
                 </h4>
                 <div className="grid grid-cols-2 gap-2">
                   {customizingProduct.ingredientesPadraoIds.map((ingId) => {
@@ -944,7 +1185,14 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                 <div key={item.id} className="p-4 bg-white rounded-xl border border-stone-200/90 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h4 className="font-serif font-bold text-sm text-stone-900">{item.nomeProduto}</h4>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h4 className="font-serif font-bold text-sm text-stone-900">{item.nomeProduto}</h4>
+                        {item.isMeiaMeia && (
+                          <span className="text-[10px] font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-200">
+                            🍕 2 Sabores
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-[#D94B2B] font-semibold">
                         R$ {item.precoUnitario.toFixed(2).replace('.', ',')} cada
                       </p>
@@ -957,7 +1205,23 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                     </button>
                   </div>
 
-                  {item.ingredientesRemovidos.length > 0 && (
+                  {item.isMeiaMeia && item.meia1 && item.meia2 && (
+                    <div className="text-xs text-stone-700 bg-amber-50/70 p-2.5 rounded-xl border border-amber-200/80 space-y-1">
+                      <p>• <strong>½ {item.meia1.nome}</strong> (R$ {item.meia1.precoOriginal.toFixed(2).replace('.', ',')})</p>
+                      {item.meia1.ingredientesRemovidos && item.meia1.ingredientesRemovidos.length > 0 && (
+                        <p className="text-rose-600 text-[11px] pl-3 font-medium">Sem: {item.meia1.ingredientesRemovidos.join(', ')}</p>
+                      )}
+                      <p>• <strong>½ {item.meia2.nome}</strong> (R$ {item.meia2.precoOriginal.toFixed(2).replace('.', ',')})</p>
+                      {item.meia2.ingredientesRemovidos && item.meia2.ingredientesRemovidos.length > 0 && (
+                        <p className="text-rose-600 text-[11px] pl-3 font-medium">Sem: {item.meia2.ingredientesRemovidos.join(', ')}</p>
+                      )}
+                      <p className="text-[10px] text-stone-500 italic pt-1 border-t border-amber-200/60">
+                        Regra: {item.tipoCalculoMeia === 'media' ? 'Valor Médio' : 'Maior Valor'}
+                      </p>
+                    </div>
+                  )}
+
+                  {!item.isMeiaMeia && item.ingredientesRemovidos.length > 0 && (
                     <p className="text-xs text-rose-700 font-medium">
                       ❌ Sem: {item.ingredientesRemovidos.join(', ')}
                     </p>
@@ -1290,7 +1554,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
             <div className="p-6 space-y-5 text-center">
               <div className="bg-amber-50/80 text-stone-900 p-6 rounded-xl border border-amber-200 shadow-2xs space-y-2">
-                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-widest">Sua Senha de Atendimento</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-widest">Seu Número do Pedido</p>
                 <p className="text-5xl font-serif font-bold text-[#D94B2B]">{generatedOrderTicket.senha}</p>
                 <p className="text-xs font-semibold text-stone-700">
                   Total: R$ {generatedOrderTicket.total.toFixed(2).replace('.', ',')}
@@ -1321,7 +1585,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                       <p className="text-xs font-bold text-rose-800">Atenção no PIX Mercado Pago</p>
                       <p className="text-[11px] text-rose-700 leading-snug">{pixError}</p>
                       <p className="text-[10px] text-stone-500 pt-1">
-                        Pague no balcão apresentando sua senha <strong>#{generatedOrderTicket.senha}</strong>
+                        Pague no balcão apresentando seu número de pedido <strong>#{generatedOrderTicket.senha}</strong>
                       </p>
                     </div>
                   ) : (
@@ -1400,7 +1664,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                 </div>
               ) : (
                 <p className="text-xs text-stone-600">
-                  Dirija-se ao balcão com a senha para efetuar o pagamento.
+                  Dirija-se ao balcão com o número do pedido para efetuar o pagamento.
                 </p>
               )}
 
@@ -1413,7 +1677,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                     onClick={() => printOrderReceipt(lastCreatedOrder, settings, 'totem')}
                     className="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-2xs transition-all flex items-center justify-center gap-2 uppercase tracking-wider"
                   >
-                    <Printer size={16} /> Imprimir Comprovante / Senha
+                    <Printer size={16} /> Imprimir Comprovante / Pedido
                   </button>
                 )}
 

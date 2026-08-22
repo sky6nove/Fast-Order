@@ -5,6 +5,7 @@ import { printOrderReceipt } from '../utils/printer';
 import { isOrderInCurrentShift, parseOrderDate } from './OrdersView';
 import { isScheduledOrderDueForPrep, getOrderDelayMinutes } from '../utils/orderUtils';
 import { getAvailableProductsForCurrentShift, getCurrentShiftStatus } from '../utils/shiftUtils';
+import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import {
   Store,
   Bell,
@@ -65,6 +66,7 @@ export interface DraftOrder {
     pontoReferencia: string;
   };
   itens: OrderItem[];
+  complementosPedido?: SelectedComplement[];
   metodoPagamento: '' | 'Caixa' | 'PIX' | 'Dinheiro' | 'Cartão de Crédito' | 'Cartão de Débito';
   statusPagamento: '' | 'Pago' | 'Pendente';
   trocoPara: string;
@@ -130,6 +132,33 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   const [selectedComplements, setSelectedComplements] = useState<SelectedComplement[]>([]);
   const [itemNotes, setItemNotes] = useState<string>('');
   const [itemQuantity, setItemQuantity] = useState<number>(1);
+  const [isMeiaMeiaMode, setIsMeiaMeiaMode] = useState<boolean>(false);
+  const [secondHalfProduct, setSecondHalfProduct] = useState<Product | null>(null);
+  const [secondHalfRemovedIngs, setSecondHalfRemovedIngs] = useState<string[]>([]);
+  const [secondHalfSearch, setSecondHalfSearch] = useState<string>('');
+  const [meiaMeiaError, setMeiaMeiaError] = useState<string | null>(null);
+
+  const eligibleSecondHalves = useMemo(() => {
+    if (!customizingProduct) return [];
+    const eligible = getEligibleHalfProducts(customizingProduct, pdvProducts);
+    if (!secondHalfSearch.trim()) return eligible;
+    const term = secondHalfSearch.toLowerCase();
+    return eligible.filter(
+      (p) => p.nome.toLowerCase().includes(term) || p.descricao.toLowerCase().includes(term)
+    );
+  }, [customizingProduct, pdvProducts, secondHalfSearch]);
+
+  const calculatedMeiaMeiaUnitPrice = useMemo(() => {
+    if (!customizingProduct) return 0;
+    if (isMeiaMeiaMode && secondHalfProduct) {
+      return calculateMeiaMeiaPrice(
+        customizingProduct.preco,
+        secondHalfProduct.preco,
+        settings.regraCalculoMeiaMeia ?? 'maior_valor'
+      );
+    }
+    return customizingProduct.preco;
+  }, [customizingProduct, isMeiaMeiaMode, secondHalfProduct, settings.regraCalculoMeiaMeia]);
 
   // Selected Order in PDV view
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
@@ -204,6 +233,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         pontoReferencia: '',
       },
       itens: [],
+      complementosPedido: [],
       metodoPagamento: '',
       statusPagamento: '',
       trocoPara: '',
@@ -211,6 +241,60 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     };
     setDrafts((prev) => [...prev, newDraft]);
     setActiveDraftId(newDraft.id);
+  };
+
+  const handleToggleDraftBagComplement = (group: ComplementGroup, ing: Ingredient) => {
+    if (!activeDraftId) return;
+    updateActiveDraft((draft) => {
+      const currentList = draft.complementosPedido || [];
+      const isSelected = currentList.some(
+        (c) => c.grupoId === group.id && c.ingredienteId === ing.id
+      );
+
+      let updatedList: SelectedComplement[] = [];
+      if (isSelected) {
+        if (group.maximo === 1 && (group.obrigatorio || group.minimo >= 1)) {
+          return draft;
+        }
+        updatedList = currentList.filter(
+          (c) => !(c.grupoId === group.id && c.ingredienteId === ing.id)
+        );
+      } else {
+        const inGroup = currentList.filter((c) => c.grupoId === group.id);
+        if (group.maximo === 1) {
+          updatedList = [
+            ...currentList.filter((c) => c.grupoId !== group.id),
+            {
+              grupoId: group.id,
+              grupoNome: group.nome,
+              ingredienteId: ing.id,
+              ingredienteNome: ing.nome,
+              preco: ing.precoAdicional,
+            },
+          ];
+        } else {
+          if (inGroup.length < group.maximo) {
+            updatedList = [
+              ...currentList,
+              {
+                grupoId: group.id,
+                grupoNome: group.nome,
+                ingredienteId: ing.id,
+                ingredienteNome: ing.nome,
+                preco: ing.precoAdicional,
+              },
+            ];
+          } else {
+            updatedList = currentList;
+          }
+        }
+      }
+
+      return {
+        ...draft,
+        complementosPedido: updatedList,
+      };
+    });
   };
 
   const handleRemoveDraft = (draftId: string, e?: React.MouseEvent) => {
@@ -421,7 +505,8 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
     const hasComplements =
       (product.gruposComplementosIds && product.gruposComplementosIds.length > 0) ||
-      (product.ingredientesPadraoIds && product.ingredientesPadraoIds.length > 0);
+      (product.ingredientesPadraoIds && product.ingredientesPadraoIds.length > 0) ||
+      product.permiteMeiaMeia;
 
     const allowsOneClick = settings.pdvAdicionarSemVariacaoUmClique ?? false;
 
@@ -435,6 +520,8 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         ingredientesRemovidos: [],
         complementosSelecionados: [],
         observacao: '',
+        alertaEsquecimento: product.alertaEsquecimento,
+        iconeEsquecimento: product.iconeEsquecimento,
       };
       updateActiveDraft((draft) => ({
         ...draft,
@@ -448,10 +535,21 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     setSelectedComplements([]);
     setItemNotes('');
     setItemQuantity(1);
+    setIsMeiaMeiaMode(false);
+    setSecondHalfProduct(null);
+    setSecondHalfRemovedIngs([]);
+    setSecondHalfSearch('');
+    setMeiaMeiaError(null);
   };
 
   const handleToggleDefaultIngredient = (ingName: string) => {
     setRemovedDefaultIngs((prev) =>
+      prev.includes(ingName) ? prev.filter((i) => i !== ingName) : [...prev, ingName]
+    );
+  };
+
+  const handleToggleSecondHalfIngredient = (ingName: string) => {
+    setSecondHalfRemovedIngs((prev) =>
       prev.includes(ingName) ? prev.filter((i) => i !== ingName) : [...prev, ingName]
     );
   };
@@ -500,6 +598,12 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
   const handleAddCustomizedItemToDraft = () => {
     if (!customizingProduct || !activeDraftId) return;
+    setMeiaMeiaError(null);
+
+    if (isMeiaMeiaMode && !secondHalfProduct) {
+      setMeiaMeiaError('Por favor, selecione o 2º sabor da Pizza Meio a Meio antes de adicionar.');
+      return;
+    }
 
     const productGroupIds = customizingProduct.gruposComplementosIds || [];
     for (const gId of productGroupIds) {
@@ -513,15 +617,45 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
       }
     }
 
+    const unitPrice = isMeiaMeiaMode && secondHalfProduct
+      ? calculatedMeiaMeiaUnitPrice
+      : customizingProduct.preco;
+
+    const itemName = isMeiaMeiaMode && secondHalfProduct
+      ? formatMeiaMeiaItemName(customizingProduct.nome, secondHalfProduct.nome)
+      : customizingProduct.nome;
+
     const newItem: OrderItem = {
       id: 'item-' + Date.now() + '-' + Math.random().toString(36).substring(2, 5),
       produtoId: customizingProduct.id,
-      nomeProduto: customizingProduct.nome,
-      precoUnitario: customizingProduct.preco,
+      nomeProduto: itemName,
+      precoUnitario: unitPrice,
       quantidade: itemQuantity,
       ingredientesRemovidos: removedDefaultIngs,
       complementosSelecionados: selectedComplements,
       observacao: itemNotes.trim(),
+      isMeiaMeia: isMeiaMeiaMode && Boolean(secondHalfProduct),
+      meia1: isMeiaMeiaMode && secondHalfProduct
+        ? {
+            produtoId: customizingProduct.id,
+            nome: customizingProduct.nome,
+            precoOriginal: customizingProduct.preco,
+            ingredientesRemovidos: removedDefaultIngs,
+          }
+        : undefined,
+      meia2: isMeiaMeiaMode && secondHalfProduct
+        ? {
+            produtoId: secondHalfProduct.id,
+            nome: secondHalfProduct.nome,
+            precoOriginal: secondHalfProduct.preco,
+            ingredientesRemovidos: secondHalfRemovedIngs,
+          }
+        : undefined,
+      tipoCalculoMeia: isMeiaMeiaMode && secondHalfProduct
+        ? (settings.regraCalculoMeiaMeia ?? 'maior_valor')
+        : undefined,
+      alertaEsquecimento: customizingProduct.alertaEsquecimento,
+      iconeEsquecimento: customizingProduct.iconeEsquecimento,
     };
 
     updateActiveDraft((draft) => ({
@@ -600,7 +734,10 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
       return acc + (item.precoUnitario + compSum) * item.quantidade;
     }, 0);
 
-    const grandTotal = itensTotal + deliveryFee;
+    const bagComplements = activeDraft.complementosPedido || [];
+    const bagComplementsTotal = bagComplements.reduce((s, c) => s + c.preco, 0);
+
+    const grandTotal = itensTotal + bagComplementsTotal + deliveryFee;
 
     let formaDetalhe = activeDraft.metodoPagamento as string;
     if (activeDraft.metodoPagamento === 'Dinheiro') {
@@ -627,6 +764,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         tipoPedido: activeDraft.tipoPedido,
         isAgendado: activeDraft.isAgendado,
         agendadoPara: formattedAgendadoPara,
+        complementosPedido: bagComplements,
         enderecoEntrega:
           activeDraft.tipoPedido === 'delivery'
             ? {
@@ -1556,9 +1694,34 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex-1 min-w-0">
-                                <span className="font-extrabold text-stone-900 text-xs block truncate">
-                                  {item.nomeProduto}
-                                </span>
+                                <div className="flex items-center gap-1">
+                                  {item.isMeiaMeia && <span className="text-xs">🍕</span>}
+                                  <span className="font-extrabold text-stone-900 text-xs block truncate">
+                                    {item.nomeProduto}
+                                  </span>
+                                </div>
+
+                                {item.isMeiaMeia && item.meia1 && item.meia2 && (
+                                  <div className="mt-1 space-y-0.5 bg-amber-50/70 p-1.5 rounded-lg border border-amber-200/80 text-[10px]">
+                                    <div className="text-stone-800">
+                                      <strong>½ 1:</strong> {item.meia1.nome} (R$ {item.meia1.precoOriginal.toFixed(2)})
+                                      {item.meia1.ingredientesRemovidos && item.meia1.ingredientesRemovidos.length > 0 && (
+                                        <span className="text-red-600 block pl-3">
+                                          Sem: {item.meia1.ingredientesRemovidos.join(', ')}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-stone-800">
+                                      <strong>½ 2:</strong> {item.meia2.nome} (R$ {item.meia2.precoOriginal.toFixed(2)})
+                                      {item.meia2.ingredientesRemovidos && item.meia2.ingredientesRemovidos.length > 0 && (
+                                        <span className="text-red-600 block pl-3">
+                                          Sem: {item.meia2.ingredientesRemovidos.join(', ')}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
+
                                 {item.complementosSelecionados.length > 0 && (
                                   <div className="text-[10px] text-stone-600 space-y-0.5 mt-0.5">
                                     {item.complementosSelecionados.map((c, idx) => (
@@ -1569,7 +1732,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                                     ))}
                                   </div>
                                 )}
-                                {item.ingredientesRemovidos.length > 0 && (
+                                {!item.isMeiaMeia && item.ingredientesRemovidos.length > 0 && (
                                   <div className="text-[10px] text-red-600 font-semibold mt-0.5">
                                     Sem: {item.ingredientesRemovidos.join(', ')}
                                   </div>
@@ -3215,9 +3378,16 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                   <h3 className="font-extrabold text-stone-900 text-sm">
                     Opções: {customizingProduct.nome}
                   </h3>
-                  <span className="text-xs text-amber-600 font-bold">
-                    R$ {customizingProduct.preco.toFixed(2)}
-                  </span>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="text-xs text-amber-600 font-bold">
+                      R$ {(isMeiaMeiaMode && secondHalfProduct ? calculatedMeiaMeiaUnitPrice : customizingProduct.preco).toFixed(2)}
+                    </span>
+                    {isMeiaMeiaMode && secondHalfProduct && (
+                      <span className="text-[10px] font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-200">
+                        {settings.regraCalculoMeiaMeia === 'media' ? 'Média' : 'Maior Valor'}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <button
                   onClick={() => setCustomizingProduct(null)}
@@ -3229,11 +3399,163 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
               {/* Body */}
               <div className="p-4 overflow-y-auto space-y-4 flex-1 custom-scrollbar">
+                {/* Meia a Meia Mode Selector for PDV */}
+                {customizingProduct.permiteMeiaMeia && (
+                  <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-xl space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-stone-900 uppercase tracking-wider flex items-center gap-1">
+                        <span>🍕</span> Formato da Pizza
+                      </span>
+                      <span className="text-[10px] font-bold text-amber-800 bg-amber-200/80 px-2 py-0.5 rounded-full">
+                        Meio a Meio
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMeiaMeiaMode(false);
+                          setMeiaMeiaError(null);
+                        }}
+                        className={`p-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                          !isMeiaMeiaMode
+                            ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                            : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                        }`}
+                      >
+                        Inteira (1 Sabor)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMeiaMeiaMode(true);
+                          setMeiaMeiaError(null);
+                        }}
+                        className={`p-2 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                          isMeiaMeiaMode
+                            ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                            : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                        }`}
+                      >
+                        ½ + ½ Meio a Meio
+                      </button>
+                    </div>
+
+                    {isMeiaMeiaMode && (
+                      <div className="space-y-2 pt-2 border-t border-amber-200">
+                        {/* 1st Half */}
+                        <div className="bg-white p-2 rounded-lg border border-amber-300 text-xs flex justify-between items-center">
+                          <span><strong>1ª Metade:</strong> {customizingProduct.nome}</span>
+                          <span className="text-stone-500 font-bold">R$ {customizingProduct.preco.toFixed(2)}</span>
+                        </div>
+
+                        {/* 2nd Half Selection */}
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between items-center text-xs font-bold">
+                            <span className="text-stone-800">
+                              2ª Metade:{' '}
+                              {secondHalfProduct ? (
+                                <strong className="text-amber-800">{secondHalfProduct.nome}</strong>
+                              ) : (
+                                <span className="text-red-600">* Escolha o sabor</span>
+                              )}
+                            </span>
+                            {secondHalfProduct && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSecondHalfProduct(null);
+                                  setSecondHalfRemovedIngs([]);
+                                }}
+                                className="text-[10px] text-red-600 font-bold hover:underline"
+                              >
+                                Trocar
+                              </button>
+                            )}
+                          </div>
+
+                          <input
+                            type="text"
+                            placeholder="Buscar sabor 2ª metade..."
+                            value={secondHalfSearch}
+                            onChange={(e) => setSecondHalfSearch(e.target.value)}
+                            className="w-full px-2.5 py-1.5 text-xs border border-stone-300 rounded-lg bg-white"
+                          />
+
+                          <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+                            {eligibleSecondHalves.map((p) => {
+                              const isSelected = secondHalfProduct?.id === p.id;
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSecondHalfProduct(p);
+                                    setSecondHalfRemovedIngs([]);
+                                    setMeiaMeiaError(null);
+                                  }}
+                                  className={`w-full p-2 rounded-lg text-xs font-medium border flex items-center justify-between transition-all cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-amber-600 text-white border-amber-700'
+                                      : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50'
+                                  }`}
+                                >
+                                  <span className="truncate">{p.nome}</span>
+                                  <span className="font-bold shrink-0 ml-2">R$ {p.preco.toFixed(2)}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* 2nd half ingredients removal */}
+                          {secondHalfProduct && secondHalfProduct.ingredientesPadraoIds && secondHalfProduct.ingredientesPadraoIds.length > 0 && (
+                            <div className="pt-2 border-t border-amber-200 space-y-1">
+                              <span className="text-[11px] font-bold text-stone-700 block">
+                                Remover da 2ª Metade ({secondHalfProduct.nome}):
+                              </span>
+                              <div className="flex flex-wrap gap-1">
+                                {secondHalfProduct.ingredientesPadraoIds.map((ingId) => {
+                                  const ing = ingredients.find((i) => i.id === ingId);
+                                  if (!ing) return null;
+                                  const isRemoved = secondHalfRemovedIngs.includes(ing.nome);
+
+                                  return (
+                                    <button
+                                      key={ing.id}
+                                      type="button"
+                                      onClick={() => handleToggleSecondHalfIngredient(ing.nome)}
+                                      className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                                        isRemoved
+                                          ? 'bg-red-50 text-red-700 border-red-300 line-through'
+                                          : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                                      }`}
+                                    >
+                                      {ing.nome} {isRemoved && '(Removido)'}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {meiaMeiaError && (
+                  <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs font-bold rounded-xl flex items-center gap-1.5">
+                    <AlertCircle size={14} className="shrink-0" />
+                    <span>{meiaMeiaError}</span>
+                  </div>
+                )}
+
                 {/* Default Removable Ingredients */}
                 {customizingProduct.ingredientesPadraoIds && customizingProduct.ingredientesPadraoIds.length > 0 && (
                   <div className="space-y-2">
                     <span className="text-xs font-bold text-stone-700 uppercase tracking-wider block">
-                      Remover Ingredientes?
+                      {isMeiaMeiaMode ? `Remover da 1ª Metade (${customizingProduct.nome}):` : 'Remover Ingredientes?'}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {customizingProduct.ingredientesPadraoIds.map((ingId) => {

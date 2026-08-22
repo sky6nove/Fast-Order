@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Product, Category } from '../types';
+import { Product, Category, ItemAlertaEsquecimentoIcone } from '../types';
+import { ALERT_ICON_OPTIONS, getAlertIconOption } from '../utils/alertIcons';
 import { ComplementGroupsView } from './ComplementGroupsView';
 import { IngredientsView } from './IngredientsView';
 import {
@@ -20,6 +21,8 @@ import {
   Utensils,
   LayoutList,
   LayoutGrid,
+  AlertTriangle,
+  Bell,
 } from 'lucide-react';
 
 interface ProductsViewProps {
@@ -65,6 +68,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
   const [ativo, setAtivo] = useState(true);
   const [destaque, setDestaque] = useState(false);
   const [turnosIds, setTurnosIds] = useState<string[]>([]);
+  const [permiteMeiaMeia, setPermiteMeiaMeia] = useState(false);
+  const [categoriaMeiaMeiaId, setCategoriaMeiaMeiaId] = useState('');
+  const [alertaEsquecimento, setAlertaEsquecimento] = useState(false);
+  const [iconeEsquecimento, setIconeEsquecimento] = useState<ItemAlertaEsquecimentoIcone>('bebida');
 
   // Category Form State
   const [catNome, setCatNome] = useState('');
@@ -89,19 +96,36 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       setAtivo(product.ativo);
       setDestaque(product.destaque);
       setTurnosIds(product.turnosIds || []);
+      setPermiteMeiaMeia(product.permiteMeiaMeia ?? false);
+      setCategoriaMeiaMeiaId(product.categoriaMeiaMeiaId || '');
+      setAlertaEsquecimento(product.alertaEsquecimento ?? false);
+      setIconeEsquecimento(product.iconeEsquecimento || 'bebida');
     } else {
+      const initialCatId = defaultCatId || categories[0]?.id || '';
+      const initialCat = categories.find((c) => c.id === initialCatId);
+      const isPizzaCat = initialCat?.nome.toLowerCase().includes('pizza');
+      const isDrinkCat = initialCat?.nome.toLowerCase().includes('bebida') || initialCat?.nome.toLowerCase().includes('suco');
+
       setEditingProduct(null);
       setNome('');
       setPreco('');
       setDescricao('');
-      setCategoriaId(defaultCatId || categories[0]?.id || '');
-      setImagem('https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80');
+      setCategoriaId(initialCatId);
+      setImagem(
+        isPizzaCat
+          ? 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500&auto=format&fit=crop&q=80'
+          : 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80'
+      );
       setIngredientesPadraoIds(defaultRemovableIngredients.map((i) => i.id));
       setGruposComplementosIds([]);
-      setTempoPreparo(10);
+      setTempoPreparo(isPizzaCat ? 25 : 10);
       setAtivo(true);
       setDestaque(false);
       setTurnosIds([]);
+      setPermiteMeiaMeia(isPizzaCat ?? false);
+      setCategoriaMeiaMeiaId('');
+      setAlertaEsquecimento(Boolean(isDrinkCat));
+      setIconeEsquecimento(isDrinkCat ? 'bebida' : 'aviso');
     }
     setIsProductModalOpen(true);
   };
@@ -143,6 +167,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       ativo,
       destaque,
       turnosIds,
+      permiteMeiaMeia,
+      categoriaMeiaMeiaId: permiteMeiaMeia ? categoriaMeiaMeiaId : undefined,
+      alertaEsquecimento,
+      iconeEsquecimento: alertaEsquecimento ? iconeEsquecimento : undefined,
     };
 
     if (editingProduct) {
@@ -301,7 +329,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
             }`}
           >
             <Utensils size={15} />
-            <span>Ingredientes ({ingredients.length})</span>
+            <span>Ingredientes Padrão ({ingredients.filter((i) => !i.grupoId).length})</span>
           </button>
         </div>
 
@@ -471,8 +499,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                                       />
                                     </td>
                                     <td className="py-3 px-4">
-                                      <div className="flex items-center gap-2">
+                                      <div className="flex items-center gap-2 flex-wrap">
                                         <span className="font-serif font-bold text-stone-900 text-sm">{prod.nome}</span>
+                                        {prod.permiteMeiaMeia && (
+                                          <span className="bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.2 rounded text-[10px] font-bold flex items-center gap-1">
+                                            🍕 ½ a ½
+                                          </span>
+                                        )}
                                         {prod.destaque && (
                                           <span className="bg-amber-100 text-amber-900 border border-amber-200 px-1.5 py-0.2 rounded text-[10px] font-semibold flex items-center gap-0.5">
                                             <Star size={10} className="fill-amber-700 text-amber-700" />
@@ -591,8 +624,19 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                               />
                             </td>
                             <td className="py-3.5 px-6">
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-2 flex-wrap">
                                 <span className="font-serif font-bold text-stone-900 text-sm">{prod.nome}</span>
+                                {prod.permiteMeiaMeia && (
+                                  <span className="bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.2 rounded text-[10px] font-bold flex items-center gap-1">
+                                    🍕 ½ a ½
+                                  </span>
+                                )}
+                                {prod.alertaEsquecimento && (
+                                  <span className="bg-stone-900 text-white border border-stone-800 px-1.5 py-0.2 rounded text-[10px] font-bold flex items-center gap-1 shadow-2xs">
+                                    <span>{getAlertIconOption(prod.iconeEsquecimento).emoji}</span>
+                                    <span>Alerta: {getAlertIconOption(prod.iconeEsquecimento).shortLabel}</span>
+                                  </span>
+                                )}
                                 {prod.destaque && (
                                   <span className="bg-amber-100 text-amber-900 border border-amber-200 px-1.5 py-0.2 rounded text-[10px] font-semibold flex items-center gap-0.5">
                                     <Star size={10} className="fill-amber-700 text-amber-700" />
@@ -1032,6 +1076,123 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                 </div>
               )}
 
+              {/* Opção Pizza Meio a Meio (2 Sabores) */}
+              <div className="p-3.5 bg-amber-50/60 border border-amber-200/80 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-base">🍕</span>
+                    <div>
+                      <span className="text-xs font-bold text-stone-900 block">
+                        Permitir Pizza Meio a Meio (2 Sabores)
+                      </span>
+                      <span className="text-[11px] text-stone-500 block leading-tight">
+                        Habilita a escolha de duas metades no Totem, Delivery e PDV
+                      </span>
+                    </div>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={permiteMeiaMeia}
+                      onChange={(e) => setPermiteMeiaMeia(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-600"></div>
+                  </label>
+                </div>
+
+                {permiteMeiaMeia && (
+                  <div className="pt-2 border-t border-amber-200/60">
+                    <label className="block text-[11px] font-semibold text-stone-700 uppercase tracking-wider mb-1">
+                      Categoria dos Sabores da 2ª Metade
+                    </label>
+                    <select
+                      value={categoriaMeiaMeiaId}
+                      onChange={(e) => setCategoriaMeiaMeiaId(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-lg border border-amber-300 text-xs font-medium text-stone-900 bg-white focus:outline-hidden focus:border-amber-600"
+                    >
+                      <option value="">Mesma categoria deste produto ({categories.find((c) => c.id === categoriaId)?.nome || 'Padrão'})</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nome}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-amber-900 mt-1">
+                      Ao selecionar "Meio a Meio", o cliente poderá escolher este produto como 1ª metade e combinar com outro sabor desta categoria.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Opção Produto Passível de Esquecimento (Alerta Delivery / Comanda) */}
+              <div className="p-4 bg-stone-900 text-white rounded-xl border border-stone-800 space-y-3 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-xl">⚠️</span>
+                    <div>
+                      <span className="text-xs font-bold text-white block">
+                        Produto Passível de Esquecimento (Alerta na Comanda)
+                      </span>
+                      <span className="text-[11px] text-stone-300 block leading-tight">
+                        Ex: refrigerantes, talheres, molhos, sobremesas. Imprime ícone P&B ao lado do número do pedido.
+                      </span>
+                    </div>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={alertaEsquecimento}
+                      onChange={(e) => setAlertaEsquecimento(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-stone-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-400 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
+                  </label>
+                </div>
+
+                {alertaEsquecimento && (
+                  <div className="pt-3 border-t border-stone-800 space-y-2">
+                    <label className="block text-[11px] font-bold text-amber-400 uppercase tracking-wider">
+                      Selecione o Ícone Preto & Branco para Impressão na Comanda:
+                    </label>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {ALERT_ICON_OPTIONS.map((opt) => {
+                        const isSelected = iconeEsquecimento === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setIconeEsquecimento(opt.id)}
+                            className={`p-2.5 rounded-lg border text-left flex flex-col justify-between transition-all ${
+                              isSelected
+                                ? 'bg-amber-500/20 border-amber-400 text-white ring-2 ring-amber-400/50'
+                                : 'bg-stone-800/80 border-stone-700 text-stone-300 hover:bg-stone-800'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1 mb-1.5">
+                              <div className="w-8 h-8 rounded-md bg-white flex items-center justify-center p-1 border border-stone-300">
+                                <div
+                                  className="w-6 h-6 flex items-center justify-center"
+                                  dangerouslySetInnerHTML={{ __html: opt.thermalSvg(24) }}
+                                />
+                              </div>
+                              <span className="text-sm">{opt.emoji}</span>
+                            </div>
+                            <div>
+                              <p className="text-xs font-bold text-white line-clamp-1">{opt.shortLabel}</p>
+                              <p className="text-[10px] text-stone-400 line-clamp-1">{opt.label}</p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[10px] text-stone-400 italic pt-1">
+                      ℹ️ O número do pedido será deslocado para a esquerda na comanda térmica, exibindo este ícone em tamanho médio ao lado para alertar o atendente e o entregador.
+                    </p>
+                  </div>
+                )}
+              </div>
+
               {/* Switches */}
               <div className="flex items-center justify-between pt-2">
                 <div className="flex items-center gap-3">
@@ -1220,6 +1381,17 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName, onEdit
                 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
             }}
           />
+          {product.permiteMeiaMeia && (
+            <div className="absolute bottom-3 left-3 bg-amber-100/95 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shadow-2xs flex items-center gap-1 backdrop-blur-xs">
+              🍕 ½ a ½ (2 Sabores)
+            </div>
+          )}
+          {product.alertaEsquecimento && (
+            <div className="absolute bottom-3 right-3 bg-stone-900/95 text-white border border-stone-800 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shadow-2xs flex items-center gap-1 backdrop-blur-xs">
+              <span>{getAlertIconOption(product.iconeEsquecimento).emoji}</span>
+              <span>Alerta: {getAlertIconOption(product.iconeEsquecimento).shortLabel}</span>
+            </div>
+          )}
           {product.destaque && (
             <div className="absolute top-3 left-3 bg-amber-100 text-amber-900 border border-amber-200/90 px-2.5 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider shadow-2xs flex items-center gap-1">
               <Star size={11} className="fill-amber-700 text-amber-700" />
