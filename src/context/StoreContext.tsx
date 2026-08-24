@@ -11,6 +11,7 @@ import {
   OrderItem,
   AppUser,
   SystemPermission,
+  SelectedComplement,
 } from '../types';
 import {
   INITIAL_CATEGORIES,
@@ -86,6 +87,10 @@ interface StoreContextType {
     status?: OrderStatus,
     pagamentoPendente?: boolean,
     saiuParaEntrega?: boolean
+  ) => void;
+  updateOrderAddress: (
+    orderId: string,
+    enderecoEntrega: NonNullable<Order['enderecoEntrega']>
   ) => void;
   deleteOrder: (orderId: string) => void;
 
@@ -693,6 +698,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
+  const updateOrderAddress = (
+    orderId: string,
+    enderecoEntrega: NonNullable<Order['enderecoEntrega']>
+  ) => {
+    setOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.id === orderId) {
+          return {
+            ...ord,
+            enderecoEntrega: {
+              ...ord.enderecoEntrega,
+              ...enderecoEntrega,
+            },
+            dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+          };
+        }
+        return ord;
+      })
+    );
+  };
+
   const deleteOrder = (orderId: string) => {
     setOrders((prev) => prev.filter((o) => o.id !== orderId));
   };
@@ -901,6 +927,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         allowPrepPayOnDelivery,
         markOutForDelivery,
         updateOrderPaymentMethod,
+        updateOrderAddress,
         deleteOrder,
         users,
         currentUser,

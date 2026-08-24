@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Ingredient } from '../types';
+import { ToggleSwitch } from './ToggleSwitch';
 import { Plus, Edit2, Trash2, X, Utensils, Check } from 'lucide-react';
 
 interface IngredientsViewProps {
@@ -96,16 +97,15 @@ export const IngredientsView: React.FC<IngredientsViewProps> = ({ embedded = fal
                         Sim (Removível pelo cliente)
                       </span>
                     </td>
-                    <td className="py-4 px-6">
-                      {ing.ativo ? (
-                        <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/80">
-                          Ativo
-                        </span>
-                      ) : (
-                        <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-stone-100 text-stone-600 border border-stone-200">
-                          Inativo
-                        </span>
-                      )}
+                    <td className="py-4 px-6 whitespace-nowrap">
+                      <ToggleSwitch
+                        size="sm"
+                        checked={ing.ativo}
+                        onChange={() => updateIngredient({ ...ing, ativo: !ing.ativo })}
+                        labelOn="Ativo"
+                        labelOff="Pausado"
+                        title={ing.ativo ? 'Clique para pausar este ingrediente' : 'Clique para ativar este ingrediente'}
+                      />
                     </td>
                     <td className="py-4 px-6 text-right">
                       <div className="flex items-center justify-end gap-2">

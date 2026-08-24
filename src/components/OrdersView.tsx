@@ -3,6 +3,7 @@ import { useStore } from '../context/StoreContext';
 import { Order, OrderStatus, StoreSettings } from '../types';
 import { isScheduledOrderDueForPrep, getOrderDelayMinutes } from '../utils/orderUtils';
 import { printOrderReceipt } from '../utils/printer';
+import { formatDeliveryAddress, getGoogleMapsAddressQuery } from '../utils/addressUtils';
 import {
   Eye,
   Edit3,
@@ -128,6 +129,7 @@ export const OrdersView: React.FC = () => {
     allowPrepPayOnDelivery,
     markOutForDelivery,
     updateOrderPaymentMethod,
+    updateOrderAddress,
     deleteOrder,
     clearDatabaseKeepMenu,
     settings,
@@ -137,6 +139,50 @@ export const OrdersView: React.FC = () => {
   const [filterStatus, setFilterStatus] = useState<string>('Todos');
   const [onlyCurrentShift, setOnlyCurrentShift] = useState<boolean>(true);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+
+  // Address Editing State inside Order Modal
+  const [isEditingAddress, setIsEditingAddress] = useState(false);
+  const [editAddrRua, setEditAddrRua] = useState('');
+  const [editAddrNumero, setEditAddrNumero] = useState('');
+  const [editAddrBairro, setEditAddrBairro] = useState('');
+  const [editAddrCidade, setEditAddrCidade] = useState('');
+  const [editAddrCep, setEditAddrCep] = useState('');
+  const [editAddrComplemento, setEditAddrComplemento] = useState('');
+
+  const startEditingAddress = (ord: Order) => {
+    if (ord.enderecoEntrega) {
+      setEditAddrRua(ord.enderecoEntrega.rua || '');
+      setEditAddrNumero(ord.enderecoEntrega.numero || '');
+      setEditAddrBairro(
+        ord.enderecoEntrega.bairro === 'Endereço Completo' || ord.enderecoEntrega.bairro === 'Bairro'
+          ? ''
+          : ord.enderecoEntrega.bairro || ''
+      );
+      setEditAddrCidade(ord.enderecoEntrega.cidade || '');
+      setEditAddrCep(ord.enderecoEntrega.cep || '');
+      setEditAddrComplemento(ord.enderecoEntrega.complemento || '');
+      setIsEditingAddress(true);
+    }
+  };
+
+  const saveEditedAddress = () => {
+    if (!selectedOrder || !selectedOrder.enderecoEntrega) return;
+    const updatedAddress = {
+      ...selectedOrder.enderecoEntrega,
+      rua: editAddrRua.trim(),
+      numero: editAddrNumero.trim() || 'S/N',
+      bairro: editAddrBairro.trim(),
+      cidade: editAddrCidade.trim() || undefined,
+      cep: editAddrCep.trim() || undefined,
+      complemento: editAddrComplemento.trim() || undefined,
+    };
+    updateOrderAddress(selectedOrder.id, updatedAddress);
+    setSelectedOrder({
+      ...selectedOrder,
+      enderecoEntrega: updatedAddress,
+    });
+    setIsEditingAddress(false);
+  };
 
   // Delivery Finish & Payment Modal State
   const [deliveryModalOrder, setDeliveryModalOrder] = useState<Order | null>(null);
@@ -1389,33 +1435,135 @@ export const OrdersView: React.FC = () => {
               )}
 
               {selectedOrder.enderecoEntrega && (
-                <div className="mt-2 p-3 bg-amber-50/90 border border-amber-200/90 rounded-xl text-xs text-amber-950 space-y-1.5">
+                <div className="mt-2 p-3 bg-amber-50/90 border border-amber-200/90 rounded-xl text-xs text-amber-950 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-amber-900 flex items-center gap-1.5 text-xs">
                       <MapPin size={14} className="text-amber-700" /> Endereço de Entrega:
                     </span>
-                    <a
-                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                        `${selectedOrder.enderecoEntrega.rua}, ${selectedOrder.enderecoEntrega.numero} - ${selectedOrder.enderecoEntrega.bairro}${
-                          selectedOrder.enderecoEntrega.cidade ? `, ${selectedOrder.enderecoEntrega.cidade}` : ''
-                        }${selectedOrder.enderecoEntrega.cep ? `, ${selectedOrder.enderecoEntrega.cep}` : ''}`
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-[10px] shadow-2xs transition-all shrink-0 cursor-pointer"
-                      title="Abrir no Google Maps"
-                    >
-                      <Navigation size={10} />
-                      <span>Google Maps</span>
-                    </a>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!isEditingAddress ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => startEditingAddress(selectedOrder)}
+                            className="inline-flex items-center gap-1 px-2 py-1 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-lg text-[10px] shadow-2xs transition-all cursor-pointer"
+                            title="Editar Endereço"
+                          >
+                            <Edit3 size={10} />
+                            <span>Editar</span>
+                          </button>
+                          <a
+                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                              `${selectedOrder.enderecoEntrega.rua}, ${selectedOrder.enderecoEntrega.numero} - ${selectedOrder.enderecoEntrega.bairro}${
+                                selectedOrder.enderecoEntrega.cidade ? `, ${selectedOrder.enderecoEntrega.cidade}` : ''
+                              }${selectedOrder.enderecoEntrega.cep ? `, ${selectedOrder.enderecoEntrega.cep}` : ''}`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-[10px] shadow-2xs transition-all cursor-pointer"
+                            title="Abrir no Google Maps"
+                          >
+                            <Navigation size={10} />
+                            <span>Google Maps</span>
+                          </a>
+                        </>
+                      ) : (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={saveEditedAddress}
+                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-[10px] shadow-2xs transition-all cursor-pointer"
+                          >
+                            Salvar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingAddress(false)}
+                            className="px-2 py-1 bg-stone-300 hover:bg-stone-400 text-stone-800 font-bold rounded-lg text-[10px] transition-all cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <p className="font-semibold text-stone-900">
-                    {selectedOrder.enderecoEntrega.rua}, Nº {selectedOrder.enderecoEntrega.numero} - {selectedOrder.enderecoEntrega.bairro}
-                  </p>
-                  {selectedOrder.enderecoEntrega.cidade && <p><span className="font-semibold">Cidade:</span> {selectedOrder.enderecoEntrega.cidade}</p>}
-                  {selectedOrder.enderecoEntrega.cep && <p><span className="font-semibold">CEP:</span> {selectedOrder.enderecoEntrega.cep}</p>}
-                  {selectedOrder.enderecoEntrega.complemento && <p><span className="font-semibold">Complemento:</span> {selectedOrder.enderecoEntrega.complemento}</p>}
-                  {selectedOrder.enderecoEntrega.taxaEntrega > 0 && (
+
+                  {!isEditingAddress ? (
+                    <>
+                      <p className="font-semibold text-stone-900">
+                        {selectedOrder.enderecoEntrega.rua}, Nº {selectedOrder.enderecoEntrega.numero} - {selectedOrder.enderecoEntrega.bairro}
+                      </p>
+                      {selectedOrder.enderecoEntrega.cidade && <p><span className="font-semibold">Cidade:</span> {selectedOrder.enderecoEntrega.cidade}</p>}
+                      {selectedOrder.enderecoEntrega.cep && <p><span className="font-semibold">CEP:</span> {selectedOrder.enderecoEntrega.cep}</p>}
+                      {selectedOrder.enderecoEntrega.complemento && <p><span className="font-semibold">Complemento:</span> {selectedOrder.enderecoEntrega.complemento}</p>}
+                    </>
+                  ) : (
+                    <div className="space-y-2 pt-1 border-t border-amber-200/80">
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="col-span-2">
+                          <label className="block text-[10px] font-bold text-amber-900 mb-0.5">Rua / Logradouro</label>
+                          <input
+                            type="text"
+                            value={editAddrRua}
+                            onChange={(e) => setEditAddrRua(e.target.value)}
+                            className="w-full px-2 py-1 bg-white border border-amber-300 rounded-md text-xs text-stone-900 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-900 mb-0.5">Número</label>
+                          <input
+                            type="text"
+                            value={editAddrNumero}
+                            onChange={(e) => setEditAddrNumero(e.target.value)}
+                            className="w-full px-2 py-1 bg-white border border-amber-300 rounded-md text-xs text-stone-900 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-900 mb-0.5">Bairro</label>
+                          <input
+                            type="text"
+                            value={editAddrBairro}
+                            onChange={(e) => setEditAddrBairro(e.target.value)}
+                            className="w-full px-2 py-1 bg-white border border-amber-300 rounded-md text-xs text-stone-900 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-900 mb-0.5">Cidade</label>
+                          <input
+                            type="text"
+                            value={editAddrCidade}
+                            onChange={(e) => setEditAddrCidade(e.target.value)}
+                            className="w-full px-2 py-1 bg-white border border-amber-300 rounded-md text-xs text-stone-900 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
+                            placeholder="Ex: São Vicente, Santos..."
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-900 mb-0.5">CEP</label>
+                          <input
+                            type="text"
+                            value={editAddrCep}
+                            onChange={(e) => setEditAddrCep(e.target.value)}
+                            className="w-full px-2 py-1 bg-white border border-amber-300 rounded-md text-xs text-stone-900 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-amber-900 mb-0.5">Complemento</label>
+                          <input
+                            type="text"
+                            value={editAddrComplemento}
+                            onChange={(e) => setEditAddrComplemento(e.target.value)}
+                            className="w-full px-2 py-1 bg-white border border-amber-300 rounded-md text-xs text-stone-900 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedOrder.enderecoEntrega.taxaEntrega > 0 && !isEditingAddress && (
                     <p className="font-bold text-amber-900 pt-0.5 border-t border-amber-200/60">
                       Taxa de Entrega: R$ {selectedOrder.enderecoEntrega.taxaEntrega.toFixed(2).replace('.', ',')}
                     </p>

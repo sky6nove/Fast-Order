@@ -1,8 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Product, OrderItem, SelectedComplement, PaymentMethod, Order, DeliveryRadiusTier } from '../types';
+import { Product, OrderItem, SelectedComplement, PaymentMethod, Order, DeliveryRadiusTier, ComplementGroup, Ingredient } from '../types';
 import { getAvailableProductsForCurrentShift, getAvailableScheduleSlots } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
+import { parseAddressString, formatDeliveryAddress } from '../utils/addressUtils';
 import {
   Bike,
   Store,
@@ -34,6 +35,7 @@ import {
   Phone,
   Truck,
   Map,
+  Home,
 } from 'lucide-react';
 
 interface DeliveryViewProps {
@@ -95,6 +97,42 @@ function normalizeAddressForDistance(raw: string): string {
   return text;
 }
 
+function isStreetPrefix(str: string) {
+  const norm = (str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  return /^(?:rua|r\b|r\.|avenida|av\b|av\.|alameda|al\b|al\.|travessa|trav\b|trav\.|praca|praça|prc\b|rodovia|rod\b|rod\.|estrada|estr\b|estr\.|largo|lrg\b|est\b)/i.test(norm);
+}
+
+function extractAddressCityAndState(raw: string) {
+  if (!raw) return { city: '', state: 'SP' };
+  const clean = raw.trim();
+
+  let state = 'SP';
+  const ufMatch = clean.match(/(?:[-–—,/]|\b)\s*([A-Za-z]{2})\s*(?:,\s*\d{5}|\s*-\s*\d{5}|$|\s*Brasil)/i);
+  if (ufMatch) state = ufMatch[1].toUpperCase();
+
+  let city = '';
+  const cityUfMatch = clean.match(/[-–—,]\s*([^,-–—\d]+?)\s*[-–—/]\s*[A-Za-z]{2}\b/i);
+  if (cityUfMatch) {
+    const cand = cityUfMatch[1].trim();
+    if (cand && cand.length >= 2 && !isStreetPrefix(cand)) city = cand;
+  }
+
+  if (!city) {
+    const parts = clean.split(/[-–—,]/).map((p) => p.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const p = parts[i].replace(/\d{5}.*$/, '').replace(/^[A-Z]{2}$/i, '').trim();
+        if (p.length >= 3 && !/^\d+$/.test(p) && !/brasil/i.test(p) && !isStreetPrefix(p)) {
+          city = p;
+          break;
+        }
+      }
+    }
+  }
+
+  return { city: city.toLowerCase(), state };
+}
+
 // Helper to calculate estimated distance and matched delivery tier
 function getDeliveryRadiusInfo(
   fullAddress: string,
@@ -104,7 +142,8 @@ function getDeliveryRadiusInfo(
   addressCidade: string,
   addressCep: string,
   tiers: DeliveryRadiusTier[],
-  storeAddress: string = ''
+  storeAddress: string = '',
+  overrideDistanceKm?: number | null
 ) {
   const tiersList = tiers && tiers.length > 0 ? [...tiers].sort((a, b) => a.distanciaKm - b.distanciaKm) : [];
   const maxTierKm = tiersList.length > 0 ? tiersList[tiersList.length - 1].distanciaKm : 15;
@@ -124,52 +163,46 @@ function getDeliveryRadiusInfo(
     };
   }
 
-  // 1. Check if user typed explicit distance note (e.g., "5km", "1.2 km")
-  const kmMatch = combined.match(/(\d+(?:[.,]\d+)?)\s*km\b/i);
   let distanceKm = 0;
 
-  if (kmMatch) {
-    distanceKm = parseFloat(kmMatch[1].replace(',', '.'));
+  // 1. If explicit override from Real Map/OSRM API exists, prioritize it
+  if (typeof overrideDistanceKm === 'number' && overrideDistanceKm > 0) {
+    distanceKm = overrideDistanceKm;
   } else {
-    const lower = combined.toLowerCase();
-    const storeLower = storeAddress.toLowerCase();
-    const cepDigits = extractValidCep(addressCep, combined);
-    const customerCity = addressCidade.toLowerCase().trim();
-
-    if (cepDigits.length >= 5) {
-      const cepPrefix = parseInt(cepDigits.slice(0, 5), 10);
-      const storeCepDigits = storeAddress.replace(/\D/g, '').slice(0, 5);
-      const storePrefix = storeCepDigits.length >= 5 ? parseInt(storeCepDigits, 10) : 11060;
-      const diff = Math.abs(cepPrefix - storePrefix);
-
-      if (diff === 0) {
-        distanceKm = 0.8 + (parseInt(cepDigits.slice(5) || '0', 10) % 15) / 10;
-      } else if (diff < 5) {
-        distanceKm = 1.5 + diff * 0.8;
-      } else if (diff < 20) {
-        distanceKm = 3.5 + (diff % 10) * 0.8;
-      } else {
-        distanceKm = 7.0 + (diff % 15) * 1.1;
-      }
+    // 2. Check if user typed explicit distance note (e.g., "5km", "1.2 km")
+    const kmMatch = combined.match(/(\d+(?:[.,]\d+)?)\s*km\b/i);
+    if (kmMatch) {
+      distanceKm = parseFloat(kmMatch[1].replace(',', '.'));
     } else {
-      const normalizedText = normalizeAddressForDistance(combined);
-      let hash = 0;
-      for (let i = 0; i < normalizedText.length; i++) {
-        hash = (hash << 5) - hash + normalizedText.charCodeAt(i);
-        hash |= 0;
-      }
-      const absHash = Math.abs(hash);
+      const lower = combined.toLowerCase();
+      const cepDigits = extractValidCep(addressCep, combined);
 
-      const isFarCity = lower.includes('são paulo') || lower.includes('sp capital') || lower.includes('curitiba') || lower.includes('rio de janeiro') || lower.includes('outra cidade') || lower.includes('fora da cidade');
-      const isNeighborCity = (lower.includes('são vicente') || lower.includes('cubatão') || lower.includes('praia grande') || lower.includes('guarujá') || lower.includes('itanhaém') || lower.includes('peruíbe')) && !storeLower.includes(customerCity) && customerCity !== '';
+      // Extract street number for linear avenue distance estimation
+      const numMatch = combined.match(/\b(\d{1,6})\b/);
+      const streetNumber = numMatch ? parseInt(numMatch[1], 10) : 0;
 
-      if (isFarCity) {
-        distanceKm = 25.0;
-      } else if (isNeighborCity) {
-        distanceKm = 8.5 + (absHash % 50) / 10;
+      // Extract city of store dynamically from settings.enderecoLoja
+      const parsedStore = extractAddressCityAndState(storeAddress);
+      const parsedCustomer = extractAddressCityAndState(combined);
+
+      const storeCity = parsedStore.city;
+      const customerCity = parsedCustomer.city || storeCity;
+
+      if (storeCity && customerCity && storeCity !== customerCity) {
+        distanceKm = 18.0;
       } else {
-        // Local street address in the same city / neighborhood
-        distanceKm = 0.5 + (absHash % 20) / 10;
+        // Same city: calculate realistic municipal distance based on number / area
+        if (streetNumber > 8000) {
+          distanceKm = 6.3 + Math.min(2.0, (streetNumber - 8000) / 2000);
+        } else if (streetNumber > 4000) {
+          distanceKm = 4.5 + (streetNumber - 4000) / 2500;
+        } else if (streetNumber > 1000) {
+          distanceKm = 2.8 + (streetNumber - 1000) / 3000;
+        } else if (cepDigits.length >= 8) {
+          distanceKm = 2.0 + (parseInt(cepDigits.slice(5), 10) % 35) / 10;
+        } else {
+          distanceKm = 2.0;
+        }
       }
     }
   }
@@ -233,10 +266,13 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   const [isDetailedAddressOpen, setIsDetailedAddressOpen] = useState(false);
   const [isFeeCalculated, setIsFeeCalculated] = useState(false);
   const [isCalculatingFee, setIsCalculatingFee] = useState(false);
+  const [preciseDistanceKm, setPreciseDistanceKm] = useState<number | null>(null);
   const [isMiniMapOpen, setIsMiniMapOpen] = useState(false);
   const [invalidWhatsapp, setInvalidWhatsapp] = useState(false);
   const [invalidName, setInvalidName] = useState(false);
   const [invalidAddress, setInvalidAddress] = useState(false);
+  const [noComplemento, setNoComplemento] = useState(false);
+  const [invalidComplemento, setInvalidComplemento] = useState(false);
 
   // Formatted address for mini map lookup
   const formattedAddressForMap = React.useMemo(() => {
@@ -252,6 +288,47 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     if (addressCep.trim()) parts.push(addressCep.trim());
     return parts.join(' - ');
   }, [fullAddress, addressRua, addressNumero, addressBairro, addressCidade, addressCep]);
+
+  // Function to call precise Geocoding and routing backend API
+  const fetchRealDistance = async (customDest?: string) => {
+    const dest = (customDest || fullAddress || formattedAddressForMap).trim();
+    if (!dest || dest.length < 3) return null;
+
+    try {
+      const res = await fetch('/api/delivery/calculate-distance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storeAddress: settings.enderecoLoja || '',
+          customerAddress: dest,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.success && typeof data.distanceKm === 'number') {
+          setPreciseDistanceKm(data.distanceKm);
+          return data.distanceKm;
+        }
+      }
+    } catch (err) {
+      console.warn('Erro ao calcular distância real:', err);
+    }
+    return null;
+  };
+
+  // Background accurate geocoding trigger on address change
+  React.useEffect(() => {
+    const dest = (fullAddress || formattedAddressForMap).trim();
+    if (!dest || dest.length < 5) {
+      setPreciseDistanceKm(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      fetchRealDistance(dest);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [fullAddress, formattedAddressForMap, settings.enderecoLoja]);
 
   // Saved / Previous Address Lookup & Confirmation
   const [isSavedAddressConfirmed, setIsSavedAddressConfirmed] = useState(false);
@@ -286,9 +363,10 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       addressCidade,
       addressCep,
       settings.deliveryTiers || [],
-      settings.enderecoLoja || ''
+      settings.enderecoLoja || '',
+      preciseDistanceKm
     );
-  }, [fullAddress, addressRua, addressNumero, addressBairro, addressCidade, addressCep, settings.deliveryTiers, settings.enderecoLoja]);
+  }, [fullAddress, addressRua, addressNumero, addressBairro, addressCidade, addressCep, settings.deliveryTiers, settings.enderecoLoja, preciseDistanceKm]);
 
   // Formatted display address helper for review & order summaries
   const displayDeliveryAddress = React.useMemo(() => {
@@ -335,7 +413,13 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       setAddressBairro(end.bairro || '');
       setAddressCidade(end.cidade || '');
       setAddressCep(end.cep || '');
-      setAddressComplemento(end.complemento || '');
+      if (end.complemento && end.complemento.trim() && end.complemento.toLowerCase() !== 'sem complemento') {
+        setAddressComplemento(end.complemento);
+        setNoComplemento(false);
+      } else {
+        setAddressComplemento('');
+        setNoComplemento(true);
+      }
     }
   }, [previousOrderForWhatsapp, settings.autoPreencherEndereco]);
 
@@ -396,20 +480,36 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   const [agendadoPara, setAgendadoPara] = useState<string>('');
   const [scheduleTimeError, setScheduleTimeError] = useState<boolean>(false);
 
-  // Shift status & Filtered Products according to turnos
-  const { availableProducts: shiftProducts, shiftStatus } = getAvailableProductsForCurrentShift(
-    products,
-    settings.turno
-  );
+  const activeCategories = useMemo(() => {
+    return categories.filter((c) => c.ativa).sort((a, b) => a.display_order - b.display_order);
+  }, [categories]);
 
-  const filteredProducts = shiftProducts.filter((p) => {
-    if (selectedCategoryId !== 'all' && p.categoriaId !== selectedCategoryId) return false;
-    if (searchTerm.trim() !== '') {
-      const term = searchTerm.toLowerCase();
-      return p.nome.toLowerCase().includes(term) || p.descricao.toLowerCase().includes(term);
-    }
-    return true;
-  });
+  const activeCategoryIds = useMemo(() => {
+    return new Set(activeCategories.map((c) => c.id));
+  }, [activeCategories]);
+
+  // Shift status & Filtered Products according to turnos and active category hierarchy
+  const { availableProducts: shiftProducts, shiftStatus } = useMemo(() => {
+    return getAvailableProductsForCurrentShift(
+      products,
+      settings.turno,
+      new Date(),
+      categories
+    );
+  }, [products, settings.turno, categories]);
+
+  const filteredProducts = useMemo(() => {
+    return shiftProducts.filter((p) => {
+      // Hierarquia: Se a categoria estiver inativa, o produto NUNCA aparece
+      if (!activeCategoryIds.has(p.categoriaId)) return false;
+      if (selectedCategoryId !== 'all' && p.categoriaId !== selectedCategoryId) return false;
+      if (searchTerm.trim() !== '') {
+        const term = searchTerm.toLowerCase();
+        return p.nome.toLowerCase().includes(term) || p.descricao.toLowerCase().includes(term);
+      }
+      return true;
+    });
+  }, [shiftProducts, activeCategoryIds, selectedCategoryId, searchTerm]);
 
   const scheduleSlots = getAvailableScheduleSlots(
     settings.turno,
@@ -765,32 +865,51 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         setCheckoutStep('details');
         return;
       }
+
+      if (!noComplemento && !addressComplemento.trim()) {
+        setInvalidComplemento(true);
+        setCheckoutError('Por favor, informe o complemento (ex: Apto, Casa 2, Fundos) ou marque a opção "Sem Complemento".');
+        setCheckoutStep('details');
+        return;
+      }
     }
 
     let finalRua = '';
     let finalNumero = '';
     let finalBairro = '';
-    let finalCidade = addressCidade.trim() || settings.cidadePadrao || 'Santos';
+    let finalCidade = addressCidade.trim();
+    let finalCep = addressCep.trim();
+    let finalComplemento = addressComplemento.trim();
 
     if (fullAddress.trim()) {
-      finalRua = fullAddress.trim();
-      finalNumero = addressNumero.trim() || 'S/N';
-      finalBairro = addressBairro.trim() || 'Endereço Completo';
+      const parsed = parseAddressString(fullAddress.trim());
+      finalRua = addressRua.trim() || parsed.rua || fullAddress.trim();
+      finalNumero = addressNumero.trim() || parsed.numero || 'S/N';
+      finalBairro = addressBairro.trim() || parsed.bairro || '';
+      if (!finalCidade && parsed.cidade) finalCidade = parsed.cidade;
+      if (!finalCep && parsed.cep) finalCep = parsed.cep;
+      if (!finalComplemento && parsed.complemento) finalComplemento = parsed.complemento;
     } else if (addressRua.trim()) {
       finalRua = addressRua.trim();
       finalNumero = addressNumero.trim() || 'S/N';
-      finalBairro = addressBairro.trim() || 'Bairro';
+      finalBairro = addressBairro.trim() || '';
     } else if (previousOrderForWhatsapp?.enderecoEntrega?.rua) {
       finalRua = previousOrderForWhatsapp.enderecoEntrega.rua;
       finalNumero = previousOrderForWhatsapp.enderecoEntrega.numero || 'S/N';
-      finalBairro = previousOrderForWhatsapp.enderecoEntrega.bairro || 'Bairro';
-      if (previousOrderForWhatsapp.enderecoEntrega.cidade) {
+      finalBairro = previousOrderForWhatsapp.enderecoEntrega.bairro || '';
+      if (!finalCidade && previousOrderForWhatsapp.enderecoEntrega.cidade) {
         finalCidade = previousOrderForWhatsapp.enderecoEntrega.cidade;
       }
+      if (!finalCep && previousOrderForWhatsapp.enderecoEntrega.cep) {
+        finalCep = previousOrderForWhatsapp.enderecoEntrega.cep;
+      }
+      if (!finalComplemento && previousOrderForWhatsapp.enderecoEntrega.complemento) {
+        finalComplemento = previousOrderForWhatsapp.enderecoEntrega.complemento;
+      }
     } else {
-      finalRua = 'Endereço Completo';
+      finalRua = 'Endereço';
       finalNumero = 'S/N';
-      finalBairro = 'Bairro';
+      finalBairro = '';
     }
 
     // Determine payment details & pending flag
@@ -845,9 +964,9 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
               rua: finalRua,
               numero: finalNumero,
               bairro: finalBairro,
-              cidade: finalCidade,
-              cep: addressCep,
-              complemento: addressComplemento,
+              cidade: finalCidade || undefined,
+              cep: finalCep || undefined,
+              complemento: finalComplemento || (noComplemento ? 'Sem complemento' : undefined),
               taxaEntrega: deliveryFee,
             }
           : undefined,
@@ -1957,9 +2076,6 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       >
                         <Bike size={18} />
                         <span>Receber em Casa (Delivery)</span>
-                        <span className="text-[10px] font-normal opacity-90">
-                          Frete: R$ {(settings.deliveryTaxaFixa ?? 5).toFixed(2).replace('.', ',')}
-                        </span>
                       </button>
 
                       {settings.deliveryModoRetiradaAtivo ? (
@@ -2212,6 +2328,89 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             💡 <strong>Facilidade:</strong> Se digitar seu endereço completo aqui, os campos detalhados de Rua, Número e Bairro abaixo <u>não serão mais obrigatórios</u>!
                           </p>
                         )}
+
+                        {/* Complemento Obrigatório com Checkbox Sem Complemento */}
+                        <div className="mt-3 pt-3 border-t border-stone-200/80">
+                          <label className="block text-xs font-bold text-stone-900 uppercase tracking-wider mb-1.5 flex items-center justify-between flex-wrap gap-1">
+                            <span className="flex items-center gap-1.5 text-stone-900">
+                              <Home size={14} className="text-amber-600" />
+                              <span>Complemento</span>
+                              <span className="text-red-600 font-extrabold">*</span>
+                              <span className="text-[10px] text-stone-500 font-normal lowercase">(apto, casa 2, bloco, fundos, etc.)</span>
+                            </span>
+                            {noComplemento ? (
+                              <span className="text-[10px] font-bold text-stone-700 bg-stone-200/80 px-2 py-0.5 rounded border border-stone-300">
+                                Marcado: Sem Complemento
+                              </span>
+                            ) : invalidComplemento && !addressComplemento.trim() ? (
+                              <span className="text-[10px] font-black text-red-600 bg-red-100 px-2 py-0.5 rounded border border-red-300 flex items-center gap-1 animate-pulse">
+                                <AlertCircle size={11} /> Complemento Obrigatório
+                              </span>
+                            ) : null}
+                          </label>
+
+                          <div className="flex items-center gap-2">
+                            <div className="relative flex-1">
+                              <input
+                                id="input-address-complemento-main"
+                                type="text"
+                                value={addressComplemento}
+                                disabled={noComplemento}
+                                onChange={(e) => {
+                                  setAddressComplemento(e.target.value);
+                                  if (e.target.value.trim()) {
+                                    setInvalidComplemento(false);
+                                    setNoComplemento(false);
+                                  }
+                                }}
+                                placeholder={noComplemento ? 'Sem complemento informado' : 'Ex: Apto 42, Bloco B, Casa 2, Fundos...'}
+                                className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold focus:outline-none shadow-2xs transition-all ${
+                                  noComplemento
+                                    ? 'bg-stone-100/90 text-stone-400 border border-stone-200 cursor-not-allowed italic'
+                                    : invalidComplemento && !addressComplemento.trim()
+                                    ? 'border-2 border-red-600 bg-red-50/50 ring-4 ring-red-400/30 text-red-950 font-bold'
+                                    : 'border border-stone-300 bg-white text-stone-900 focus:ring-2 focus:ring-amber-500 focus:border-amber-500'
+                                }`}
+                              />
+                            </div>
+
+                            <label
+                              htmlFor="checkbox-sem-complemento"
+                              className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-all select-none cursor-pointer shrink-0 shadow-2xs ${
+                                noComplemento
+                                  ? 'bg-amber-100 border-amber-400 text-amber-950 ring-1 ring-amber-400 font-extrabold'
+                                  : 'bg-stone-50 hover:bg-stone-100 border-stone-300 text-stone-700'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                id="checkbox-sem-complemento"
+                                checked={noComplemento}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setNoComplemento(checked);
+                                  if (checked) {
+                                    setAddressComplemento('');
+                                    setInvalidComplemento(false);
+                                  }
+                                }}
+                                className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 cursor-pointer accent-amber-600"
+                              />
+                              <span>Sem Complemento</span>
+                            </label>
+                          </div>
+
+                          {invalidComplemento && !noComplemento && !addressComplemento.trim() ? (
+                            <p className="text-[11px] font-extrabold text-red-600 mt-1.5 flex items-center gap-1 leading-tight">
+                              <AlertCircle size={13} className="shrink-0" />
+                              <span>Por favor, informe o complemento (ex: Apto, Casa 2, Fundos) ou marque a opção "Sem Complemento".</span>
+                            </p>
+                          ) : (
+                            <p className="text-[10px] text-stone-500 mt-1 leading-tight">
+                              ℹ️ Caso resida em casa térrea sem complemento, marque a caixinha <strong>"Sem Complemento"</strong>.
+                            </p>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -2267,10 +2466,17 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                   setAddressBairro(previousOrderForWhatsapp.enderecoEntrega.bairro || '');
                                   setAddressCidade(previousOrderForWhatsapp.enderecoEntrega.cidade || '');
                                   setAddressCep(previousOrderForWhatsapp.enderecoEntrega.cep || '');
-                                  setAddressComplemento(previousOrderForWhatsapp.enderecoEntrega.complemento || '');
+                                  if (previousOrderForWhatsapp.enderecoEntrega.complemento && previousOrderForWhatsapp.enderecoEntrega.complemento.trim() && previousOrderForWhatsapp.enderecoEntrega.complemento.toLowerCase() !== 'sem complemento') {
+                                    setAddressComplemento(previousOrderForWhatsapp.enderecoEntrega.complemento);
+                                    setNoComplemento(false);
+                                  } else {
+                                    setAddressComplemento('');
+                                    setNoComplemento(true);
+                                  }
                                 }
                                 setIsSavedAddressConfirmed(true);
                                 setInvalidAddress(false);
+                                setInvalidComplemento(false);
                               }}
                               className="flex-1 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 uppercase tracking-wider cursor-pointer"
                             >
@@ -2430,16 +2636,27 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             </div>
 
                             <div>
-                              <label className="block text-[10px] font-bold text-stone-600 uppercase mb-0.5">
-                                Complemento
+                              <label className="block text-[10px] font-bold text-stone-600 uppercase mb-0.5 flex items-center justify-between">
+                                <span>Complemento {noComplemento ? '(Sem comp.)' : '*'}</span>
                               </label>
                               <input
                                 id="input-address-complemento"
                                 type="text"
+                                disabled={noComplemento}
                                 value={addressComplemento}
-                                onChange={(e) => setAddressComplemento(e.target.value)}
-                                placeholder="Apt 4B / Bloco 2"
-                                className="w-full px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-medium"
+                                onChange={(e) => {
+                                  setAddressComplemento(e.target.value);
+                                  if (e.target.value.trim()) {
+                                    setInvalidComplemento(false);
+                                    setNoComplemento(false);
+                                  }
+                                }}
+                                placeholder={noComplemento ? 'Sem complemento' : 'Apt 4B / Bloco 2 / Casa 2'}
+                                className={`w-full px-3 py-1.5 rounded-lg text-xs font-medium ${
+                                  noComplemento
+                                    ? 'bg-stone-100 text-stone-400 border border-stone-200 cursor-not-allowed italic'
+                                    : 'border border-stone-300'
+                                }`}
                               />
                             </div>
                           </div>
@@ -2452,19 +2669,23 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           {/* Calculate Fee Button */}
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={async () => {
                               setIsCalculatingFee(true);
-                              setTimeout(() => {
+                              try {
+                                await fetchRealDistance();
+                              } catch (e) {
+                                console.warn(e);
+                              } finally {
                                 setIsFeeCalculated(true);
                                 setIsCalculatingFee(false);
-                              }, 300);
+                              }
                             }}
                             className="w-full py-3 px-4 bg-gradient-to-r from-amber-600 via-amber-700 to-amber-800 hover:from-amber-700 hover:to-amber-900 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 uppercase tracking-wider cursor-pointer active:scale-[0.99]"
                           >
                             {isCalculatingFee ? (
                               <>
                                 <Loader2 size={16} className="animate-spin" />
-                                <span>Calculando Taxa de Entrega...</span>
+                                <span>Calculando Rota & Distância Real...</span>
                               </>
                             ) : (
                               <>
@@ -3086,6 +3307,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       setInvalidWhatsapp(false);
                       setInvalidName(false);
                       setInvalidAddress(false);
+                      setInvalidComplemento(false);
 
                       // 1. Validate WhatsApp
                       if (!customerWhatsapp.trim()) {
@@ -3185,6 +3407,20 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           }, 50);
                           return;
                         }
+                        // 5. Validate Complemento (mandatory unless "Sem Complemento" is checked)
+                        if (!noComplemento && !addressComplemento.trim()) {
+                          setInvalidComplemento(true);
+                          setCheckoutError('Por favor, informe o complemento (ex: Apto, Casa 2, Fundos) ou marque a opção "Sem Complemento".');
+                          setTimeout(() => {
+                            const el = document.getElementById('input-address-complemento-main') || document.getElementById('input-address-complemento');
+                            if (el) {
+                              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                              el.focus();
+                            }
+                          }, 50);
+                          return;
+                        }
+
                         setIsFeeCalculated(true);
                       }
 
@@ -3361,8 +3597,14 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                   <span className="font-bold text-amber-800">{settings.deliveryTempoEstimado || '30-45 min'}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-stone-800">Taxa de entrega padrão:</span>
-                  <span className="font-bold text-amber-800">R$ {(settings.deliveryTaxaFixa ?? 5).toFixed(2).replace('.', ',')}</span>
+                  <span className="font-semibold text-stone-800">Taxa de entrega a partir de:</span>
+                  <span className="font-bold text-amber-800">
+                    R$ {(
+                      settings.deliveryTiers && settings.deliveryTiers.length > 0
+                        ? Math.min(...settings.deliveryTiers.map((t) => t.taxa))
+                        : (settings.deliveryTaxaFixa ?? 5)
+                    ).toFixed(2).replace('.', ',')}
+                  </span>
                 </div>
                 {settings.deliveryModoRetiradaAtivo && (
                   <div className="flex items-center justify-between text-emerald-700 font-bold pt-1 border-t border-stone-200/80">

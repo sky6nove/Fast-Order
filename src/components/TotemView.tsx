@@ -137,17 +137,32 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
     }
   };
 
-  // Filter products according to current shift rules (Normal vs Especial priority)
-  const { availableProducts: activeProducts, shiftStatus } = getAvailableProductsForCurrentShift(
-    products,
-    settings.turno
-  );
-  const activeCategories = categories.filter((c) => c.ativa).sort((a, b) => a.display_order - b.display_order);
+  const activeCategories = useMemo(() => {
+    return categories.filter((c) => c.ativa).sort((a, b) => a.display_order - b.display_order);
+  }, [categories]);
 
-  const displayedProducts =
-    selectedCategoryId === 'all'
-      ? activeProducts
-      : activeProducts.filter((p) => p.categoriaId === selectedCategoryId);
+  const activeCategoryIds = useMemo(() => {
+    return new Set(activeCategories.map((c) => c.id));
+  }, [activeCategories]);
+
+  // Filter products according to current shift rules and active category hierarchy
+  const { availableProducts: activeProducts, shiftStatus } = useMemo(() => {
+    return getAvailableProductsForCurrentShift(
+      products,
+      settings.turno,
+      new Date(),
+      categories
+    );
+  }, [products, settings.turno, categories]);
+
+  const displayedProducts = useMemo(() => {
+    return activeProducts.filter((p) => {
+      // Hierarquia: produto pertencente a categoria pausada NUNCA é exibido
+      if (!activeCategoryIds.has(p.categoriaId)) return false;
+      if (selectedCategoryId !== 'all' && p.categoriaId !== selectedCategoryId) return false;
+      return true;
+    });
+  }, [activeProducts, activeCategoryIds, selectedCategoryId]);
 
   const eligibleSecondHalves = useMemo(() => {
     if (!customizingProduct) return [];

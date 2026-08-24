@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Product, Category, ItemAlertaEsquecimentoIcone } from '../types';
+import { Product, Category, ComplementGroup, Ingredient, ItemAlertaEsquecimentoIcone } from '../types';
 import { ALERT_ICON_OPTIONS, getAlertIconOption } from '../utils/alertIcons';
 import { ComplementGroupsView } from './ComplementGroupsView';
 import { IngredientsView } from './IngredientsView';
+import { ToggleSwitch } from './ToggleSwitch';
+import { ProductComplementsAccordion } from './ProductComplementsAccordion';
 import {
   Plus,
   Edit2,
@@ -23,6 +25,12 @@ import {
   LayoutGrid,
   AlertTriangle,
   Bell,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  ChevronsUpDown,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 
 interface ProductsViewProps {
@@ -42,12 +50,18 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
     addCategory,
     updateCategory,
     deleteCategory,
+    updateComplementGroup,
+    updateIngredient,
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<'produtos' | 'categorias' | 'complementos' | 'ingredientes'>(initialTab);
   const [viewMode, setViewMode] = useState<'tabela' | 'cards'>('tabela');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('todas');
   const [searchTerm, setSearchTerm] = useState<string>('');
+
+  // Accordion state: por padrão tudo colapsado (both categories and product complements start collapsed)
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
+  const [expandedProductComplements, setExpandedProductComplements] = useState<Set<string>>(new Set());
 
   // Modals state
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
@@ -80,6 +94,40 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
   const [catAtiva, setCatAtiva] = useState(true);
 
   const defaultRemovableIngredients = ingredients.filter((i) => i.removivel && !i.grupoId);
+
+  // Category Accordion Toggles
+  const toggleCategory = (catId: string) => {
+    setExpandedCategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(catId)) {
+        next.delete(catId);
+      } else {
+        next.add(catId);
+      }
+      return next;
+    });
+  };
+
+  const expandAllCategories = () => {
+    setExpandedCategories(new Set(categories.map((c) => c.id)));
+  };
+
+  const collapseAllCategories = () => {
+    setExpandedCategories(new Set());
+  };
+
+  // Product Complements Accordion Toggles
+  const toggleProductComplements = (prodId: string) => {
+    setExpandedProductComplements((prev) => {
+      const next = new Set(prev);
+      if (next.has(prodId)) {
+        next.delete(prodId);
+      } else {
+        next.add(prodId);
+      }
+      return next;
+    });
+  };
 
   // Open Product Modal
   const handleOpenProductModal = (product?: Product, defaultCatId?: string) => {
@@ -262,21 +310,21 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
             Gestão de Produtos
           </h1>
           <p className="text-stone-500 text-xs font-medium mt-1">
-            Cadastre e organize produtos, categorias, grupos de complementos e ingredientes
+            Cadastre, pause e organize produtos, categorias, grupos de complementos e ingredientes
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             onClick={() => handleOpenCategoryModal()}
-            className="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-xs px-4 py-2.5 rounded-lg transition-all border border-stone-300 flex items-center gap-2"
+            className="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-xs px-4 py-2.5 rounded-lg transition-all border border-stone-300 flex items-center gap-2 cursor-pointer"
           >
             <FolderPlus size={16} className="text-stone-700" />
             <span>Nova Categoria</span>
           </button>
           <button
             onClick={() => handleOpenProductModal()}
-            className="bg-[#D94B2B] hover:bg-[#B83214] text-white font-semibold text-xs px-5 py-2.5 rounded-lg transition-all shadow-2xs flex items-center gap-2 uppercase tracking-wider"
+            className="bg-[#D94B2B] hover:bg-[#B83214] text-white font-semibold text-xs px-5 py-2.5 rounded-lg transition-all shadow-2xs flex items-center gap-2 uppercase tracking-wider cursor-pointer"
           >
             <Plus size={16} />
             <span>Novo Produto</span>
@@ -289,7 +337,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
         <div className="flex flex-wrap items-center gap-2 bg-stone-100/80 p-1 rounded-xl border border-stone-200/90 w-fit">
           <button
             onClick={() => setActiveTab('produtos')}
-            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 ${
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'produtos'
                 ? 'bg-white text-stone-900 shadow-2xs'
                 : 'text-stone-600 hover:text-stone-900'
@@ -300,7 +348,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
           </button>
           <button
             onClick={() => setActiveTab('categorias')}
-            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 ${
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'categorias'
                 ? 'bg-white text-stone-900 shadow-2xs'
                 : 'text-stone-600 hover:text-stone-900'
@@ -311,7 +359,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
           </button>
           <button
             onClick={() => setActiveTab('complementos')}
-            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 ${
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'complementos'
                 ? 'bg-white text-stone-900 shadow-2xs'
                 : 'text-stone-600 hover:text-stone-900'
@@ -322,7 +370,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
           </button>
           <button
             onClick={() => setActiveTab('ingredientes')}
-            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 ${
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'ingredientes'
                 ? 'bg-white text-stone-900 shadow-2xs'
                 : 'text-stone-600 hover:text-stone-900'
@@ -383,85 +431,175 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       {/* ----------------- TAB 1: PRODUTOS ----------------- */}
       {activeTab === 'produtos' && (
         <div className="space-y-6">
-          {/* Category Filter Pills */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar border-b border-stone-200/80">
-            <span className="text-xs font-bold text-stone-400 uppercase tracking-wider shrink-0 flex items-center gap-1 mr-1">
-              <Filter size={13} /> Filtrar:
-            </span>
-            <button
-              onClick={() => setSelectedCategoryFilter('todas')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
-                selectedCategoryFilter === 'todas'
-                  ? 'bg-stone-900 text-white shadow-2xs'
-                  : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
-              }`}
-            >
-              Todas as Categorias ({products.length})
-            </button>
+          {/* Category Filter Pills + Expand/Collapse All Buttons */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-200/80 pb-3">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar flex-1">
+              <span className="text-xs font-bold text-stone-400 uppercase tracking-wider shrink-0 flex items-center gap-1 mr-1">
+                <Filter size={13} /> Filtrar:
+              </span>
+              <button
+                onClick={() => setSelectedCategoryFilter('todas')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  selectedCategoryFilter === 'todas'
+                    ? 'bg-stone-900 text-white shadow-2xs'
+                    : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                }`}
+              >
+                Todas as Categorias ({products.length})
+              </button>
 
-            {sortedCategories.map((cat) => {
-              const count = products.filter((p) => p.categoriaId === cat.id).length;
-              const isSelected = selectedCategoryFilter === cat.id;
+              {sortedCategories.map((cat) => {
+                const count = products.filter((p) => p.categoriaId === cat.id).length;
+                const isSelected = selectedCategoryFilter === cat.id;
 
-              return (
-                <button
-                  key={cat.id}
-                  onClick={() => setSelectedCategoryFilter(cat.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'bg-[#D94B2B] text-white shadow-2xs'
-                      : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-100'
-                  }`}
-                >
-                  <span>{cat.nome}</span>
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                      isSelected ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-600'
+                return (
+                  <button
+                    key={cat.id}
+                    onClick={() => setSelectedCategoryFilter(cat.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#D94B2B] text-white shadow-2xs'
+                        : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-100'
                     }`}
                   >
-                    {count}
-                  </span>
+                    <span>{cat.nome}</span>
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                        isSelected ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-600'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Quick Expand / Collapse Categories Controls */}
+            {selectedCategoryFilter === 'todas' && !searchTerm && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={expandAllCategories}
+                  className="px-2.5 py-1 text-[11px] font-semibold text-stone-600 hover:text-stone-900 bg-stone-100 hover:bg-stone-200 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                  title="Expandir todas as categorias"
+                >
+                  <Maximize2 size={12} />
+                  <span>Expandir Todas</span>
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={collapseAllCategories}
+                  className="px-2.5 py-1 text-[11px] font-semibold text-stone-600 hover:text-stone-900 bg-stone-100 hover:bg-stone-200 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                  title="Recolher todas as categorias"
+                >
+                  <Minimize2 size={12} />
+                  <span>Recolher Todas</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Grouped View by Category if "Todas as Categorias" selected */}
           {selectedCategoryFilter === 'todas' && !searchTerm ? (
-            <div className="space-y-8">
+            <div className="space-y-4">
               {sortedCategories.map((cat) => {
                 const catProducts = products.filter((p) => p.categoriaId === cat.id);
+                const isCatExpanded = expandedCategories.has(cat.id);
+                const activeCount = catProducts.filter((p) => p.ativo).length;
+                const pausedCount = catProducts.length - activeCount;
 
                 return (
-                  <div key={cat.id} className="space-y-4">
-                    {/* Category Header Bar */}
-                    <div className="flex items-center justify-between bg-stone-100/90 border border-stone-200/90 px-4 py-2.5 rounded-xl">
-                      <div className="flex items-center gap-3">
+                  <div
+                    key={cat.id}
+                    className="bg-white rounded-xl border border-stone-200/90 shadow-2xs overflow-hidden transition-all"
+                  >
+                    {/* Collapsible Category Header Bar */}
+                    <div
+                      onClick={() => toggleCategory(cat.id)}
+                      className={`w-full flex items-center justify-between p-3 sm:p-4 border-b border-stone-200/80 cursor-pointer select-none transition-colors ${
+                        cat.ativa
+                          ? 'bg-stone-100/90 hover:bg-stone-200/70'
+                          : 'bg-stone-100/60 hover:bg-stone-200/50 opacity-85'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        {/* Chevron Collapse Indicator */}
+                        <div
+                          className={`w-7 h-7 rounded-lg bg-white border border-stone-300 flex items-center justify-center text-stone-700 transition-transform duration-200 shrink-0 ${
+                            isCatExpanded ? 'rotate-90 text-[#D94B2B] border-stone-400' : ''
+                          }`}
+                        >
+                          <ChevronRight size={16} />
+                        </div>
+
+                        {/* Category Image */}
                         <img
                           src={cat.imagem}
                           alt={cat.nome}
-                          className="w-7 h-7 rounded-md object-cover border border-stone-300"
+                          className={`w-8 h-8 rounded-lg object-cover border border-stone-300 shadow-2xs shrink-0 ${
+                            !cat.ativa ? 'grayscale opacity-75' : ''
+                          }`}
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src =
+                              'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
+                          }}
                         />
-                        <h2 className="text-base font-serif font-bold text-stone-900 flex items-center gap-2">
-                          <span>{cat.nome}</span>
-                          <span className="text-xs font-sans font-semibold text-stone-500 bg-white border border-stone-200 px-2 py-0.5 rounded-full">
-                            {catProducts.length} {catProducts.length === 1 ? 'produto' : 'produtos'}
-                          </span>
-                        </h2>
+
+                        {/* Category Name & Count Badges */}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h2
+                              className={`text-base font-serif font-bold truncate ${
+                                cat.ativa ? 'text-stone-900' : 'text-stone-500'
+                              }`}
+                            >
+                              {cat.nome}
+                            </h2>
+                            {!cat.ativa && (
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-stone-200 text-stone-700 border border-stone-300 uppercase tracking-wider">
+                                Pausada
+                              </span>
+                            )}
+                            <span className="text-xs font-sans font-semibold text-stone-600 bg-white border border-stone-200 px-2 py-0.5 rounded-full">
+                              {catProducts.length} {catProducts.length === 1 ? 'produto' : 'produtos'}
+                            </span>
+                            {catProducts.length > 0 && (
+                              <span className="text-[10px] font-semibold text-stone-500 hidden sm:inline">
+                                ({activeCount} ativos{pausedCount > 0 ? `, ${pausedCount} pausados` : ''})
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      {/* Header Actions */}
+                      <div className="flex items-center gap-2.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <ToggleSwitch
+                          size="sm"
+                          checked={cat.ativa}
+                          onChange={() => updateCategory({ ...cat, ativa: !cat.ativa })}
+                          labelOn="Categoria Ativa"
+                          labelOff="Pausada"
+                          title={
+                            cat.ativa
+                              ? 'Clique para pausar toda esta categoria no cardápio'
+                              : 'Clique para ativar toda esta categoria no cardápio'
+                          }
+                        />
                         <button
+                          type="button"
                           onClick={() => handleOpenCategoryModal(cat)}
-                          className="p-1.5 text-stone-600 hover:text-stone-900 hover:bg-white rounded-lg transition-colors border border-transparent hover:border-stone-200 text-xs font-semibold flex items-center gap-1"
+                          className="p-1.5 text-stone-600 hover:text-stone-900 hover:bg-white rounded-lg transition-colors border border-transparent hover:border-stone-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
                           title="Editar Categoria"
                         >
                           <Edit2 size={13} />
-                          <span className="hidden sm:inline">Editar Categoria</span>
+                          <span className="hidden md:inline">Editar</span>
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleOpenProductModal(undefined, cat.id)}
-                          className="px-2.5 py-1 bg-white hover:bg-stone-50 text-stone-800 border border-stone-300 rounded-lg text-xs font-semibold flex items-center gap-1"
+                          className="px-2.5 py-1.5 bg-white hover:bg-stone-50 text-stone-800 border border-stone-300 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer shadow-2xs"
                         >
                           <Plus size={13} />
                           <span>Adicionar Item</span>
@@ -469,122 +607,266 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                       </div>
                     </div>
 
-                    {/* Products Display for this Category */}
-                    {catProducts.length > 0 ? (
-                      viewMode === 'tabela' ? (
-                        <div className="bg-white rounded-xl border border-stone-200 shadow-2xs overflow-hidden">
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse">
-                              <thead>
-                                <tr className="border-b border-stone-200 text-[11px] font-semibold text-stone-500 uppercase tracking-widest bg-[#FAF8F5]">
-                                  <th className="py-3 px-4">Imagem</th>
-                                  <th className="py-3 px-4">Produto</th>
-                                  <th className="py-3 px-4">Preço</th>
-                                  <th className="py-3 px-4">Status</th>
-                                  <th className="py-3 px-4 text-right">Ações</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-stone-100 text-xs font-medium">
-                                {catProducts.map((prod) => (
-                                  <tr key={prod.id} className="hover:bg-[#FAF8F5]/60 transition-colors">
-                                    <td className="py-3 px-4">
-                                      <img
-                                        src={prod.imagem}
-                                        alt={prod.nome}
-                                        className="w-10 h-10 rounded-lg object-cover border border-stone-200 shadow-2xs"
-                                        onError={(e) => {
-                                          (e.target as HTMLImageElement).src =
-                                            'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
-                                        }}
-                                      />
-                                    </td>
-                                    <td className="py-3 px-4">
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <span className="font-serif font-bold text-stone-900 text-sm">{prod.nome}</span>
-                                        {prod.permiteMeiaMeia && (
-                                          <span className="bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.2 rounded text-[10px] font-bold flex items-center gap-1">
-                                            🍕 ½ a ½
-                                          </span>
-                                        )}
-                                        {prod.destaque && (
-                                          <span className="bg-amber-100 text-amber-900 border border-amber-200 px-1.5 py-0.2 rounded text-[10px] font-semibold flex items-center gap-0.5">
-                                            <Star size={10} className="fill-amber-700 text-amber-700" />
-                                            Destaque
-                                          </span>
-                                        )}
-                                      </div>
-                                      {prod.descricao && (
-                                        <p className="text-[11px] text-stone-500 line-clamp-1 mt-0.5">{prod.descricao}</p>
-                                      )}
-                                    </td>
-                                    <td className="py-3 px-4 font-serif font-bold text-[#D94B2B] text-sm whitespace-nowrap">
-                                      R$ {prod.preco.toFixed(2).replace('.', ',')}
-                                    </td>
-                                    <td className="py-3 px-4 whitespace-nowrap">
-                                      {prod.ativo ? (
-                                        <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase">
-                                          ● Ativo
-                                        </span>
-                                      ) : (
-                                        <span className="inline-flex items-center gap-1 bg-stone-100 text-stone-500 border border-stone-200 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase">
-                                          ○ Inativo
-                                        </span>
-                                      )}
-                                    </td>
-                                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                                      <div className="flex items-center justify-end gap-1.5">
-                                        <button
-                                          onClick={() => handleOpenProductModal(prod)}
-                                          className="px-2.5 py-1 rounded-lg border border-stone-200 bg-white text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors inline-flex items-center gap-1"
-                                        >
-                                          <Edit2 size={12} />
-                                          <span>Editar</span>
-                                        </button>
-                                        <button
-                                          onClick={() => {
-                                            if (confirm(`Deseja excluir o produto "${prod.nome}"?`)) {
-                                              deleteProduct(prod.id);
-                                            }
-                                          }}
-                                          className="p-1 text-[#D94B2B] hover:bg-rose-50 rounded-lg border border-rose-200/80 bg-white transition-colors"
-                                          title="Excluir"
-                                        >
-                                          <Trash2 size={14} />
-                                        </button>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
+                    {/* Collapsible Content Area */}
+                    {isCatExpanded && (
+                      <div className="p-4 bg-stone-50/40">
+                        {/* Hierarchy Alert Banner when category is paused */}
+                        {!cat.ativa && (
+                          <div className="mb-4 p-3 bg-amber-50/90 border border-amber-200/90 rounded-xl flex flex-wrap items-center justify-between gap-3 text-amber-900 shadow-2xs">
+                            <div className="flex items-center gap-2.5 text-xs">
+                              <span className="text-base shrink-0">⏸️</span>
+                              <div>
+                                <span className="font-bold block text-amber-950">
+                                  Hierarquia: Categoria Pausada
+                                </span>
+                                <span className="text-[11px] text-amber-800/90 block">
+                                  Todos os {catProducts.length} produtos desta categoria estão temporariamente ocultos no Totem, Delivery e PDV.
+                                </span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => updateCategory({ ...cat, ativa: true })}
+                              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold whitespace-nowrap transition-colors shadow-2xs cursor-pointer shrink-0"
+                            >
+                              Reativar Categoria
+                            </button>
                           </div>
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                          {catProducts.map((prod) => (
-                            <ProductCard
-                              key={prod.id}
-                              product={prod}
-                              categoryName={cat.nome}
-                              onEdit={() => handleOpenProductModal(prod)}
-                              onDelete={() => {
-                                if (confirm(`Deseja excluir o produto "${prod.nome}"?`)) {
-                                  deleteProduct(prod.id);
-                                }
-                              }}
-                            />
-                          ))}
-                        </div>
-                      )
-                    ) : (
-                      <div className="p-6 bg-white rounded-xl border border-dashed border-stone-300 text-center space-y-2">
-                        <p className="text-xs text-stone-500 font-medium">Nenhum produto cadastrado nesta categoria.</p>
-                        <button
-                          onClick={() => handleOpenProductModal(undefined, cat.id)}
-                          className="text-xs font-bold text-[#D94B2B] hover:underline inline-flex items-center gap-1"
-                        >
-                          <Plus size={13} /> Adicionar primeiro produto em {cat.nome}
-                        </button>
+                        )}
+
+                        {catProducts.length > 0 ? (
+                          viewMode === 'tabela' ? (
+                            <div className="bg-white rounded-xl border border-stone-200 shadow-2xs overflow-hidden">
+                              <div className="overflow-x-auto">
+                                <table className="w-full text-left border-collapse">
+                                  <thead>
+                                    <tr className="border-b border-stone-200 text-[11px] font-semibold text-stone-500 uppercase tracking-widest bg-[#FAF8F5]">
+                                      <th className="py-3 px-4">Imagem</th>
+                                      <th className="py-3 px-4">Produto</th>
+                                      <th className="py-3 px-4">Complementos</th>
+                                      <th className="py-3 px-4">Preço</th>
+                                      <th className="py-3 px-4">Chave Liga/Desliga</th>
+                                      <th className="py-3 px-4 text-right">Ações</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-stone-100 text-xs font-medium">
+                                    {catProducts.map((prod) => {
+                                      const hasComplements =
+                                        prod.gruposComplementosIds && prod.gruposComplementosIds.length > 0;
+                                      const isComplementsExpanded = expandedProductComplements.has(prod.id);
+                                      const linkedGroups = (prod.gruposComplementosIds || [])
+                                        .map((id) => complementGroups.find((g) => g.id === id))
+                                        .filter(Boolean) as ComplementGroup[];
+
+                                      return (
+                                        <React.Fragment key={prod.id}>
+                                          <tr
+                                            className={`hover:bg-[#FAF8F5]/60 transition-colors ${
+                                              !prod.ativo ? 'bg-stone-50/70' : ''
+                                            }`}
+                                          >
+                                            <td className="py-3 px-4">
+                                              <img
+                                                src={prod.imagem}
+                                                alt={prod.nome}
+                                                className={`w-11 h-11 rounded-lg object-cover border border-stone-200 shadow-2xs ${
+                                                  !prod.ativo ? 'grayscale opacity-70' : ''
+                                                }`}
+                                                onError={(e) => {
+                                                  (e.target as HTMLImageElement).src =
+                                                    'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
+                                                }}
+                                              />
+                                            </td>
+                                            <td className="py-3 px-4">
+                                              <div className="flex items-center gap-2 flex-wrap">
+                                                <span
+                                                  className={`font-serif font-bold text-sm ${
+                                                    prod.ativo ? 'text-stone-900' : 'text-stone-500'
+                                                  }`}
+                                                >
+                                                  {prod.nome}
+                                                </span>
+                                                {prod.permiteMeiaMeia && (
+                                                  <span className="bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.2 rounded text-[10px] font-bold flex items-center gap-1">
+                                                    🍕 ½ a ½
+                                                  </span>
+                                                )}
+                                                {prod.alertaEsquecimento && (
+                                                  <span className="bg-stone-900 text-white border border-stone-800 px-1.5 py-0.2 rounded text-[10px] font-bold flex items-center gap-1 shadow-2xs">
+                                                    <span>{getAlertIconOption(prod.iconeEsquecimento).emoji}</span>
+                                                    <span>Alerta</span>
+                                                  </span>
+                                                )}
+                                                {prod.destaque && (
+                                                  <span className="bg-amber-100 text-amber-900 border border-amber-200 px-1.5 py-0.2 rounded text-[10px] font-semibold flex items-center gap-0.5">
+                                                    <Star size={10} className="fill-amber-700 text-amber-700" />
+                                                    Destaque
+                                                  </span>
+                                                )}
+                                              </div>
+                                              {prod.descricao && (
+                                                <p className="text-[11px] text-stone-500 line-clamp-1 mt-0.5">
+                                                  {prod.descricao}
+                                                </p>
+                                              )}
+                                            </td>
+
+                                            {/* Complements Accordion Toggle Column */}
+                                            <td className="py-3 px-4 whitespace-nowrap">
+                                              {hasComplements ? (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => toggleProductComplements(prod.id)}
+                                                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all border cursor-pointer ${
+                                                    isComplementsExpanded
+                                                      ? 'bg-amber-100 text-amber-950 border-amber-300 shadow-2xs'
+                                                      : 'bg-stone-100 hover:bg-stone-200 text-stone-700 border-stone-200'
+                                                  }`}
+                                                  title={
+                                                    isComplementsExpanded
+                                                      ? 'Recolher complementos'
+                                                      : 'Expandir e gerenciar complementos'
+                                                  }
+                                                >
+                                                  <Layers
+                                                    size={13}
+                                                    className={
+                                                      isComplementsExpanded ? 'text-amber-700' : 'text-stone-500'
+                                                    }
+                                                  />
+                                                  <span>
+                                                    {linkedGroups.length}{' '}
+                                                    {linkedGroups.length === 1 ? 'Grupo' : 'Grupos'}
+                                                  </span>
+                                                  {isComplementsExpanded ? (
+                                                    <ChevronUp size={13} />
+                                                  ) : (
+                                                    <ChevronDown size={13} />
+                                                  )}
+                                                </button>
+                                              ) : (
+                                                <span className="text-[11px] text-stone-400 italic">
+                                                  Sem complementos
+                                                </span>
+                                              )}
+                                            </td>
+
+                                            <td className="py-3 px-4 font-serif font-bold text-[#D94B2B] text-sm whitespace-nowrap">
+                                              R$ {prod.preco.toFixed(2).replace('.', ',')}
+                                            </td>
+
+                                            {/* Status: Switch Toggle (Liga/Desliga) */}
+                                            <td className="py-3 px-4 whitespace-nowrap">
+                                              <ToggleSwitch
+                                                checked={prod.ativo}
+                                                onChange={() =>
+                                                  updateProduct({ ...prod, ativo: !prod.ativo })
+                                                }
+                                                labelOn="Ativo"
+                                                labelOff="Pausado"
+                                                title={
+                                                  prod.ativo
+                                                    ? 'Clique para pausar produto no cardápio'
+                                                    : 'Clique para ativar produto no cardápio'
+                                                }
+                                              />
+                                            </td>
+
+                                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                                              <div className="flex items-center justify-end gap-1.5">
+                                                <button
+                                                  onClick={() => handleOpenProductModal(prod)}
+                                                  className="px-2.5 py-1 rounded-lg border border-stone-200 bg-white text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                                                >
+                                                  <Edit2 size={12} />
+                                                  <span>Editar</span>
+                                                </button>
+                                                <button
+                                                  onClick={() => {
+                                                    if (confirm(`Deseja excluir o produto "${prod.nome}"?`)) {
+                                                      deleteProduct(prod.id);
+                                                    }
+                                                  }}
+                                                  className="p-1 text-[#D94B2B] hover:bg-rose-50 rounded-lg border border-rose-200/80 bg-white transition-colors cursor-pointer"
+                                                  title="Excluir"
+                                                >
+                                                  <Trash2 size={14} />
+                                                </button>
+                                              </div>
+                                            </td>
+                                          </tr>
+
+                                          {/* Nested Complements Subpanel */}
+                                          {hasComplements && isComplementsExpanded && (
+                                            <tr className="bg-stone-100/50">
+                                              <td colSpan={6} className="p-3 sm:p-4 pl-8 sm:pl-14">
+                                                <ProductComplementsAccordion
+                                                  product={prod}
+                                                  complementGroups={complementGroups}
+                                                  ingredients={ingredients}
+                                                  onToggleGroup={(grp) =>
+                                                    updateComplementGroup({ ...grp, ativo: !grp.ativo })
+                                                  }
+                                                  onToggleIngredient={(ing) =>
+                                                    updateIngredient({ ...ing, ativo: !ing.ativo })
+                                                  }
+                                                  onClose={() => toggleProductComplements(prod.id)}
+                                                />
+                                              </td>
+                                            </tr>
+                                          )}
+                                        </React.Fragment>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                              {catProducts.map((prod) => (
+                                <ProductCard
+                                  key={prod.id}
+                                  product={prod}
+                                  categoryName={cat.nome}
+                                  categoryActive={cat.ativa}
+                                  complementGroups={complementGroups}
+                                  ingredients={ingredients}
+                                  isComplementsExpanded={expandedProductComplements.has(prod.id)}
+                                  onToggleComplements={() => toggleProductComplements(prod.id)}
+                                  onToggleActive={() =>
+                                    updateProduct({ ...prod, ativo: !prod.ativo })
+                                  }
+                                  onToggleGroup={(grp) =>
+                                    updateComplementGroup({ ...grp, ativo: !grp.ativo })
+                                  }
+                                  onToggleIngredient={(ing) =>
+                                    updateIngredient({ ...ing, ativo: !ing.ativo })
+                                  }
+                                  onEdit={() => handleOpenProductModal(prod)}
+                                  onDelete={() => {
+                                    if (confirm(`Deseja excluir o produto "${prod.nome}"?`)) {
+                                      deleteProduct(prod.id);
+                                    }
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          )
+                        ) : (
+                          <div className="p-6 bg-white rounded-xl border border-dashed border-stone-300 text-center space-y-2">
+                            <p className="text-xs text-stone-500 font-medium">
+                              Nenhum produto cadastrado nesta categoria.
+                            </p>
+                            <button
+                              onClick={() => handleOpenProductModal(undefined, cat.id)}
+                              className="text-xs font-bold text-[#D94B2B] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Plus size={13} /> Adicionar primeiro produto em {cat.nome}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -593,107 +875,266 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
             </div>
           ) : (
             /* Flat View for Filtered or Searched Products */
-            viewMode === 'tabela' ? (
-              <div className="bg-white rounded-xl border border-stone-200 shadow-2xs overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
+            <div className="space-y-4">
+              {/* If a single category is selected in the filter, show category controls and pause switch */}
+              {selectedCategoryFilter !== 'todas' && !searchTerm && (() => {
+                const activeCat = categories.find((c) => c.id === selectedCategoryFilter);
+                if (!activeCat) return null;
+                const catProds = products.filter((p) => p.categoriaId === activeCat.id);
+                const activeCount = catProds.filter((p) => p.ativo).length;
+                const pausedCount = catProds.length - activeCount;
+
+                return (
+                  <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={activeCat.imagem}
+                        alt={activeCat.nome}
+                        className={`w-10 h-10 rounded-lg object-cover border border-stone-200 shadow-2xs ${
+                          !activeCat.ativa ? 'grayscale opacity-75' : ''
+                        }`}
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src =
+                            'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
+                        }}
+                      />
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-base font-serif font-bold text-stone-900">{activeCat.nome}</h2>
+                          {!activeCat.ativa && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-stone-200 text-stone-700 border border-stone-300 uppercase tracking-wider">
+                              Categoria Pausada
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-stone-500">
+                          {catProds.length} produtos ({activeCount} ativos{pausedCount > 0 ? `, ${pausedCount} pausados` : ''})
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <ToggleSwitch
+                        size="md"
+                        checked={activeCat.ativa}
+                        onChange={() => updateCategory({ ...activeCat, ativa: !activeCat.ativa })}
+                        labelOn="Categoria Ativa"
+                        labelOff="Pausada"
+                        title={
+                          activeCat.ativa
+                            ? 'Clique para pausar toda esta categoria no cardápio'
+                            : 'Clique para ativar toda esta categoria no cardápio'
+                        }
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCategoryModal(activeCat)}
+                        className="p-2 text-stone-600 hover:text-stone-900 hover:bg-stone-100 rounded-lg transition-colors border border-stone-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                        title="Editar Categoria"
+                      >
+                        <Edit2 size={13} />
+                        <span className="hidden sm:inline">Editar</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {viewMode === 'tabela' ? (
+                <div className="bg-white rounded-xl border border-stone-200 shadow-2xs overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-stone-200 text-[11px] font-semibold text-stone-500 uppercase tracking-widest bg-[#FAF8F5]">
                         <th className="py-3.5 px-6">Imagem</th>
                         <th className="py-3.5 px-6">Nome do Produto</th>
                         <th className="py-3.5 px-6">Categoria</th>
+                        <th className="py-3.5 px-6">Complementos</th>
                         <th className="py-3.5 px-6">Preço</th>
-                        <th className="py-3.5 px-6">Status</th>
+                        <th className="py-3.5 px-6">Chave Liga/Desliga</th>
                         <th className="py-3.5 px-6 text-right">Ações</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100 text-xs font-medium">
                       {filteredProducts.map((prod) => {
-                        const catName = categories.find((c) => c.id === prod.categoriaId)?.nome || 'Sem Categoria';
+                        const parentCat = categories.find((c) => c.id === prod.categoriaId);
+                        const catName = parentCat?.nome || 'Sem Categoria';
+                        const isCatActive = parentCat ? parentCat.ativa : true;
+                        const hasComplements =
+                          prod.gruposComplementosIds && prod.gruposComplementosIds.length > 0;
+                        const isComplementsExpanded = expandedProductComplements.has(prod.id);
+                        const linkedGroups = (prod.gruposComplementosIds || [])
+                          .map((id) => complementGroups.find((g) => g.id === id))
+                          .filter(Boolean) as ComplementGroup[];
+
                         return (
-                          <tr key={prod.id} className="hover:bg-[#FAF8F5]/60 transition-colors">
-                            <td className="py-3.5 px-6">
-                              <img
-                                src={prod.imagem}
-                                alt={prod.nome}
-                                className="w-11 h-11 rounded-lg object-cover border border-stone-200 shadow-2xs"
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).src =
-                                    'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
-                                }}
-                              />
-                            </td>
-                            <td className="py-3.5 px-6">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-serif font-bold text-stone-900 text-sm">{prod.nome}</span>
-                                {prod.permiteMeiaMeia && (
-                                  <span className="bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.2 rounded text-[10px] font-bold flex items-center gap-1">
-                                    🍕 ½ a ½
-                                  </span>
-                                )}
-                                {prod.alertaEsquecimento && (
-                                  <span className="bg-stone-900 text-white border border-stone-800 px-1.5 py-0.2 rounded text-[10px] font-bold flex items-center gap-1 shadow-2xs">
-                                    <span>{getAlertIconOption(prod.iconeEsquecimento).emoji}</span>
-                                    <span>Alerta: {getAlertIconOption(prod.iconeEsquecimento).shortLabel}</span>
-                                  </span>
-                                )}
-                                {prod.destaque && (
-                                  <span className="bg-amber-100 text-amber-900 border border-amber-200 px-1.5 py-0.2 rounded text-[10px] font-semibold flex items-center gap-0.5">
-                                    <Star size={10} className="fill-amber-700 text-amber-700" />
-                                    Destaque
-                                  </span>
-                                )}
-                              </div>
-                              {prod.descricao && (
-                                <p className="text-[11px] text-stone-500 line-clamp-1 mt-0.5">{prod.descricao}</p>
-                              )}
-                            </td>
-                            <td className="py-3.5 px-6 font-semibold text-stone-600">
-                              {catName}
-                            </td>
-                            <td className="py-3.5 px-6 font-serif font-bold text-[#D94B2B] text-sm whitespace-nowrap">
-                              R$ {prod.preco.toFixed(2).replace('.', ',')}
-                            </td>
-                            <td className="py-3.5 px-6 whitespace-nowrap">
-                              {prod.ativo ? (
-                                <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase">
-                                  ● Ativo
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 bg-stone-100 text-stone-500 border border-stone-200 px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase">
-                                  ○ Inativo
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3.5 px-6 text-right whitespace-nowrap">
-                              <div className="flex items-center justify-end gap-2">
-                                <button
-                                  onClick={() => handleOpenProductModal(prod)}
-                                  className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors inline-flex items-center gap-1.5"
-                                >
-                                  <Edit2 size={13} />
-                                  <span>Editar</span>
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    if (confirm(`Deseja excluir o produto "${prod.nome}"?`)) {
-                                      deleteProduct(prod.id);
-                                    }
+                          <React.Fragment key={prod.id}>
+                            <tr
+                              className={`hover:bg-[#FAF8F5]/60 transition-colors ${
+                                !prod.ativo || !isCatActive ? 'bg-stone-50/70' : ''
+                              }`}
+                            >
+                              <td className="py-3.5 px-6">
+                                <img
+                                  src={prod.imagem}
+                                  alt={prod.nome}
+                                  className={`w-11 h-11 rounded-lg object-cover border border-stone-200 shadow-2xs ${
+                                    !prod.ativo || !isCatActive ? 'grayscale opacity-70' : ''
+                                  }`}
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).src =
+                                      'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
                                   }}
-                                  className="p-1.5 text-[#D94B2B] hover:bg-rose-50 rounded-lg border border-rose-200/80 bg-white transition-colors"
-                                  title="Excluir"
-                                >
-                                  <Trash2 size={15} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
+                                />
+                              </td>
+                              <td className="py-3.5 px-6">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span
+                                    className={`font-serif font-bold text-sm ${
+                                      prod.ativo && isCatActive ? 'text-stone-900' : 'text-stone-500'
+                                    }`}
+                                  >
+                                    {prod.nome}
+                                  </span>
+                                  {!isCatActive && (
+                                    <span className="bg-stone-200 text-stone-700 border border-stone-300 px-1.5 py-0.2 rounded text-[10px] font-bold">
+                                      ⏸️ Cat. Pausada
+                                    </span>
+                                  )}
+                                  {prod.permiteMeiaMeia && (
+                                    <span className="bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.2 rounded text-[10px] font-bold flex items-center gap-1">
+                                      🍕 ½ a ½
+                                    </span>
+                                  )}
+                                  {prod.alertaEsquecimento && (
+                                    <span className="bg-stone-900 text-white border border-stone-800 px-1.5 py-0.2 rounded text-[10px] font-bold flex items-center gap-1 shadow-2xs">
+                                      <span>{getAlertIconOption(prod.iconeEsquecimento).emoji}</span>
+                                      <span>Alerta</span>
+                                    </span>
+                                  )}
+                                  {prod.destaque && (
+                                    <span className="bg-amber-100 text-amber-900 border border-amber-200 px-1.5 py-0.2 rounded text-[10px] font-semibold flex items-center gap-0.5">
+                                      <Star size={10} className="fill-amber-700 text-amber-700" />
+                                      Destaque
+                                    </span>
+                                  )}
+                                </div>
+                                {prod.descricao && (
+                                  <p className="text-[11px] text-stone-500 line-clamp-1 mt-0.5">
+                                    {prod.descricao}
+                                  </p>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-6 font-semibold text-stone-600">{catName}</td>
+
+                              {/* Complements Accordion Toggle Column */}
+                              <td className="py-3.5 px-6 whitespace-nowrap">
+                                {hasComplements ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleProductComplements(prod.id)}
+                                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all border cursor-pointer ${
+                                      isComplementsExpanded
+                                        ? 'bg-amber-100 text-amber-950 border-amber-300 shadow-2xs'
+                                        : 'bg-stone-100 hover:bg-stone-200 text-stone-700 border-stone-200'
+                                    }`}
+                                    title={
+                                      isComplementsExpanded
+                                        ? 'Recolher complementos'
+                                        : 'Expandir e gerenciar complementos'
+                                    }
+                                  >
+                                    <Layers
+                                      size={13}
+                                      className={
+                                        isComplementsExpanded ? 'text-amber-700' : 'text-stone-500'
+                                      }
+                                    />
+                                    <span>
+                                      {linkedGroups.length} {linkedGroups.length === 1 ? 'Grupo' : 'Grupos'}
+                                    </span>
+                                    {isComplementsExpanded ? (
+                                      <ChevronUp size={13} />
+                                    ) : (
+                                      <ChevronDown size={13} />
+                                    )}
+                                  </button>
+                                ) : (
+                                  <span className="text-[11px] text-stone-400 italic">Sem complementos</span>
+                                )}
+                              </td>
+
+                              <td className="py-3.5 px-6 font-serif font-bold text-[#D94B2B] text-sm whitespace-nowrap">
+                                R$ {prod.preco.toFixed(2).replace('.', ',')}
+                              </td>
+
+                              {/* Status: Switch Toggle (Liga/Desliga) */}
+                              <td className="py-3.5 px-6 whitespace-nowrap">
+                                <ToggleSwitch
+                                  checked={prod.ativo}
+                                  onChange={() =>
+                                    updateProduct({ ...prod, ativo: !prod.ativo })
+                                  }
+                                  labelOn="Ativo"
+                                  labelOff="Pausado"
+                                  title={
+                                    prod.ativo
+                                      ? 'Clique para pausar produto no cardápio'
+                                      : 'Clique para ativar produto no cardápio'
+                                  }
+                                />
+                              </td>
+
+                              <td className="py-3.5 px-6 text-right whitespace-nowrap">
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    onClick={() => handleOpenProductModal(prod)}
+                                    className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <Edit2 size={13} />
+                                    <span>Editar</span>
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      if (confirm(`Deseja excluir o produto "${prod.nome}"?`)) {
+                                        deleteProduct(prod.id);
+                                      }
+                                    }}
+                                    className="p-1.5 text-[#D94B2B] hover:bg-rose-50 rounded-lg border border-rose-200/80 bg-white transition-colors cursor-pointer"
+                                    title="Excluir"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+
+                            {/* Nested Complements Subpanel */}
+                            {hasComplements && isComplementsExpanded && (
+                              <tr className="bg-stone-100/50">
+                                <td colSpan={7} className="p-4 pl-14">
+                                  <ProductComplementsAccordion
+                                    product={prod}
+                                    complementGroups={complementGroups}
+                                    ingredients={ingredients}
+                                    onToggleGroup={(grp) =>
+                                      updateComplementGroup({ ...grp, ativo: !grp.ativo })
+                                    }
+                                    onToggleIngredient={(ing) =>
+                                      updateIngredient({ ...ing, ativo: !ing.ativo })
+                                    }
+                                    onClose={() => toggleProductComplements(prod.id)}
+                                  />
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
                         );
                       })}
 
                       {filteredProducts.length === 0 && (
                         <tr>
-                          <td colSpan={6} className="py-12 text-center text-stone-500 font-medium text-xs">
+                          <td colSpan={7} className="py-12 text-center text-stone-500 font-medium text-xs">
                             Nenhum produto encontrado.
                           </td>
                         </tr>
@@ -705,12 +1146,28 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredProducts.map((prod) => {
-                  const catName = categories.find((c) => c.id === prod.categoriaId)?.nome || 'Sem Categoria';
+                  const parentCat = categories.find((c) => c.id === prod.categoriaId);
+                  const catName = parentCat?.nome || 'Sem Categoria';
+                  const isCatActive = parentCat ? parentCat.ativa : true;
                   return (
                     <ProductCard
                       key={prod.id}
                       product={prod}
                       categoryName={catName}
+                      categoryActive={isCatActive}
+                      complementGroups={complementGroups}
+                      ingredients={ingredients}
+                      isComplementsExpanded={expandedProductComplements.has(prod.id)}
+                      onToggleComplements={() => toggleProductComplements(prod.id)}
+                      onToggleActive={() =>
+                        updateProduct({ ...prod, ativo: !prod.ativo })
+                      }
+                      onToggleGroup={(grp) =>
+                        updateComplementGroup({ ...grp, ativo: !grp.ativo })
+                      }
+                      onToggleIngredient={(ing) =>
+                        updateIngredient({ ...ing, ativo: !ing.ativo })
+                      }
                       onEdit={() => handleOpenProductModal(prod)}
                       onDelete={() => {
                         if (confirm(`Deseja excluir o produto "${prod.nome}"?`)) {
@@ -727,10 +1184,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                   </div>
                 )}
               </div>
-            )
-          )}
-        </div>
-      )}
+            )}
+          </div>
+        )}
+      </div>
+    )}
 
       {/* ----------------- TAB 2: GERENCIAR CATEGORIAS ----------------- */}
       {activeTab === 'categorias' && (
@@ -787,22 +1245,34 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                             }}
                           />
                         </td>
-                        <td className="py-4 px-6 font-serif font-bold text-sm text-stone-900">{cat.nome}</td>
+                        <td className="py-4 px-6 font-serif font-bold text-sm text-stone-900">
+                          <div className="flex items-center gap-2">
+                            <span className={cat.ativa ? 'text-stone-900' : 'text-stone-400'}>{cat.nome}</span>
+                            {!cat.ativa && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-stone-200 text-stone-700 uppercase tracking-wider">
+                                Pausada
+                              </span>
+                            )}
+                          </div>
+                        </td>
                         <td className="py-4 px-6 text-center">
                           <span className="px-2.5 py-1 bg-stone-100 text-stone-700 rounded-md font-bold text-xs border border-stone-200">
                             {prodCount}
                           </span>
                         </td>
-                        <td className="py-4 px-6">
-                          {cat.ativa ? (
-                            <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/80">
-                              Ativo
-                            </span>
-                          ) : (
-                            <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-stone-100 text-stone-600 border border-stone-200">
-                              Inativo
-                            </span>
-                          )}
+                        <td className="py-4 px-6 whitespace-nowrap">
+                          <ToggleSwitch
+                            size="sm"
+                            checked={cat.ativa}
+                            onChange={() => updateCategory({ ...cat, ativa: !cat.ativa })}
+                            labelOn="Ativa"
+                            labelOff="Pausada"
+                            title={
+                              cat.ativa
+                                ? 'Clique para pausar esta categoria no cardápio'
+                                : 'Clique para ativar esta categoria no cardápio'
+                            }
+                          />
                         </td>
                         <td className="py-4 px-6 text-right">
                           <div className="flex items-center justify-end gap-2">
@@ -1317,17 +1787,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
               </div>
 
               {/* Active Toggle */}
-              <div className="flex items-center gap-3 pt-2">
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={catAtiva}
-                    onChange={(e) => setCatAtiva(e.target.checked)}
-                    className="sr-only peer"
-                  />
-                  <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-stone-900"></div>
-                </label>
-                <span className="text-xs font-semibold text-stone-800">Categoria Ativa no Totem</span>
+              <div className="flex items-center justify-between p-3 bg-stone-50 rounded-xl border border-stone-200">
+                <div>
+                  <span className="text-xs font-bold text-stone-800 block">Categoria Ativa</span>
+                  <span className="text-[11px] text-stone-500 block">
+                    Quando pausada, fica oculta no Totem, Delivery e PDV
+                  </span>
+                </div>
+                <ToggleSwitch
+                  size="md"
+                  checked={catAtiva}
+                  onChange={() => setCatAtiva(!catAtiva)}
+                  labelOn="Ativa"
+                  labelOff="Pausada"
+                />
               </div>
 
               {/* Action Buttons */}
@@ -1358,29 +1831,76 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
 interface ProductCardProps {
   product: Product;
   categoryName: string;
+  categoryActive?: boolean;
   onEdit: () => void;
   onDelete: () => void;
+  onToggleActive?: () => void;
+  complementGroups?: ComplementGroup[];
+  ingredients?: Ingredient[];
+  isComplementsExpanded?: boolean;
+  onToggleComplements?: () => void;
+  onToggleGroup?: (group: ComplementGroup) => void;
+  onToggleIngredient?: (ingredient: Ingredient) => void;
 }
 
-const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName, onEdit, onDelete }) => {
+const ProductCard: React.FC<ProductCardProps> = ({
+  product,
+  categoryName,
+  categoryActive = true,
+  onEdit,
+  onDelete,
+  onToggleActive,
+  complementGroups = [],
+  ingredients = [],
+  isComplementsExpanded = false,
+  onToggleComplements,
+  onToggleGroup,
+  onToggleIngredient,
+}) => {
+  const hasComplements =
+    product.gruposComplementosIds && product.gruposComplementosIds.length > 0;
+  const linkedGroups = (product.gruposComplementosIds || [])
+    .map((id) => complementGroups.find((g) => g.id === id))
+    .filter(Boolean) as ComplementGroup[];
+
+  const isGloballyActive = product.ativo && categoryActive;
+
   return (
     <div
       className={`bg-white rounded-xl border ${
-        product.ativo ? 'border-stone-200/90' : 'border-stone-300 opacity-60'
+        isGloballyActive
+          ? 'border-stone-200/90'
+          : !categoryActive
+          ? 'border-amber-300 bg-amber-50/20 opacity-85'
+          : 'border-stone-300 opacity-75 bg-stone-50/50'
       } shadow-2xs overflow-hidden flex flex-col justify-between transition-all hover:shadow-xs relative`}
     >
       <div>
-        {/* Image & Destaque Badge */}
+        {/* Image & Badges */}
         <div className="relative h-44 w-full bg-stone-100 overflow-hidden">
           <img
             src={product.imagem}
             alt={product.nome}
-            className="w-full h-full object-cover"
+            className={`w-full h-full object-cover transition-all ${
+              !isGloballyActive ? 'grayscale' : ''
+            }`}
             onError={(e) => {
               (e.target as HTMLImageElement).src =
                 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
             }}
           />
+          {!categoryActive && (
+            <div className="absolute top-3 left-3 bg-stone-900/90 text-amber-300 border border-stone-800 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shadow-2xs flex items-center gap-1 backdrop-blur-xs">
+              <span>⏸️</span>
+              <span>Cat. Pausada</span>
+            </div>
+          )}
+          {categoryActive && product.destaque && (
+            <div className="absolute top-3 left-3 bg-amber-100 text-amber-900 border border-amber-200/90 px-2.5 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider shadow-2xs flex items-center gap-1">
+              <Star size={11} className="fill-amber-700 text-amber-700" />
+              Destaque
+            </div>
+          )}
           {product.permiteMeiaMeia && (
             <div className="absolute bottom-3 left-3 bg-amber-100/95 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shadow-2xs flex items-center gap-1 backdrop-blur-xs">
               🍕 ½ a ½ (2 Sabores)
@@ -1392,48 +1912,103 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, categoryName, onEdit
               <span>Alerta: {getAlertIconOption(product.iconeEsquecimento).shortLabel}</span>
             </div>
           )}
-          {product.destaque && (
-            <div className="absolute top-3 left-3 bg-amber-100 text-amber-900 border border-amber-200/90 px-2.5 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider shadow-2xs flex items-center gap-1">
-              <Star size={11} className="fill-amber-700 text-amber-700" />
-              Destaque
-            </div>
-          )}
-          {!product.ativo && (
-            <div className="absolute top-3 right-3 bg-stone-900/80 text-white px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider">
-              Inativo
+
+          {/* Quick Toggle in Card Image Top-Right */}
+          {onToggleActive && (
+            <div className="absolute top-3 right-3 bg-white/95 backdrop-blur-xs px-2 py-1 rounded-lg shadow-2xs border border-stone-200">
+              <ToggleSwitch
+                size="sm"
+                checked={product.ativo}
+                onChange={onToggleActive}
+                labelOn="Ativo"
+                labelOff="Pausado"
+              />
             </div>
           )}
         </div>
 
         {/* Content */}
-        <div className="p-5">
-          <div className="flex items-start justify-between gap-2 mb-1">
-            <h3 className="text-base font-serif font-bold text-stone-900 leading-snug">{product.nome}</h3>
+        <div className="p-4 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <h3
+              className={`text-base font-serif font-bold leading-snug ${
+                product.ativo ? 'text-stone-900' : 'text-stone-500'
+              }`}
+            >
+              {product.nome}
+            </h3>
             <span className="text-base font-serif font-bold text-[#D94B2B] shrink-0">
               R$ {product.preco.toFixed(2).replace('.', ',')}
             </span>
           </div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-2">{categoryName}</p>
-          <p className="text-xs text-stone-600 line-clamp-2 min-h-[32px]">{product.descricao || 'Sem descrição'}</p>
+
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold uppercase tracking-wider text-stone-400">
+              {categoryName}
+            </span>
+            {hasComplements && onToggleComplements && (
+              <button
+                type="button"
+                onClick={onToggleComplements}
+                className={`px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 text-[11px] border transition-colors cursor-pointer ${
+                  isComplementsExpanded
+                    ? 'bg-amber-100 text-amber-950 border-amber-300'
+                    : 'bg-stone-100 hover:bg-stone-200 text-stone-700 border-stone-200'
+                }`}
+                title={
+                  isComplementsExpanded
+                    ? 'Recolher complementos'
+                    : 'Ver e gerenciar complementos'
+                }
+              >
+                <Layers size={12} className="text-amber-700" />
+                <span>
+                  {linkedGroups.length} {linkedGroups.length === 1 ? 'Grupo' : 'Grupos'}
+                </span>
+                {isComplementsExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+              </button>
+            )}
+          </div>
+
+          <p className="text-xs text-stone-600 line-clamp-2 min-h-[32px]">
+            {product.descricao || 'Sem descrição'}
+          </p>
+
+          {/* Expanded Complements within Card */}
+          {hasComplements && isComplementsExpanded && onToggleGroup && onToggleIngredient && (
+            <div className="pt-2 border-t border-stone-100">
+              <ProductComplementsAccordion
+                product={product}
+                complementGroups={complementGroups}
+                ingredients={ingredients}
+                onToggleGroup={onToggleGroup}
+                onToggleIngredient={onToggleIngredient}
+                onClose={onToggleComplements}
+                isCompact={true}
+              />
+            </div>
+          )}
         </div>
       </div>
 
       {/* Action Footer */}
-      <div className="p-3.5 border-t border-stone-100 flex items-center gap-2 bg-[#FAF8F5]/60">
-        <button
-          onClick={onEdit}
-          className="flex-1 py-1.5 px-3 rounded-lg border border-stone-200 bg-white text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors flex items-center justify-center gap-1.5"
-        >
-          <Edit2 size={13} />
-          Editar
-        </button>
-        <button
-          onClick={onDelete}
-          className="p-1.5 text-[#D94B2B] hover:bg-rose-50 rounded-lg border border-rose-200/80 bg-white transition-colors"
-          title="Excluir"
-        >
-          <Trash2 size={15} />
-        </button>
+      <div className="p-3 border-t border-stone-100 flex items-center justify-between gap-2 bg-[#FAF8F5]/60">
+        <div className="flex-1 flex items-center gap-2">
+          <button
+            onClick={onEdit}
+            className="flex-1 py-1.5 px-3 rounded-lg border border-stone-200 bg-white text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+          >
+            <Edit2 size={13} />
+            Editar
+          </button>
+          <button
+            onClick={onDelete}
+            className="p-1.5 text-[#D94B2B] hover:bg-rose-50 rounded-lg border border-rose-200/80 bg-white transition-colors cursor-pointer"
+            title="Excluir"
+          >
+            <Trash2 size={15} />
+          </button>
+        </div>
       </div>
     </div>
   );

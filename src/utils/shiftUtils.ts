@@ -1,4 +1,4 @@
-import { ShiftSettings, ShiftItem, ScheduledPause, Product } from '../types';
+import { ShiftSettings, ShiftItem, ScheduledPause, Product, Category } from '../types';
 
 export interface ShiftStatusResult {
   isShiftActive: boolean;
@@ -210,12 +210,19 @@ export function getCurrentShiftStatus(
 export function getAvailableProductsForCurrentShift(
   products: Product[],
   shiftSettings?: ShiftSettings,
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  categories?: Category[]
 ): {
   availableProducts: Product[];
   shiftStatus: ShiftStatusResult;
 } {
-  const activeProducts = products.filter((p) => p.ativo);
+  // Respeita a hierarquia: Se a categoria estiver inativa/pausada, seus produtos não ficam disponíveis
+  const activeCategoryIds = categories ? new Set(categories.filter((c) => c.ativa).map((c) => c.id)) : null;
+  const activeProducts = products.filter((p) => {
+    if (!p.ativo) return false;
+    if (activeCategoryIds && !activeCategoryIds.has(p.categoriaId)) return false;
+    return true;
+  });
   const shiftStatus = getCurrentShiftStatus(shiftSettings, referenceDate);
 
   // Se o módulo de turnos estiver inativo ou estiver no modo 'normal', exibe todos os produtos ativos

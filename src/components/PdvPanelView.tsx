@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Order, OrderStatus, PaymentMethod, Product, Category, OrderItem, SelectedComplement, ComplementGroup } from '../types';
+import { Order, OrderStatus, PaymentMethod, Product, Category, OrderItem, SelectedComplement, ComplementGroup, Ingredient } from '../types';
 import { printOrderReceipt } from '../utils/printer';
 import { isOrderInCurrentShift, parseOrderDate } from './OrdersView';
 import { isScheduledOrderDueForPrep, getOrderDelayMinutes } from '../utils/orderUtils';
@@ -110,13 +110,26 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     }
   }, [shiftStatus.mode]);
 
+  const activeCategories = useMemo(() => {
+    return categories.filter((c) => c.ativa).sort((a, b) => a.display_order - b.display_order);
+  }, [categories]);
+
+  const activeCategoryIds = useMemo(() => {
+    return new Set(activeCategories.map((c) => c.id));
+  }, [activeCategories]);
+
   const pdvProducts = useMemo(() => {
     if (pdvMenuMode === 'especial') {
-      const { availableProducts } = getAvailableProductsForCurrentShift(products, settings.turno);
-      return availableProducts;
+      const { availableProducts } = getAvailableProductsForCurrentShift(
+        products,
+        settings.turno,
+        new Date(),
+        categories
+      );
+      return availableProducts.filter((p) => activeCategoryIds.has(p.categoriaId));
     }
-    return products;
-  }, [products, settings.turno, pdvMenuMode]);
+    return products.filter((p) => activeCategoryIds.has(p.categoriaId));
+  }, [products, settings.turno, pdvMenuMode, categories, activeCategoryIds]);
 
   // Draft Manual Orders State
   const [drafts, setDrafts] = useState<DraftOrder[]>([]);

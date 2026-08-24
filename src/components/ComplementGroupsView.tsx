@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import { ComplementGroup } from '../types';
+import { ToggleSwitch } from './ToggleSwitch';
 import { Plus, Edit2, Trash2, Layers, X, Check, DollarSign, Tag, AlertCircle, ShoppingBag } from 'lucide-react';
 
 interface ComplementGroupsViewProps {
@@ -198,31 +199,32 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
                       <h3 className="text-sm font-serif font-bold text-stone-900 leading-snug">{grp.nome}</h3>
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-1 justify-end">
-                    {grp.finalPedido && (
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300/80 flex items-center gap-1">
-                        <ShoppingBag size={11} className="text-amber-700" />
-                        Final do Pedido (Sacola)
-                      </span>
-                    )}
-                    {grp.obrigatorio ? (
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-50 text-rose-800 border border-rose-200/80">
-                        Obrigatório
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-stone-100 text-stone-600 border border-stone-200">
-                        Opcional
-                      </span>
-                    )}
-                    {grp.ativo ? (
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/80">
-                        Ativo
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-stone-100 text-stone-500 border border-stone-200">
-                        Inativo
-                      </span>
-                    )}
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <div className="flex flex-wrap gap-1 justify-end">
+                      {grp.finalPedido && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300/80 flex items-center gap-1">
+                          <ShoppingBag size={11} className="text-amber-700" />
+                          Final do Pedido
+                        </span>
+                      )}
+                      {grp.obrigatorio ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-50 text-rose-800 border border-rose-200/80">
+                          Obrigatório
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-stone-100 text-stone-600 border border-stone-200">
+                          Opcional
+                        </span>
+                      )}
+                    </div>
+                    <ToggleSwitch
+                      size="sm"
+                      checked={grp.ativo}
+                      onChange={() => saveComplementGroupWithItems({ ...grp, ativo: !grp.ativo }, groupIngredients)}
+                      labelOn="Grupo Ativo"
+                      labelOff="Pausado"
+                      title={grp.ativo ? 'Clique para pausar este grupo' : 'Clique para ativar este grupo'}
+                    />
                   </div>
                 </div>
 
@@ -310,27 +312,28 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
                         key={ing.id}
                         className="flex items-center justify-between p-2 rounded-lg bg-stone-50 border border-stone-200/80 text-xs hover:bg-white transition-colors"
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => updateIngredient({ ...ing, ativo: !ing.ativo })}
-                            title={ing.ativo ? 'Clique para desativar' : 'Clique para ativar'}
-                            className={`w-2 h-2 rounded-full shrink-0 cursor-pointer ${
-                              ing.ativo ? 'bg-emerald-500' : 'bg-stone-300'
-                            }`}
-                          />
+                        <div className="flex items-center gap-2 min-w-0 pr-2">
                           <span className={`font-medium truncate ${ing.ativo ? 'text-stone-900' : 'text-stone-400 line-through'}`}>
                             {ing.nome}
                           </span>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
                           {ing.precoAdicional > 0 ? (
-                            <span className="font-bold text-[#D94B2B] text-[11px]">
+                            <span className="font-bold text-[#D94B2B] text-[11px] shrink-0">
                               + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')}
                             </span>
                           ) : (
-                            <span className="text-stone-500 text-[11px] font-semibold">Grátis</span>
+                            <span className="text-stone-500 text-[10px] font-semibold shrink-0">Grátis</span>
                           )}
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <ToggleSwitch
+                            size="sm"
+                            checked={ing.ativo}
+                            onChange={() => updateIngredient({ ...ing, ativo: !ing.ativo })}
+                            labelOn="Ativo"
+                            labelOff="Pausado"
+                            title={ing.ativo ? 'Clique para pausar este item' : 'Clique para ativar este item'}
+                          />
                           <button
                             type="button"
                             onClick={() => {
@@ -338,7 +341,7 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
                                 deleteIngredient(ing.id);
                               }
                             }}
-                            className="text-stone-400 hover:text-rose-600 p-0.5 rounded transition-colors cursor-pointer"
+                            className="text-stone-400 hover:text-rose-600 p-1 rounded transition-colors cursor-pointer"
                             title="Remover Item"
                           >
                             <Trash2 size={13} />
