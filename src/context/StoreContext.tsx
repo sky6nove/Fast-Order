@@ -266,7 +266,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const isSyncingRef = useRef<boolean>(false);
   const isLocalSaveInProgressRef = useRef<boolean>(false);
   const hasInitializedServerRef = useRef<boolean>(false);
+  const isLocalDirtyRef = useRef<boolean>(false);
   const debounceTimerRef = useRef<any>(null);
+  const syncChannelRef = useRef<BroadcastChannel | null>(null);
+
+  // BroadcastChannel for instant zero-latency multi-tab sync in the browser
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        syncChannelRef.current = new BroadcastChannel('fastorder_store_channel');
+        syncChannelRef.current.onmessage = (event) => {
+          const payload = event.data;
+          if (payload?.type === 'STORE_SYNC' && payload.state) {
+            const s = payload.state;
+            if (s.settings) {
+              setSettings((prev) => ({ ...INITIAL_SETTINGS, ...prev, ...s.settings }));
+            }
+            if (Array.isArray(s.categories)) setCategories(s.categories);
+            if (Array.isArray(s.ingredients)) setIngredients(s.ingredients);
+            if (Array.isArray(s.complementGroups)) setComplementGroups(s.complementGroups);
+            if (Array.isArray(s.products)) setProducts(s.products);
+            if (Array.isArray(s.orders)) setOrders(s.orders);
+            if (Array.isArray(s.users)) setUsers(s.users);
+          }
+        };
+      } catch (e) {
+        console.warn('BroadcastChannel não disponível:', e);
+      }
+    }
+    return () => {
+      try {
+        syncChannelRef.current?.close();
+      } catch (e) {}
+    };
+  }, []);
 
   // Sync partial or full state to backend server
   const saveToServer = useCallback(
@@ -291,13 +324,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (data.updatedAt) {
             lastSyncTimestampRef.current = data.updatedAt;
           }
+          isLocalDirtyRef.current = false;
         }
+
+        // Broadcast to other open tabs on this browser
+        try {
+          syncChannelRef.current?.postMessage({
+            type: 'STORE_SYNC',
+            state: partialState,
+          });
+        } catch (e) {}
       } catch (err) {
         console.warn('Falha ao sincronizar dados com o servidor:', err);
       } finally {
         setTimeout(() => {
           isLocalSaveInProgressRef.current = false;
-        }, 600);
+        }, 500);
       }
     },
     []
@@ -319,15 +361,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
           if (isInitial || serverUpdated > lastSyncTimestampRef.current) {
             lastSyncTimestampRef.current = serverUpdated;
+            isLocalDirtyRef.current = false;
 
             if (s.settings) {
-              setSettings((prev) => {
-                const merged = { ...INITIAL_SETTINGS, ...prev, ...s.settings };
-                try {
-                  localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(merged));
-                } catch (e) {}
-                return merged;
-              });
+              const merged = { ...INITIAL_SETTINGS, ...s.settings };
+              setSettings(merged);
+              try {
+                localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(merged));
+              } catch (e) {}
             }
             if (Array.isArray(s.categories) && s.categories.length > 0) {
               setCategories(s.categories);
@@ -414,27 +455,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [fetchServerState]);
 
-  // Auto-sync mutations to server with debouncing
+  // Auto-sync local mutations to server with debouncing
   useEffect(() => {
     if (!hasInitializedServerRef.current) return;
-    if (isSyncingRef.current) return;
+    if (isSyncingRef.current || isLocalSaveInProgressRef.current) return;
+    if (!isLocalDirtyRef.current) return;
 
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     debounceTimerRef.current = setTimeout(() => {
-      saveToServer({
-        categories,
-        ingredients,
-        complementGroups,
-        products,
-        orders,
-        users,
-      });
-    }, 700);
+      if (isLocalDirtyRef.current) {
+        saveToServer({
+          categories,
+          ingredients,
+          complementGroups,
+          products,
+          orders,
+          users,
+          settings,
+        });
+      }
+    }, 600);
 
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     };
-  }, [categories, ingredients, complementGroups, products, orders, users, saveToServer]);
+  }, [categories, ingredients, complementGroups, products, orders, users, settings, saveToServer]);
 
   // Persist to localStorage safely
   useEffect(() => {
@@ -562,6 +607,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Category Actions
   const addCategory = (categoryData: Omit<Category, 'id'>) => {
+    isLocalDirtyRef.current = true;
     const newCat: Category = {
       ...categoryData,
       id: 'cat-' + Date.now(),
@@ -570,15 +616,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateCategory = (updated: Category) => {
+    isLocalDirtyRef.current = true;
     setCategories((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
   };
 
   const deleteCategory = (id: string) => {
+    isLocalDirtyRef.current = true;
     setCategories((prev) => prev.filter((c) => c.id !== id));
   };
 
   // Ingredient Actions
   const addIngredient = (data: Omit<Ingredient, 'id'>) => {
+    isLocalDirtyRef.current = true;
     const newIng: Ingredient = {
       ...data,
       id: 'ing-' + Date.now(),
@@ -587,15 +636,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateIngredient = (updated: Ingredient) => {
+    isLocalDirtyRef.current = true;
     setIngredients((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
   };
 
   const deleteIngredient = (id: string) => {
+    isLocalDirtyRef.current = true;
     setIngredients((prev) => prev.filter((i) => i.id !== id));
   };
 
   // Complement Group Actions
   const addComplementGroup = (data: Omit<ComplementGroup, 'id'>) => {
+    isLocalDirtyRef.current = true;
     const newGrp: ComplementGroup = {
       ...data,
       id: 'grp-' + Date.now(),
@@ -604,10 +656,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateComplementGroup = (updated: ComplementGroup) => {
+    isLocalDirtyRef.current = true;
     setComplementGroups((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
   };
 
   const deleteComplementGroup = (id: string) => {
+    isLocalDirtyRef.current = true;
     setComplementGroups((prev) => prev.filter((g) => g.id !== id));
     setIngredients((prev) => prev.filter((i) => i.grupoId !== id));
     setProducts((prev) =>
@@ -622,6 +676,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     groupData: { id?: string; nome: string; descricao?: string; minimo: number; maximo: number; obrigatorio: boolean; ativo: boolean; finalPedido?: boolean },
     items: Array<{ id?: string; nome: string; precoAdicional: number; ativo: boolean }>
   ) => {
+    isLocalDirtyRef.current = true;
     let groupId = groupData.id;
     if (!groupId) {
       groupId = 'grp-' + Date.now();
@@ -670,6 +725,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Product Actions
   const addProduct = (data: Omit<Product, 'id'>) => {
+    isLocalDirtyRef.current = true;
     const newProd: Product = {
       ...data,
       id: 'prod-' + Date.now(),
@@ -678,10 +734,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateProduct = (updated: Product) => {
+    isLocalDirtyRef.current = true;
     setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
   };
 
   const deleteProduct = (id: string) => {
+    isLocalDirtyRef.current = true;
     setProducts((prev) => prev.filter((p) => p.id !== id));
   };
 
@@ -712,6 +770,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       trocoPara?: string;
     }
   ): Order => {
+    isLocalDirtyRef.current = true;
     const now = new Date();
     const formattedDate = `${String(now.getDate()).padStart(2, '0')}/${String(
       now.getMonth() + 1
@@ -769,6 +828,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateOrderStatus = (orderId: string, status: OrderStatus, extraProps?: Partial<Order>) => {
+    isLocalDirtyRef.current = true;
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
@@ -785,6 +845,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const sendOrderToPanel = (orderId: string) => {
+    isLocalDirtyRef.current = true;
     playCallSound();
     setOrders((prev) =>
       prev.map((ord) => {
@@ -801,6 +862,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const confirmPayment = (orderId: string, formaPagamentoDetalhe: string) => {
+    isLocalDirtyRef.current = true;
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
@@ -945,6 +1007,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const addUser = (userData: Omit<AppUser, 'id' | 'criadoEm'>) => {
+    isLocalDirtyRef.current = true;
     const newUser: AppUser = {
       ...userData,
       id: `usr-${Date.now()}`,
@@ -955,6 +1018,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateUser = (id: string, updatedFields: Partial<AppUser>) => {
+    isLocalDirtyRef.current = true;
     setUsers((prev) =>
       prev.map((u) => {
         if (u.id === id) {
@@ -981,6 +1045,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return false;
     }
 
+    isLocalDirtyRef.current = true;
     setUsers((prev) => prev.filter((u) => u.id !== id));
     if (currentUser && currentUser.id === id) {
       logout();
@@ -996,10 +1061,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Settings Actions
   const updateSettings = (newSettings: Partial<StoreSettings>) => {
+    isLocalDirtyRef.current = true;
     setSettings((prev) => {
       const updated = { ...prev, ...newSettings };
       try {
         localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updated));
+      } catch (e) {}
+
+      // Broadcast immediately to other open tabs on this machine
+      try {
+        syncChannelRef.current?.postMessage({
+          type: 'STORE_SYNC',
+          state: { settings: updated },
+        });
       } catch (e) {}
 
       // Immediately push settings update to backend server
@@ -1013,6 +1087,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (d?.updatedAt) {
             lastSyncTimestampRef.current = d.updatedAt;
           }
+          isLocalDirtyRef.current = false;
         })
         .catch((e) => console.warn('Erro ao salvar configurações no servidor:', e));
 

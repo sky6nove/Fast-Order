@@ -20,17 +20,22 @@ if (!fs.existsSync(DATA_DIR)) {
 let storeState: any = null;
 let lastUpdated = Date.now();
 
-// Load initial state from disk if exists
-try {
-  if (fs.existsSync(STATE_FILE_PATH)) {
-    const raw = fs.readFileSync(STATE_FILE_PATH, 'utf-8');
-    storeState = JSON.parse(raw);
-    lastUpdated = storeState._updatedAt || Date.now();
-    console.log('Dados da loja carregados do armazenamento em disco com sucesso.');
+function loadStoreStateFromDisk() {
+  try {
+    if (fs.existsSync(STATE_FILE_PATH)) {
+      const raw = fs.readFileSync(STATE_FILE_PATH, 'utf-8');
+      storeState = JSON.parse(raw);
+      if (storeState?._updatedAt) {
+        lastUpdated = storeState._updatedAt;
+      }
+    }
+  } catch (err) {
+    console.warn('Não foi possível ler store_state.json:', err);
   }
-} catch (err) {
-  console.warn('Não foi possível ler store_state.json, iniciando vazio:', err);
 }
+
+// Load initial state from disk if exists
+loadStoreStateFromDisk();
 
 // Helper to save state to disk safely
 async function saveStoreStateToDisk() {
@@ -58,10 +63,21 @@ async function startServer() {
 
   // API Endpoint to get the global store state
   app.get('/api/store/state', (req, res) => {
+    loadStoreStateFromDisk();
     res.json({
       success: true,
       hasData: !!storeState,
       state: storeState || null,
+      updatedAt: lastUpdated,
+    });
+  });
+
+  // API Endpoint to get settings specifically
+  app.get('/api/store/settings', (req, res) => {
+    loadStoreStateFromDisk();
+    res.json({
+      success: true,
+      settings: storeState?.settings || null,
       updatedAt: lastUpdated,
     });
   });

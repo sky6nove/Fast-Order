@@ -584,21 +584,69 @@ export const SettingsView: React.FC = () => {
     if (settings.nomeLoja !== undefined) setNomeLoja(settings.nomeLoja);
     if (settings.enderecoLoja !== undefined) setEnderecoLoja(settings.enderecoLoja);
     if (settings.telefoneLoja !== undefined) setTelefoneLoja(settings.telefoneLoja);
+    if (settings.mercadoPagoToken !== undefined) setMercadoPagoToken(settings.mercadoPagoToken);
+    if (settings.whatsappAtivo !== undefined) setWhatsappAtivo(settings.whatsappAtivo);
+    if (settings.evolutionApiUrl !== undefined) setEvolutionApiUrl(settings.evolutionApiUrl);
+    if (settings.evolutionApiKey !== undefined) setEvolutionApiKey(settings.evolutionApiKey);
+    if (settings.evolutionInstance !== undefined) setEvolutionInstance(settings.evolutionInstance);
+
+    if (settings.permitirPreparoAntesPagamento !== undefined) setPermitirPreparoAntesPagamento(settings.permitirPreparoAntesPagamento);
+    if (settings.tempoPreparoMinutos !== undefined) setTempoPreparoMinutos(settings.tempoPreparoMinutos);
+    if (settings.caixaAceitaPix !== undefined) setCaixaAceitaPix(settings.caixaAceitaPix);
+    if (settings.caixaAceitaDinheiro !== undefined) setCaixaAceitaDinheiro(settings.caixaAceitaDinheiro);
+    if (settings.caixaAceitaCredito !== undefined) setCaixaAceitaCredito(settings.caixaAceitaCredito);
+    if (settings.caixaAceitaDebito !== undefined) setCaixaAceitaDebito(settings.caixaAceitaDebito);
+
+    if (settings.totemAceitaPix !== undefined) setTotemAceitaPix(settings.totemAceitaPix);
+    if (settings.totemAceitaPagarNoCaixa !== undefined) setTotemAceitaPagarNoCaixa(settings.totemAceitaPagarNoCaixa);
+    if (settings.totemTempoInatividadeMinutos !== undefined) setTotemTempoInatividadeMinutos(settings.totemTempoInatividadeMinutos);
+
     if (settings.totemToken !== undefined) setTotemToken(settings.totemToken);
     if (settings.cozinhaToken !== undefined) setCozinhaToken(settings.cozinhaToken);
     if (settings.painelToken !== undefined) setPainelToken(settings.painelToken);
     if (settings.deliveryToken !== undefined) setDeliveryToken(settings.deliveryToken);
-  }, [
-    settings.logoUrl,
-    settings.bannerUrl,
-    settings.nomeLoja,
-    settings.enderecoLoja,
-    settings.telefoneLoja,
-    settings.totemToken,
-    settings.cozinhaToken,
-    settings.painelToken,
-    settings.deliveryToken,
-  ]);
+
+    if (settings.deliveryAceitaPix !== undefined) setDeliveryAceitaPix(settings.deliveryAceitaPix);
+    if (settings.deliveryAceitaDinheiro !== undefined) setDeliveryAceitaDinheiro(settings.deliveryAceitaDinheiro);
+    if (settings.deliveryAceitaCredito !== undefined) setDeliveryAceitaCredito(settings.deliveryAceitaCredito);
+    if (settings.deliveryAceitaDebito !== undefined) setDeliveryAceitaDebito(settings.deliveryAceitaDebito);
+    if (settings.deliveryModoRetiradaAtivo !== undefined) setDeliveryModoRetiradaAtivo(settings.deliveryModoRetiradaAtivo);
+    if (settings.autoPreencherEndereco !== undefined) setAutoPreencherEndereco(settings.autoPreencherEndereco);
+    if (settings.pdvAdicionarSemVariacaoUmClique !== undefined) setPdvAdicionarSemVariacaoUmClique(settings.pdvAdicionarSemVariacaoUmClique);
+    if (settings.pdvBuscarClientePorNomeEmBranco !== undefined) setPdvBuscarClientePorNomeEmBranco(settings.pdvBuscarClientePorNomeEmBranco);
+    if (settings.regraCalculoMeiaMeia !== undefined) setRegraCalculoMeiaMeia(settings.regraCalculoMeiaMeia);
+    if (settings.deliveryTaxaFixa !== undefined) setDeliveryTaxaFixa(settings.deliveryTaxaFixa);
+    if (settings.deliveryTempoEstimado !== undefined) setDeliveryTempoEstimado(settings.deliveryTempoEstimado);
+    if (settings.deliveryAceitaAgendamento !== undefined) setDeliveryAceitaAgendamento(settings.deliveryAceitaAgendamento);
+    if (settings.deliveryMinutosAposAberto !== undefined) setDeliveryMinutosAposAberto(settings.deliveryMinutosAposAberto);
+    if (settings.deliveryMinutosAntesFechar !== undefined) setDeliveryMinutosAntesFechar(settings.deliveryMinutosAntesFechar);
+    if (settings.deliveryTiers !== undefined && settings.deliveryTiers.length > 0) setDeliveryTiers(settings.deliveryTiers);
+
+    if (settings.impressoras?.totem) {
+      if (settings.impressoras.totem.modo !== undefined) setTotemModo(settings.impressoras.totem.modo);
+      if (settings.impressoras.totem.impressora !== undefined) setTotemImpressora(settings.impressoras.totem.impressora);
+    }
+    if (settings.impressoras?.pedidos) {
+      if (settings.impressoras.pedidos.modo !== undefined) setPedidosModo(settings.impressoras.pedidos.modo);
+      if (settings.impressoras.pedidos.impressora !== undefined) setPedidosImpressora(settings.impressoras.pedidos.impressora);
+      if (settings.impressoras.pedidos.imprimirAutoPdv !== undefined) setPedidosImprimirAutoPdv(settings.impressoras.pedidos.imprimirAutoPdv);
+    }
+    if (settings.impressoras?.cozinha) {
+      if (settings.impressoras.cozinha.modo !== undefined) setCozinhaModo(settings.impressoras.cozinha.modo);
+      if (settings.impressoras.cozinha.impressora !== undefined) setCozinhaImpressora(settings.impressoras.cozinha.impressora);
+      if (settings.impressoras.cozinha.ocultarValores !== undefined) setCozinhaOcultarValores(settings.impressoras.cozinha.ocultarValores);
+      if (settings.impressoras.cozinha.alertaSonoro !== undefined) setCozinhaAlertaSonoro(settings.impressoras.cozinha.alertaSonoro);
+    }
+
+    if (settings.turno) {
+      if (settings.turno.ativo !== undefined) setTurnoAtivo(settings.turno.ativo);
+      if (settings.turno.horarioInicio !== undefined) setHorarioInicio(settings.turno.horarioInicio);
+      if (settings.turno.horarioFim !== undefined) setHorarioFim(settings.turno.horarioFim);
+      if (settings.turno.diasSemana !== undefined) setDiasSemana(settings.turno.diasSemana);
+      if (settings.turno.turnos !== undefined && settings.turno.turnos.length > 0) setTurnos(settings.turno.turnos);
+      if (settings.turno.pausasProgramadas !== undefined) setPausasProgramadas(settings.turno.pausasProgramadas);
+    }
+  }, [settings]);
 
   const compressImage = (file: File, maxWidth: number, maxHeight: number, quality = 0.85): Promise<string> => {
     return new Promise((resolve) => {
