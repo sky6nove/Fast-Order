@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { Sidebar } from './components/Sidebar';
 import { DashboardView } from './components/DashboardView';
@@ -15,7 +15,8 @@ import { DeliveryView } from './components/DeliveryView';
 import { PdvPanelView } from './components/PdvPanelView';
 import { LoginView } from './components/LoginView';
 import { SystemPermission } from './types';
-import { ShieldAlert, ArrowLeft } from 'lucide-react';
+import { ShieldAlert, ArrowLeft, Lock, KeyRound, Monitor, ChefHat, Bell, Bike } from 'lucide-react';
+import { checkOperationalTokenAccess } from './utils/securityTokens';
 
 const AccessDeniedView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   return (
@@ -38,8 +39,60 @@ const AccessDeniedView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   );
 };
 
+const InvalidOperationalTokenView: React.FC<{
+  moduleName?: string;
+  error?: string;
+  onGoToLogin: () => void;
+}> = ({ moduleName, error, onGoToLogin }) => {
+  return (
+    <div className="min-h-screen w-full bg-[#18181B] flex flex-col items-center justify-center p-6 text-center select-none">
+      <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mb-4 shadow-lg ring-4 ring-amber-500/10">
+        <Lock size={34} />
+      </div>
+      <h2 className="text-2xl font-serif font-bold text-white mb-2">
+        Terminal Protegido por Link Seguro
+      </h2>
+      <p className="text-sm text-stone-300 max-w-lg mb-3 leading-relaxed">
+        {moduleName
+          ? `O terminal ${moduleName} não exige usuário e senha, mas só pode ser acessado através de seu link exclusivo com token complexo.`
+          : 'Esta estação operacional não exige login e senha, mas requer um link com token de segurança complexo para evitar acessos indevidos.'}
+      </p>
+      {error && (
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-red-950/60 border border-red-800/80 text-red-300 text-xs font-semibold mb-6">
+          <ShieldAlert size={14} className="shrink-0 text-red-400" />
+          <span>{error}</span>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <button
+          onClick={onGoToLogin}
+          className="inline-flex items-center gap-2 bg-[#D94B2B] hover:bg-[#b83b1e] text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer shadow-md"
+        >
+          <KeyRound size={16} />
+          <span>Fazer Login Administrativo</span>
+        </button>
+        <button
+          onClick={() => {
+            if (typeof window !== 'undefined') {
+              window.location.href = window.location.origin + window.location.pathname;
+            }
+          }}
+          className="inline-flex items-center gap-2 bg-stone-800 hover:bg-stone-700 text-stone-200 px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer border border-stone-700"
+        >
+          <ArrowLeft size={16} />
+          <span>Ir para Início</span>
+        </button>
+      </div>
+      <p className="text-[11px] text-stone-500 max-w-md mt-6">
+        💡 O administrador pode copiar o link seguro completo deste terminal acessando <strong>Configurações &gt; Links de Acesso Seguro</strong> no painel.
+      </p>
+    </div>
+  );
+};
+
 const MainAppContent: React.FC = () => {
-  const { currentUser, activeTab, setActiveTab, hasPermission } = useStore();
+  const { currentUser, activeTab, setActiveTab, hasPermission, settings } = useStore();
+  const [forceAdminLoginMode, setForceAdminLoginMode] = useState(false);
 
   const handleBackToAdmin = () => {
     if (typeof window !== 'undefined' && window.history.length > 1) {
@@ -49,12 +102,48 @@ const MainAppContent: React.FC = () => {
     }
   };
 
-  // If not logged in, render the Login view
-  if (!currentUser) {
-    return <LoginView />;
+  // 1. Check if the current URL contains a direct operational token route (Totem, Cozinha, Painel, Delivery)
+  const tokenAccess = checkOperationalTokenAccess(settings);
+
+  if (tokenAccess.isOperationalRoute && !forceAdminLoginMode) {
+    if (tokenAccess.isValid && tokenAccess.module) {
+      // Valid complex token provided! Render operational view directly with NO user/password requirement
+      if (tokenAccess.module === 'totem') {
+        return <TotemView onBackToAdmin={() => setForceAdminLoginMode(true)} />;
+      }
+      if (tokenAccess.module === 'cozinha') {
+        return <CozinhaView onBackToAdmin={() => setForceAdminLoginMode(true)} />;
+      }
+      if (tokenAccess.module === 'painel') {
+        return <CallPanelView onBackToAdmin={() => setForceAdminLoginMode(true)} />;
+      }
+      if (tokenAccess.module === 'delivery') {
+        return <DeliveryView onBackToAdmin={() => setForceAdminLoginMode(true)} />;
+      }
+    } else {
+      // Direct token access attempted, but token is missing, invalid or expired
+      const moduleTitles: Record<string, string> = {
+        totem: 'Totem de Autoatendimento',
+        cozinha: 'Painel da Cozinha (KDS)',
+        painel: 'Painel de Chamada de Senhas',
+        delivery: 'Cardápio Delivery para Clientes',
+      };
+      return (
+        <InvalidOperationalTokenView
+          moduleName={tokenAccess.module ? moduleTitles[tokenAccess.module] : undefined}
+          error={tokenAccess.error}
+          onGoToLogin={() => setForceAdminLoginMode(true)}
+        />
+      );
+    }
   }
 
-  // Fullscreen Operational Views (Totem, Kitchen, Call Panel, Delivery Menu, POS Panel)
+  // 2. If not logged in, render the Login view
+  if (!currentUser || forceAdminLoginMode) {
+    return <LoginView onLoginSuccess={() => setForceAdminLoginMode(false)} />;
+  }
+
+  // 3. Fullscreen Operational Views from inside the authenticated admin panel
   if (activeTab === 'totem') {
     if (!hasPermission('totem')) return <AccessDeniedView onBack={handleBackToAdmin} />;
     return <TotemView onBackToAdmin={handleBackToAdmin} />;
@@ -80,8 +169,7 @@ const MainAppContent: React.FC = () => {
     return <PdvPanelView onBackToAdmin={handleBackToAdmin} />;
   }
 
-  // Admin Portal Layout with Sidebar
-  // Determine if active tab is permitted
+  // 4. Admin Portal Layout with Sidebar
   const checkTabPermission = (tab: string): boolean => {
     if (tab === 'dashboard') return hasPermission('dashboard');
     if (tab === 'desempenho') return hasPermission('desempenho');

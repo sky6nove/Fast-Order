@@ -42,6 +42,14 @@ import {
   Download,
   AlertTriangle,
   FileJson,
+  KeyRound,
+  Lock,
+  ShieldCheck,
+  Monitor,
+  Bell,
+  Bike,
+  Copy,
+  ExternalLink,
 } from 'lucide-react';
 import {
   TotemPrinterSettings,
@@ -52,6 +60,7 @@ import {
   DeliveryRadiusTier,
 } from '../types';
 import { DEFAULT_DELIVERY_TIERS } from '../data/initialData';
+import { generateSecureToken, getOperationalUrl, OperationalModule } from '../utils/securityTokens';
 
 const SAMPLE_LOGOS = [
   { label: 'Hambúrguer', url: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=300&auto=format&fit=crop&q=80' },
@@ -107,6 +116,13 @@ export const SettingsView: React.FC = () => {
   const [totemTempoInatividadeMinutos, setTotemTempoInatividadeMinutos] = useState<number>(
     settings.totemTempoInatividadeMinutos ?? 4
   );
+
+  // Operational Security Tokens (Totem, Cozinha, Painel, Delivery)
+  const [totemToken, setTotemToken] = useState(settings.totemToken || 'ttm_8f93a7c2b5e1d4a0f6b3c9e2d5a8');
+  const [cozinhaToken, setCozinhaToken] = useState(settings.cozinhaToken || 'kds_7e1b4c9a2f6d8b0c5e3f1a7b9c2');
+  const [painelToken, setPainelToken] = useState(settings.painelToken || 'pnl_3a9f2b8c7d1e5a0f4b6c9d2e5a7');
+  const [deliveryToken, setDeliveryToken] = useState(settings.deliveryToken || 'dlv_6b4c8e2a0f1d9e5b7c3a1f4e5b8');
+  const [copiedLinkKey, setCopiedLinkKey] = useState<string | null>(null);
 
   // Delivery Settings State
   const [deliveryAceitaPix, setDeliveryAceitaPix] = useState(settings.deliveryAceitaPix ?? true);
@@ -467,6 +483,7 @@ export const SettingsView: React.FC = () => {
 
   // Accordion Collapse state
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    links_seguros: true,
     loja: false,
     entrega: true,
     caixa_cozinha: false,
@@ -485,6 +502,7 @@ export const SettingsView: React.FC = () => {
 
   const expandAll = () => {
     setOpenSections({
+      links_seguros: true,
       loja: true,
       entrega: true,
       caixa_cozinha: true,
@@ -497,6 +515,7 @@ export const SettingsView: React.FC = () => {
 
   const collapseAll = () => {
     setOpenSections({
+      links_seguros: false,
       loja: false,
       entrega: false,
       caixa_cozinha: false,
@@ -505,6 +524,55 @@ export const SettingsView: React.FC = () => {
       integracoes: false,
       banco_dados: false,
     });
+  };
+
+  const handleCopyOperationalLink = (moduleKey: OperationalModule, token: string) => {
+    const url = getOperationalUrl(moduleKey, token);
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(url);
+    }
+    setCopiedLinkKey(moduleKey);
+    setTimeout(() => setCopiedLinkKey(null), 2500);
+  };
+
+  const handleRegenerateOperationalToken = (moduleKey: OperationalModule) => {
+    const prefixMap: Record<OperationalModule, 'ttm' | 'kds' | 'pnl' | 'dlv'> = {
+      totem: 'ttm',
+      cozinha: 'kds',
+      painel: 'pnl',
+      delivery: 'dlv',
+    };
+    const labelMap: Record<OperationalModule, string> = {
+      totem: 'Totem de Autoatendimento',
+      cozinha: 'Display da Cozinha (KDS)',
+      painel: 'Painel de Chamada de Senhas',
+      delivery: 'Cardápio Delivery para Clientes',
+    };
+
+    if (
+      confirm(
+        `Atenção: Ao regerar o token do ${labelMap[moduleKey]}, o link anterior deste terminal deixará de funcionar imediatamente para garantir a segurança. Deseja gerar uma nova chave complexa agora?`
+      )
+    ) {
+      const newToken = generateSecureToken(prefixMap[moduleKey]);
+      if (moduleKey === 'totem') setTotemToken(newToken);
+      if (moduleKey === 'cozinha') setCozinhaToken(newToken);
+      if (moduleKey === 'painel') setPainelToken(newToken);
+      if (moduleKey === 'delivery') setDeliveryToken(newToken);
+
+      updateSettings({
+        [`${moduleKey}Token`]: newToken,
+      });
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 2000);
+    }
+  };
+
+  const handleOpenOperationalTab = (moduleKey: OperationalModule, token: string) => {
+    const url = getOperationalUrl(moduleKey, token);
+    if (typeof window !== 'undefined') {
+      window.open(url, '_blank');
+    }
   };
 
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -516,7 +584,21 @@ export const SettingsView: React.FC = () => {
     if (settings.nomeLoja !== undefined) setNomeLoja(settings.nomeLoja);
     if (settings.enderecoLoja !== undefined) setEnderecoLoja(settings.enderecoLoja);
     if (settings.telefoneLoja !== undefined) setTelefoneLoja(settings.telefoneLoja);
-  }, [settings.logoUrl, settings.bannerUrl, settings.nomeLoja, settings.enderecoLoja, settings.telefoneLoja]);
+    if (settings.totemToken !== undefined) setTotemToken(settings.totemToken);
+    if (settings.cozinhaToken !== undefined) setCozinhaToken(settings.cozinhaToken);
+    if (settings.painelToken !== undefined) setPainelToken(settings.painelToken);
+    if (settings.deliveryToken !== undefined) setDeliveryToken(settings.deliveryToken);
+  }, [
+    settings.logoUrl,
+    settings.bannerUrl,
+    settings.nomeLoja,
+    settings.enderecoLoja,
+    settings.telefoneLoja,
+    settings.totemToken,
+    settings.cozinhaToken,
+    settings.painelToken,
+    settings.deliveryToken,
+  ]);
 
   const compressImage = (file: File, maxWidth: number, maxHeight: number, quality = 0.85): Promise<string> => {
     return new Promise((resolve) => {
@@ -614,6 +696,10 @@ export const SettingsView: React.FC = () => {
       totemAceitaPix,
       totemAceitaPagarNoCaixa,
       totemTempoInatividadeMinutos: Number(totemTempoInatividadeMinutos) || 4,
+      totemToken,
+      cozinhaToken,
+      painelToken,
+      deliveryToken,
       deliveryAceitaPix,
       deliveryAceitaDinheiro,
       deliveryAceitaCredito,
@@ -705,6 +791,308 @@ export const SettingsView: React.FC = () => {
       </div>
 
       <form onSubmit={handleSave} className="space-y-4">
+        {/* Section 0: Links Seguros de Acesso Direto (Sem Senha / Tokens Complexos) */}
+        <div className="bg-white rounded-xl border border-stone-200/90 overflow-hidden shadow-2xs transition-all">
+          <button
+            type="button"
+            onClick={() => toggleSection('links_seguros')}
+            className="w-full text-left p-5 flex items-center justify-between hover:bg-[#FAF8F5] transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0 shadow-2xs">
+                <ShieldCheck size={20} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-serif font-bold text-stone-900">Links Seguros de Acesso Direto (Sem Senha)</h2>
+                  <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md border border-emerald-300/60">
+                    Tokens Complexos
+                  </span>
+                </div>
+                <p className="text-xs text-stone-500">
+                  Totem, Cozinha, Painel de Chamada e Cardápio Delivery protegidos contra ataques com tokens únicos
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md hidden sm:inline-block">
+                4 Terminais Operacionais
+              </span>
+              <div className="w-8 h-8 rounded-lg border border-stone-200 flex items-center justify-center text-stone-500 bg-white">
+                {openSections.links_seguros ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </div>
+            </div>
+          </button>
+
+          {openSections.links_seguros && (
+            <div className="p-6 pt-2 border-t border-stone-100 space-y-6">
+              <div className="p-4 rounded-xl bg-stone-50 border border-stone-200/80 flex items-start gap-3 text-xs text-stone-700 leading-relaxed">
+                <Lock size={18} className="text-stone-500 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-stone-900 mb-1">
+                    Como funciona o Acesso Seguro por Tokens Complexos:
+                  </p>
+                  <p className="text-stone-600">
+                    Os terminais operacionais (Totem de autoatendimento, monitor da Cozinha, smart TV do Painel de Chamada e o Cardápio Delivery para clientes) <strong>não necessitam de usuário e senha</strong>. Eles utilizam links com <strong>tokens criptográficos longos e não-adivinháveis</strong>. Dessa forma, você pode fixar as telas em tablets, smart TVs ou enviar aos clientes no WhatsApp sem expor o sistema a ataques e sem operadores precisarem digitar senhas em locais públicos.
+                  </p>
+                </div>
+              </div>
+
+              {/* Grid of 4 Terminal Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* 1. Totem de Autoatendimento */}
+                <div className="bg-[#FAF8F5] border border-stone-200 rounded-xl p-4 flex flex-col justify-between space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-[#D94B2B]/10 text-[#D94B2B] flex items-center justify-center">
+                        <Monitor size={17} />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-bold text-stone-900">Totem de Autoatendimento</h4>
+                        <p className="text-[11px] text-stone-500">Para tablets e quiosques de atendimento na loja</p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/70 border border-emerald-200 px-2 py-0.5 rounded">
+                      Ativo
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold uppercase text-stone-500 tracking-wider">
+                      Link Seguro do Totem
+                    </label>
+                    <div className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-lg p-1.5 px-2.5">
+                      <input
+                        type="text"
+                        readOnly
+                        value={getOperationalUrl('totem', totemToken)}
+                        className="w-full text-xs text-stone-600 bg-transparent outline-none select-all font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-200/60">
+                    <button
+                      type="button"
+                      onClick={() => handleRegenerateOperationalToken('totem')}
+                      className="text-[11px] font-medium text-stone-500 hover:text-red-600 transition-colors flex items-center gap-1 cursor-pointer"
+                      title="Invalidar link atual e gerar novo token"
+                    >
+                      <RefreshCw size={12} />
+                      <span>Regerar Token</span>
+                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyOperationalLink('totem', totemToken)}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-white hover:bg-stone-100 border border-stone-300 rounded-lg text-stone-700 transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
+                      >
+                        {copiedLinkKey === 'totem' ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                        <span>{copiedLinkKey === 'totem' ? 'Copiado!' : 'Copiar Link'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenOperationalTab('totem', totemToken)}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-[#D94B2B] hover:bg-[#b83b1e] text-white rounded-lg transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
+                      >
+                        <ExternalLink size={13} />
+                        <span>Abrir</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Cozinha KDS */}
+                <div className="bg-[#FAF8F5] border border-stone-200 rounded-xl p-4 flex flex-col justify-between space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center">
+                        <ChefHat size={17} />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-bold text-stone-900">Display da Cozinha (KDS)</h4>
+                        <p className="text-[11px] text-stone-500">Para monitores ou smart TVs de preparo</p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/70 border border-emerald-200 px-2 py-0.5 rounded">
+                      Ativo
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold uppercase text-stone-500 tracking-wider">
+                      Link Seguro da Cozinha
+                    </label>
+                    <div className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-lg p-1.5 px-2.5">
+                      <input
+                        type="text"
+                        readOnly
+                        value={getOperationalUrl('cozinha', cozinhaToken)}
+                        className="w-full text-xs text-stone-600 bg-transparent outline-none select-all font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-200/60">
+                    <button
+                      type="button"
+                      onClick={() => handleRegenerateOperationalToken('cozinha')}
+                      className="text-[11px] font-medium text-stone-500 hover:text-red-600 transition-colors flex items-center gap-1 cursor-pointer"
+                      title="Invalidar link atual e gerar novo token"
+                    >
+                      <RefreshCw size={12} />
+                      <span>Regerar Token</span>
+                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyOperationalLink('cozinha', cozinhaToken)}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-white hover:bg-stone-100 border border-stone-300 rounded-lg text-stone-700 transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
+                      >
+                        {copiedLinkKey === 'cozinha' ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                        <span>{copiedLinkKey === 'cozinha' ? 'Copiado!' : 'Copiar Link'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenOperationalTab('cozinha', cozinhaToken)}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-lg transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
+                      >
+                        <ExternalLink size={13} />
+                        <span>Abrir</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Painel de Chamada de Senhas */}
+                <div className="bg-[#FAF8F5] border border-stone-200 rounded-xl p-4 flex flex-col justify-between space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
+                        <Bell size={17} />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-bold text-stone-900">Painel de Chamada de Senhas</h4>
+                        <p className="text-[11px] text-stone-500">Para TV do salão e retirada de pedidos</p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/70 border border-emerald-200 px-2 py-0.5 rounded">
+                      Ativo
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold uppercase text-stone-500 tracking-wider">
+                      Link Seguro do Painel
+                    </label>
+                    <div className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-lg p-1.5 px-2.5">
+                      <input
+                        type="text"
+                        readOnly
+                        value={getOperationalUrl('painel', painelToken)}
+                        className="w-full text-xs text-stone-600 bg-transparent outline-none select-all font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-200/60">
+                    <button
+                      type="button"
+                      onClick={() => handleRegenerateOperationalToken('painel')}
+                      className="text-[11px] font-medium text-stone-500 hover:text-red-600 transition-colors flex items-center gap-1 cursor-pointer"
+                      title="Invalidar link atual e gerar novo token"
+                    >
+                      <RefreshCw size={12} />
+                      <span>Regerar Token</span>
+                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyOperationalLink('painel', painelToken)}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-white hover:bg-stone-100 border border-stone-300 rounded-lg text-stone-700 transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
+                      >
+                        {copiedLinkKey === 'painel' ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                        <span>{copiedLinkKey === 'painel' ? 'Copiado!' : 'Copiar Link'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenOperationalTab('painel', painelToken)}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
+                      >
+                        <ExternalLink size={13} />
+                        <span>Abrir</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Cardápio Delivery para Clientes */}
+                <div className="bg-[#FAF8F5] border border-stone-200 rounded-xl p-4 flex flex-col justify-between space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                        <Bike size={17} />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-bold text-stone-900">Cardápio Delivery para Clientes</h4>
+                        <p className="text-[11px] text-stone-500">Para WhatsApp, Instagram, QR Codes e pedidos online</p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/70 border border-emerald-200 px-2 py-0.5 rounded">
+                      Ativo
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold uppercase text-stone-500 tracking-wider">
+                      Link Seguro do Cardápio Delivery
+                    </label>
+                    <div className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-lg p-1.5 px-2.5">
+                      <input
+                        type="text"
+                        readOnly
+                        value={getOperationalUrl('delivery', deliveryToken)}
+                        className="w-full text-xs text-stone-600 bg-transparent outline-none select-all font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-200/60">
+                    <button
+                      type="button"
+                      onClick={() => handleRegenerateOperationalToken('delivery')}
+                      className="text-[11px] font-medium text-stone-500 hover:text-red-600 transition-colors flex items-center gap-1 cursor-pointer"
+                      title="Invalidar link atual e gerar novo token"
+                    >
+                      <RefreshCw size={12} />
+                      <span>Regerar Token</span>
+                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyOperationalLink('delivery', deliveryToken)}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-white hover:bg-stone-100 border border-stone-300 rounded-lg text-stone-700 transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
+                      >
+                        {copiedLinkKey === 'delivery' ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                        <span>{copiedLinkKey === 'delivery' ? 'Copiado!' : 'Copiar Link'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenOperationalTab('delivery', deliveryToken)}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
+                      >
+                        <ExternalLink size={13} />
+                        <span>Abrir</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Section 1: Dados da Loja */}
         <div className="bg-white rounded-xl border border-stone-200/90 overflow-hidden shadow-2xs transition-all">
           <button

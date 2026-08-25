@@ -263,7 +263,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   const [addressCep, setAddressCep] = useState('');
   const [addressComplemento, setAddressComplemento] = useState('');
   const [cepLoading, setCepLoading] = useState(false);
-  const [isDetailedAddressOpen, setIsDetailedAddressOpen] = useState(false);
+  const [isDetailedAddressOpen, setIsDetailedAddressOpen] = useState(true);
   const [isFeeCalculated, setIsFeeCalculated] = useState(false);
   const [isCalculatingFee, setIsCalculatingFee] = useState(false);
   const [preciseDistanceKm, setPreciseDistanceKm] = useState<number | null>(null);
@@ -848,12 +848,11 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     }
 
     if (orderType === 'delivery') {
-      const hasFull = fullAddress.trim().length > 0;
       const hasDetailed = addressRua.trim().length > 0 && addressNumero.trim().length > 0 && addressBairro.trim().length > 0;
       const hasSaved = Boolean(previousOrderForWhatsapp) || isSavedAddressConfirmed;
 
-      if (!hasFull && !hasDetailed && !hasSaved) {
-        setCheckoutError('Por favor, informe seu endereço de entrega (no campo "Endereço Completo" ou preencha Rua, Número e Bairro).');
+      if (!hasDetailed && !hasSaved) {
+        setCheckoutError('Por favor, informe seu endereço de entrega (Rua, Número e Bairro).');
         setCheckoutStep('details');
         return;
       }
@@ -862,13 +861,6 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         setCheckoutError(
           `Infelizmente a loja não realiza entregas nessa região (distância estimada: ${radiusInfo.distanceKm} km, raio máximo: ${radiusInfo.maxTierKm} km). Escolha "Retirar na Loja" ou informe outro endereço.`
         );
-        setCheckoutStep('details');
-        return;
-      }
-
-      if (!noComplemento && !addressComplemento.trim()) {
-        setInvalidComplemento(true);
-        setCheckoutError('Por favor, informe o complemento (ex: Apto, Casa 2, Fundos) ou marque a opção "Sem Complemento".');
         setCheckoutStep('details');
         return;
       }
@@ -2283,136 +2275,6 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                         }`}
                       />
                     </div>
-
-                    {orderType === 'delivery' && (
-                      <div className="pt-1">
-                        <label className="block text-xs font-bold text-stone-900 uppercase tracking-wider mb-1 flex items-center justify-between flex-wrap gap-1">
-                          <span className="flex items-center gap-1.5 text-amber-950">
-                            <MapPin size={14} className="text-[#D94B2B]" />
-                            Endereço Completo (Digitação Direta / Busca no Mapa)
-                          </span>
-                          {invalidAddress ? (
-                            <span className="text-[10px] font-black text-red-600 bg-red-100 px-2 py-0.5 rounded border border-red-300 flex items-center gap-1 animate-pulse">
-                              <AlertCircle size={11} /> Endereço Obrigatório
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200">
-                              Praticidade Total
-                            </span>
-                          )}
-                        </label>
-                        <input
-                          id="input-full-address"
-                          type="text"
-                          value={fullAddress}
-                          onChange={(e) => {
-                            setFullAddress(e.target.value);
-                            if (e.target.value.trim()) {
-                              setInvalidAddress(false);
-                            }
-                          }}
-                          placeholder="Digite seu endereço inteiro (ex: Av. Ana Costa, 123, Gonzaga, Santos - SP)"
-                          className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-bold text-stone-900 focus:outline-none shadow-2xs transition-all ${
-                            invalidAddress
-                              ? 'border-2 border-red-600 bg-red-50/50 ring-4 ring-red-400/30 text-red-950'
-                              : 'border-2 border-amber-400 bg-amber-50/40 focus:ring-2 focus:ring-amber-500 focus:bg-white'
-                          }`}
-                        />
-                        {invalidAddress ? (
-                          <p className="text-[11px] font-extrabold text-red-600 mt-1 flex items-center gap-1 leading-tight">
-                            <AlertCircle size={13} className="shrink-0" />
-                            <span>Informe seu endereço completo acima ou preencha o Endereço Detalhado abaixo.</span>
-                          </p>
-                        ) : (
-                          <p className="text-[10px] text-stone-500 mt-1 leading-tight">
-                            💡 <strong>Facilidade:</strong> Se digitar seu endereço completo aqui, os campos detalhados de Rua, Número e Bairro abaixo <u>não serão mais obrigatórios</u>!
-                          </p>
-                        )}
-
-                        {/* Complemento Obrigatório com Checkbox Sem Complemento */}
-                        <div className="mt-3 pt-3 border-t border-stone-200/80">
-                          <label className="block text-xs font-bold text-stone-900 uppercase tracking-wider mb-1.5 flex items-center justify-between flex-wrap gap-1">
-                            <span className="flex items-center gap-1.5 text-stone-900">
-                              <Home size={14} className="text-amber-600" />
-                              <span>Complemento</span>
-                              <span className="text-red-600 font-extrabold">*</span>
-                              <span className="text-[10px] text-stone-500 font-normal lowercase">(apto, casa 2, bloco, fundos, etc.)</span>
-                            </span>
-                            {noComplemento ? (
-                              <span className="text-[10px] font-bold text-stone-700 bg-stone-200/80 px-2 py-0.5 rounded border border-stone-300">
-                                Marcado: Sem Complemento
-                              </span>
-                            ) : invalidComplemento && !addressComplemento.trim() ? (
-                              <span className="text-[10px] font-black text-red-600 bg-red-100 px-2 py-0.5 rounded border border-red-300 flex items-center gap-1 animate-pulse">
-                                <AlertCircle size={11} /> Complemento Obrigatório
-                              </span>
-                            ) : null}
-                          </label>
-
-                          <div className="flex items-center gap-2">
-                            <div className="relative flex-1">
-                              <input
-                                id="input-address-complemento-main"
-                                type="text"
-                                value={addressComplemento}
-                                disabled={noComplemento}
-                                onChange={(e) => {
-                                  setAddressComplemento(e.target.value);
-                                  if (e.target.value.trim()) {
-                                    setInvalidComplemento(false);
-                                    setNoComplemento(false);
-                                  }
-                                }}
-                                placeholder={noComplemento ? 'Sem complemento informado' : 'Ex: Apto 42, Bloco B, Casa 2, Fundos...'}
-                                className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold focus:outline-none shadow-2xs transition-all ${
-                                  noComplemento
-                                    ? 'bg-stone-100/90 text-stone-400 border border-stone-200 cursor-not-allowed italic'
-                                    : invalidComplemento && !addressComplemento.trim()
-                                    ? 'border-2 border-red-600 bg-red-50/50 ring-4 ring-red-400/30 text-red-950 font-bold'
-                                    : 'border border-stone-300 bg-white text-stone-900 focus:ring-2 focus:ring-amber-500 focus:border-amber-500'
-                                }`}
-                              />
-                            </div>
-
-                            <label
-                              htmlFor="checkbox-sem-complemento"
-                              className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-all select-none cursor-pointer shrink-0 shadow-2xs ${
-                                noComplemento
-                                  ? 'bg-amber-100 border-amber-400 text-amber-950 ring-1 ring-amber-400 font-extrabold'
-                                  : 'bg-stone-50 hover:bg-stone-100 border-stone-300 text-stone-700'
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                id="checkbox-sem-complemento"
-                                checked={noComplemento}
-                                onChange={(e) => {
-                                  const checked = e.target.checked;
-                                  setNoComplemento(checked);
-                                  if (checked) {
-                                    setAddressComplemento('');
-                                    setInvalidComplemento(false);
-                                  }
-                                }}
-                                className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 cursor-pointer accent-amber-600"
-                              />
-                              <span>Sem Complemento</span>
-                            </label>
-                          </div>
-
-                          {invalidComplemento && !noComplemento && !addressComplemento.trim() ? (
-                            <p className="text-[11px] font-extrabold text-red-600 mt-1.5 flex items-center gap-1 leading-tight">
-                              <AlertCircle size={13} className="shrink-0" />
-                              <span>Por favor, informe o complemento (ex: Apto, Casa 2, Fundos) ou marque a opção "Sem Complemento".</span>
-                            </p>
-                          ) : (
-                            <p className="text-[10px] text-stone-500 mt-1 leading-tight">
-                              ℹ️ Caso resida em casa térrea sem complemento, marque a caixinha <strong>"Sem Complemento"</strong>.
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    )}
                   </div>
 
                   {/* Found Previous Address Card Prompt */}
@@ -2466,12 +2328,12 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                   setAddressBairro(previousOrderForWhatsapp.enderecoEntrega.bairro || '');
                                   setAddressCidade(previousOrderForWhatsapp.enderecoEntrega.cidade || '');
                                   setAddressCep(previousOrderForWhatsapp.enderecoEntrega.cep || '');
-                                  if (previousOrderForWhatsapp.enderecoEntrega.complemento && previousOrderForWhatsapp.enderecoEntrega.complemento.trim() && previousOrderForWhatsapp.enderecoEntrega.complemento.toLowerCase() !== 'sem complemento') {
+                                  if (previousOrderForWhatsapp.enderecoEntrega.complemento && previousOrderForWhatsapp.enderecoEntrega.complemento.trim()) {
                                     setAddressComplemento(previousOrderForWhatsapp.enderecoEntrega.complemento);
                                     setNoComplemento(false);
                                   } else {
                                     setAddressComplemento('');
-                                    setNoComplemento(true);
+                                    setNoComplemento(false);
                                   }
                                 }
                                 setIsSavedAddressConfirmed(true);
@@ -2517,13 +2379,13 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                         type="button"
                         onClick={() => setIsDetailedAddressOpen(!isDetailedAddressOpen)}
                         className={`w-full py-2.5 px-3.5 rounded-xl border flex items-center justify-between text-xs font-bold transition-all cursor-pointer ${
-                          invalidAddress && !fullAddress.trim()
+                          invalidAddress
                             ? 'bg-red-50/80 border-red-400 text-red-950 ring-2 ring-red-400/30'
                             : 'bg-stone-100 hover:bg-stone-200/80 border-stone-200 text-stone-800'
                         }`}
                       >
                         <span className="flex items-center gap-1.5">
-                          <MapPin size={14} className={invalidAddress && !fullAddress.trim() ? 'text-red-600' : 'text-amber-600'} />
+                          <MapPin size={14} className={invalidAddress ? 'text-red-600' : 'text-amber-600'} />
                           <span>Endereço Detalhado (Rua, Número, Bairro, CEP)</span>
                         </span>
                         <span className="flex items-center gap-1 text-[11px] text-stone-600 font-semibold bg-white px-2 py-0.5 rounded-md border border-stone-200 shadow-2xs">
@@ -2553,7 +2415,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
                             <div>
                               <label className="block text-[10px] font-bold text-stone-600 uppercase mb-0.5">
-                                Cidade {fullAddress.trim() ? '(Opcional)' : '*'}
+                                Cidade *
                               </label>
                               <input
                                 id="input-address-cidade"
@@ -2564,7 +2426,11 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                   if (e.target.value.trim()) setInvalidAddress(false);
                                 }}
                                 placeholder="Ex: São Paulo"
-                                className="w-full px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-medium focus:ring-1 focus:ring-amber-500 focus:outline-none"
+                                className={`w-full px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                                  invalidAddress && !addressCidade.trim()
+                                    ? 'border-2 border-red-500 bg-red-50/40 text-red-950 ring-2 ring-red-400/30'
+                                    : 'border border-stone-300'
+                                }`}
                               />
                             </div>
                           </div>
@@ -2572,7 +2438,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           <div className="grid grid-cols-3 gap-2">
                             <div className="col-span-2">
                               <label className="block text-[10px] font-bold text-stone-600 uppercase mb-0.5">
-                                Rua / Avenida {fullAddress.trim() ? '(Opcional)' : '*'}
+                                Rua / Avenida *
                               </label>
                               <input
                                 id="input-address-rua"
@@ -2584,7 +2450,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                 }}
                                 placeholder="Ex: Av. Brasil"
                                 className={`w-full px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                                  invalidAddress && !addressRua.trim() && !fullAddress.trim()
+                                  invalidAddress && !addressRua.trim()
                                     ? 'border-2 border-red-500 bg-red-50/40 text-red-950 ring-2 ring-red-400/30'
                                     : 'border border-stone-300'
                                 }`}
@@ -2593,7 +2459,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
                             <div>
                               <label className="block text-[10px] font-bold text-stone-600 uppercase mb-0.5">
-                                Número {fullAddress.trim() ? '(Opcional)' : '*'}
+                                Número *
                               </label>
                               <input
                                 id="input-address-numero"
@@ -2605,7 +2471,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                 }}
                                 placeholder="123"
                                 className={`w-full px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                                  invalidAddress && !addressNumero.trim() && !fullAddress.trim()
+                                  invalidAddress && !addressNumero.trim()
                                     ? 'border-2 border-red-500 bg-red-50/40 text-red-950 ring-2 ring-red-400/30'
                                     : 'border border-stone-300'
                                 }`}
@@ -2616,7 +2482,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           <div className="grid grid-cols-2 gap-2">
                             <div>
                               <label className="block text-[10px] font-bold text-stone-600 uppercase mb-0.5">
-                                Bairro {fullAddress.trim() ? '(Opcional)' : '*'}
+                                Bairro *
                               </label>
                               <input
                                 id="input-address-bairro"
@@ -2628,7 +2494,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                 }}
                                 placeholder="Ex: Centro"
                                 className={`w-full px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                                  invalidAddress && !addressBairro.trim() && !fullAddress.trim()
+                                  invalidAddress && !addressBairro.trim()
                                     ? 'border-2 border-red-500 bg-red-50/40 text-red-950 ring-2 ring-red-400/30'
                                     : 'border border-stone-300'
                                 }`}
@@ -2637,26 +2503,17 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
                             <div>
                               <label className="block text-[10px] font-bold text-stone-600 uppercase mb-0.5 flex items-center justify-between">
-                                <span>Complemento {noComplemento ? '(Sem comp.)' : '*'}</span>
+                                <span>Complemento (Opcional)</span>
                               </label>
                               <input
                                 id="input-address-complemento"
                                 type="text"
-                                disabled={noComplemento}
                                 value={addressComplemento}
                                 onChange={(e) => {
                                   setAddressComplemento(e.target.value);
-                                  if (e.target.value.trim()) {
-                                    setInvalidComplemento(false);
-                                    setNoComplemento(false);
-                                  }
                                 }}
-                                placeholder={noComplemento ? 'Sem complemento' : 'Apt 4B / Bloco 2 / Casa 2'}
-                                className={`w-full px-3 py-1.5 rounded-lg text-xs font-medium ${
-                                  noComplemento
-                                    ? 'bg-stone-100 text-stone-400 border border-stone-200 cursor-not-allowed italic'
-                                    : 'border border-stone-300'
-                                }`}
+                                placeholder="Ex: Apto 42, Bloco B, Casa 2..."
+                                className="w-full px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-medium focus:ring-1 focus:ring-amber-500 focus:outline-none"
                               />
                             </div>
                           </div>
@@ -3355,13 +3212,11 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
                       // 4. Validate Delivery Address
                       if (orderType === 'delivery') {
-                        const hasFull = fullAddress.trim().length > 0;
                         const hasDetailed = addressRua.trim().length > 0 && addressNumero.trim().length > 0 && addressBairro.trim().length > 0;
 
                         // Auto-use previous address if available and fields are empty
                         if (
                           previousOrderForWhatsapp &&
-                          !hasFull &&
                           !hasDetailed
                         ) {
                           if (previousOrderForWhatsapp.cliente && !customerName.trim()) {
@@ -3376,16 +3231,16 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             setAddressComplemento(previousOrderForWhatsapp.enderecoEntrega.complemento || '');
                           }
                           setIsSavedAddressConfirmed(true);
-                        } else if (!hasFull && !hasDetailed) {
+                        } else if (!hasDetailed) {
                           setInvalidAddress(true);
-                          setCheckoutError('Por favor, informe seu endereço de entrega (no campo "Endereço Completo" ou em Endereço Detalhado).');
+                          setCheckoutError('Por favor, informe seu endereço de entrega (Rua, Número e Bairro).');
                           
-                          if (!isDetailedAddressOpen && !hasFull) {
+                          if (!isDetailedAddressOpen) {
                             setIsDetailedAddressOpen(true);
                           }
 
                           setTimeout(() => {
-                            const el = document.getElementById('input-full-address') || document.getElementById('input-address-rua');
+                            const el = document.getElementById('input-address-rua') || document.getElementById('input-address-bairro');
                             if (el) {
                               el.scrollIntoView({ behavior: 'smooth', block: 'center' });
                               el.focus();
@@ -3399,20 +3254,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             `A loja não realiza entregas nessa região (distância estimada: ${radiusInfo.distanceKm} km, raio máximo: ${radiusInfo.maxTierKm} km). Escolha "Retirar na Loja" ou altere o endereço.`
                           );
                           setTimeout(() => {
-                            const el = document.getElementById('input-full-address');
-                            if (el) {
-                              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                              el.focus();
-                            }
-                          }, 50);
-                          return;
-                        }
-                        // 5. Validate Complemento (mandatory unless "Sem Complemento" is checked)
-                        if (!noComplemento && !addressComplemento.trim()) {
-                          setInvalidComplemento(true);
-                          setCheckoutError('Por favor, informe o complemento (ex: Apto, Casa 2, Fundos) ou marque a opção "Sem Complemento".');
-                          setTimeout(() => {
-                            const el = document.getElementById('input-address-complemento-main') || document.getElementById('input-address-complemento');
+                            const el = document.getElementById('input-address-rua');
                             if (el) {
                               el.scrollIntoView({ behavior: 'smooth', block: 'center' });
                               el.focus();

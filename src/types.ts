@@ -241,6 +241,10 @@ export interface StoreSettings {
   totemAceitaPix?: boolean;
   totemAceitaPagarNoCaixa?: boolean;
   totemTempoInatividadeMinutos?: number;
+  totemToken?: string;
+  cozinhaToken?: string;
+  painelToken?: string;
+  deliveryToken?: string;
   deliveryAceitaPix?: boolean;
   deliveryAceitaDinheiro?: boolean;
   deliveryAceitaCredito?: boolean;

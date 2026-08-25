@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Lock, User, KeyRound, ArrowRight, ShieldCheck, AlertCircle, Eye, EyeOff } from 'lucide-react';
 
-export const LoginView: React.FC = () => {
+export const LoginView: React.FC<{ onLoginSuccess?: () => void }> = ({ onLoginSuccess }) => {
   const { login, settings } = useStore();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -20,6 +20,8 @@ export const LoginView: React.FC = () => {
       if (!result.success) {
         setErrorMessage(result.message || 'Erro ao realizar login.');
         setIsLoading(false);
+      } else {
+        onLoginSuccess?.();
       }
     }, 200);
   };
@@ -31,6 +33,8 @@ export const LoginView: React.FC = () => {
     const result = login('admin', 'admin');
     if (!result.success) {
       setErrorMessage(result.message || 'Erro ao realizar login.');
+    } else {
+      onLoginSuccess?.();
     }
   };
 

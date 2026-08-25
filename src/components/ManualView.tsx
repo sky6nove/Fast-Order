@@ -11,6 +11,8 @@ import {
   Monitor,
   ChefHat,
   Bell,
+  Bike,
+  Lock,
   Lightbulb,
 } from 'lucide-react';
 
@@ -145,6 +147,29 @@ export const ManualView: React.FC = () => {
         'Alerta sonoro automático ao chegar um novo pedido pronto.',
         'Mostra a senha do pedido e o nome do cliente para retirada.',
         'Atualização automática em tempo real.',
+      ],
+    },
+    {
+      icon: <Bike className="text-emerald-600" size={24} />,
+      title: 'Cardápio Delivery para Clientes',
+      subtitle: 'Catálogo online para clientes pedirem em casa pelo WhatsApp ou navegador.',
+      points: [
+        'Link direto sem necessidade de cadastro de senha para o cliente final.',
+        'Calculadora inteligente de frete e tempo estimado por raio de entrega em km.',
+        'Endereço detalhado por padrão (Rua, Número, Bairro, CEP e Complemento opcional).',
+        'Suporte a pagamentos via PIX dinâmico, Cartões e Dinheiro com troco.',
+        'Envio automático do resumo completo e comprovante do pedido diretamente no WhatsApp do restaurante.',
+      ],
+    },
+    {
+      icon: <Lock className="text-emerald-700" size={24} />,
+      title: 'Links de Acesso Seguro (Sem Senha / Tokens Complexos)',
+      subtitle: 'Como conectar Totem, Cozinha, Painel TV e Cardápio sem login.',
+      points: [
+        'Totem, Cozinha, Painel de Chamada e Cardápio Delivery não exigem digitação de usuário e senha.',
+        'Utilizam links exclusivos com tokens criptográficos complexos (ex: ?view=cozinha&token=kds_xxxx).',
+        'Protegem a operação contra invasões e ataques sem comprometer a praticidade em Smart TVs e tablets.',
+        'Os links podem ser copiados, testados ou regerados a qualquer momento em Configurações > Links Seguros.',
       ],
     },
   ];
