@@ -1116,7 +1116,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                                     + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')}
                                   </span>
                                 ) : (
-                                  <span className="text-[11px] opacity-70">Grátis</span>
+                                  <span className="text-[11px] opacity-70">R$ 0,00</span>
                                 )}
                                 <div
                                   className={`w-4 h-4 rounded border flex items-center justify-center ${

@@ -1,12 +1,188 @@
 import express from 'express';
 import path from 'path';
+import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
+
+// Persistence directory and file path
+const DATA_DIR = path.join(process.cwd(), 'data');
+const STATE_FILE_PATH = path.join(DATA_DIR, 'store_state.json');
+
+// Ensure data directory exists
+if (!fs.existsSync(DATA_DIR)) {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  } catch (err) {
+    console.error('Erro ao criar diretório de dados:', err);
+  }
+}
+
+// In-memory state mirror
+let storeState: any = null;
+let lastUpdated = Date.now();
+
+// Load initial state from disk if exists
+try {
+  if (fs.existsSync(STATE_FILE_PATH)) {
+    const raw = fs.readFileSync(STATE_FILE_PATH, 'utf-8');
+    storeState = JSON.parse(raw);
+    lastUpdated = storeState._updatedAt || Date.now();
+    console.log('Dados da loja carregados do armazenamento em disco com sucesso.');
+  }
+} catch (err) {
+  console.warn('Não foi possível ler store_state.json, iniciando vazio:', err);
+}
+
+// Helper to save state to disk safely
+async function saveStoreStateToDisk() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      await fs.promises.mkdir(DATA_DIR, { recursive: true });
+    }
+    const dataToSave = {
+      ...storeState,
+      _updatedAt: lastUpdated,
+    };
+    await fs.promises.writeFile(STATE_FILE_PATH, JSON.stringify(dataToSave, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Erro ao gravar store_state.json:', err);
+  }
+}
 
 async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json());
+  // Support JSON payloads with images/base64 up to 50MB
+  app.use(express.json({ limit: '50mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+  // API Endpoint to get the global store state
+  app.get('/api/store/state', (req, res) => {
+    res.json({
+      success: true,
+      hasData: !!storeState,
+      state: storeState || null,
+      updatedAt: lastUpdated,
+    });
+  });
+
+  // API Endpoint to update and persist the global store state
+  app.post('/api/store/state', async (req, res) => {
+    try {
+      const incoming = req.body || {};
+      const { state: incomingState } = incoming;
+
+      if (!incomingState || typeof incomingState !== 'object') {
+        return res.status(400).json({ success: false, error: 'Dados inválidos.' });
+      }
+
+      if (!storeState) {
+        storeState = {};
+      }
+
+      if (incomingState.settings) {
+        storeState.settings = { ...(storeState.settings || {}), ...incomingState.settings };
+      }
+      if (Array.isArray(incomingState.categories)) {
+        storeState.categories = incomingState.categories;
+      }
+      if (Array.isArray(incomingState.ingredients)) {
+        storeState.ingredients = incomingState.ingredients;
+      }
+      if (Array.isArray(incomingState.complementGroups)) {
+        storeState.complementGroups = incomingState.complementGroups;
+      }
+      if (Array.isArray(incomingState.products)) {
+        storeState.products = incomingState.products;
+      }
+      if (Array.isArray(incomingState.orders)) {
+        storeState.orders = incomingState.orders;
+      }
+      if (Array.isArray(incomingState.users)) {
+        storeState.users = incomingState.users;
+      }
+
+      lastUpdated = Date.now();
+      await saveStoreStateToDisk();
+
+      return res.json({
+        success: true,
+        updatedAt: lastUpdated,
+        state: storeState,
+      });
+    } catch (error: any) {
+      console.error('Erro ao salvar estado do servidor:', error);
+      return res.status(500).json({ success: false, error: error?.message || 'Erro ao salvar dados.' });
+    }
+  });
+
+  // API Endpoint to update settings specifically
+  app.post('/api/store/settings', async (req, res) => {
+    try {
+      const { settings: incomingSettings } = req.body || {};
+      if (!incomingSettings || typeof incomingSettings !== 'object') {
+        return res.status(400).json({ success: false, error: 'Configurações inválidas.' });
+      }
+
+      if (!storeState) {
+        storeState = {};
+      }
+
+      storeState.settings = {
+        ...(storeState.settings || {}),
+        ...incomingSettings,
+      };
+
+      lastUpdated = Date.now();
+      await saveStoreStateToDisk();
+
+      return res.json({
+        success: true,
+        updatedAt: lastUpdated,
+        settings: storeState.settings,
+      });
+    } catch (error: any) {
+      console.error('Erro ao atualizar configurações no servidor:', error);
+      return res.status(500).json({ success: false, error: 'Erro interno ao salvar configurações.' });
+    }
+  });
+
+  // API Endpoint to reset store state on server
+  app.post('/api/store/reset', async (req, res) => {
+    try {
+      const { mode } = req.body || {};
+      if (!storeState) storeState = {};
+
+      if (mode === 'orders') {
+        storeState.orders = [];
+      } else if (mode === 'keep_menu') {
+        storeState.orders = [];
+        if (storeState.settings) {
+          storeState.settings.contadorSenha = 1;
+        }
+      } else if (mode === 'entire') {
+        storeState = null;
+        try {
+          if (fs.existsSync(STATE_FILE_PATH)) {
+            fs.unlinkSync(STATE_FILE_PATH);
+          }
+        } catch (e) {}
+      }
+
+      lastUpdated = Date.now();
+      if (storeState) {
+        await saveStoreStateToDisk();
+      }
+
+      return res.json({
+        success: true,
+        updatedAt: lastUpdated,
+        state: storeState,
+      });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, error: 'Erro ao resetar dados.' });
+    }
+  });
 
   // API Endpoint to generate Mercado Pago PIX payments securely without browser CORS issues
   const handlePixRequest = async (req: express.Request, res: express.Response) => {

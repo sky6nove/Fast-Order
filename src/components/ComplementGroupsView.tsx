@@ -321,7 +321,7 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
                               + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')}
                             </span>
                           ) : (
-                            <span className="text-stone-500 text-[10px] font-semibold shrink-0">Grátis</span>
+                            <span className="text-stone-500 text-[10px] font-semibold shrink-0">R$ 0,00</span>
                           )}
                         </div>
 

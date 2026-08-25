@@ -14,162 +14,150 @@ import {
   Bike,
   Lock,
   Lightbulb,
+  ShieldCheck,
+  Printer,
+  DollarSign,
 } from 'lucide-react';
 
 export const ManualView: React.FC = () => {
   const sections = [
     {
       icon: <LayoutDashboard className="text-blue-500" size={24} />,
-      title: 'Dashboard',
-      subtitle: 'Visão geral do funcionamento do restaurante.',
+      title: 'Dashboard Geral',
+      subtitle: 'Visão panorâmica em tempo real da operação do estabelecimento.',
       points: [
-        'Exibe métricas do dia atual: quantidade de pedidos, faturamento, produtos ativos e categorias cadastradas.',
-        'Mostra o status em tempo real dos pedidos: aguardando pagamento, em preparo e prontos para retirada.',
-        'Lista os 10 pedidos mais recentes com senha, cliente, total, status e horário.',
-        'Use para acompanhar o fluxo do dia rapidamente e identificar gargalos.',
+        'Exibe indicadores cruciais do dia: quantidade de pedidos, faturamento total, ticket médio e produtos ativos.',
+        'Acompanhamento visual do status dos pedidos em tempo real (aguardando pagamento, em preparo, prontos e entregues).',
+        'Lista os pedidos mais recentes com senha, nome do cliente, valor total, método de pagamento e horário.',
+        'Permite identificar gargalos de atendimento e fluxo de balcão instantaneamente.',
       ],
     },
     {
       icon: <TrendingUp className="text-emerald-600" size={24} />,
-      title: 'Desempenho',
-      subtitle: 'Análise detalhada de vendas, tráfego, cancelamentos, ofertas e clientes.',
+      title: 'Desempenho e Relatórios',
+      subtitle: 'Análise avançada de vendas, horários de pico, tráfego e cancelamentos.',
       points: [
-        'Performance do dia: estimativa de vendas, ganhos da loja e perdas por cancelamentos.',
-        'Análise da Loja: ranking e classificação com total de vendas, receita, taxa de prazo de preparo e tempo médio.',
-        'Análise de Vendas: gráficos com curva de faturamento, vendas efetuadas e KPIs de tíquete médio.',
-        'Horários e Dias com Mais Vendas: gráficos de pico de pedidos por faixa horária (00h-24h) e por dia da semana.',
-        'Atendimento de Pedidos e Tráfego: funil de conversão do Totem (visitas, carrinhos, pedidos finalizados) e taxas de cancelamento.',
+        'Métricas consolidadas de desempenho diário, semanal e mensal com comparativo de ganhos e perdas.',
+        'Análise da Loja: ranking de vendas por categoria e produto mais vendido.',
+        'Gráficos de Curva de Faturamento e fluxo de pedidos por faixa horária (00h às 24h) e dias da semana.',
+        'Análise de Tráfego do Totem: funil de conversão (visitas, carrinhos iniciados e pedidos concluídos) e taxa de cancelamentos.',
       ],
     },
     {
       icon: <Folder className="text-amber-500" size={24} />,
-      title: 'Categorias',
-      subtitle: 'Organização dos produtos em grupos exibidos no Totem.',
+      title: 'Categorias de Produtos',
+      subtitle: 'Organização estruturada do cardápio exibido no Totem e Delivery.',
       points: [
-        'Cadastre categorias como Lanches, Bebidas, Sobremesas, Combos etc.',
-        'Cada categoria possui nome, imagem e ordem de exibição (display_order).',
-        'O campo "ativa" controla se a categoria aparece no Totem — desative sem excluir para ocultar temporariamente.',
-        'A ordem de exibição determina a sequência em que as categorias aparecem para o cliente.',
+        'Cadastro de categorias (ex: Lanches, Bebidas, Sobremesas, Combos, Porções).',
+        'Controle de ordem de exibição (display_order) para priorizar itens no cardápio do cliente.',
+        'Chave de ativação rápida: oculte categorias inteiras no Totem sem precisar excluí-las.',
+        'Adição de imagens ilustrativas para tornar a navegação visual e atrativa.',
       ],
     },
     {
       icon: <Package className="text-purple-500" size={24} />,
-      title: 'Produtos',
-      subtitle: 'Cadastro dos itens vendáveis no Totem.',
+      title: 'Catálogo de Produtos',
+      subtitle: 'Cadastro detalhado de itens comercializados.',
       points: [
-        'Cada produto tem nome, descrição, preço, imagem e categoria.',
-        'Vincule grupos de complementos (ex: adicionais) e ingredientes padrão (removíveis).',
-        'Marque "destaque" para destacar o produto no Totem.',
-        'O tempo de preparo (em minutos) ajuda a estimar o atendimento na cozinha.',
-        'Desative produtos sem excluí-los usando o campo "ativo".',
+        'Definição de nome, descrição detalhada, preço de venda, tempo estimado de preparo e foto.',
+        'Vínculo de grupos de complementos (adicionais) e ingredientes removíveis.',
+        'Opção de destaque ("Destaque") para posicionar o produto em seções especiais.',
+        'Gerenciamento de estoque/disponibilidade com ativação ou pausa imediata.',
       ],
     },
     {
       icon: <Layers className="text-indigo-500" size={24} />,
-      title: 'Complementos',
-      subtitle: 'Grupos de adicionais que o cliente pode escolher ao montar o pedido.',
+      title: 'Grupos de Complementos',
+      subtitle: 'Regras de montagem e adicionais para os produtos.',
       points: [
-        'Crie grupos como "Adicionais", "Tamanho", "Ponto da carne" etc.',
-        'Defina seleção mínima e máxima: obrigatório escolher ao menos X, no máximo Y.',
-        'Marque "obrigatório" quando o cliente precisa obrigatoriamente selecionar algo do grupo.',
-        'Cada grupo agrupa ingredientes (cadastrados na área Ingredientes) com seus respectivos preços.',
+        'Criação de grupos modulares (ex: "Adicionais", "Ponto da Carne", "Molhos", "Tamanho").',
+        'Configuração de obrigatoriedade e limites de seleção (mínimo e máximo de itens permitidos).',
+        'Organização lógica que guia o cliente passo a passo durante a montagem do pedido no Totem.',
       ],
     },
     {
       icon: <Utensils className="text-emerald-500" size={24} />,
-      title: 'Ingredientes',
-      subtitle: 'Itens que compõem os grupos de complementos e os ingredientes padrão dos produtos.',
+      title: 'Ingredientes e Adicionais',
+      subtitle: 'Itens unitários que compõem os grupos de complementos.',
       points: [
-        'Cadastre ingredientes com nome, preço adicional e vínculo a um grupo de complementos.',
-        'O campo "removível" permite que o cliente retire o ingrediente do produto padrão.',
-        'Ingredientes com preço zero funcionam como opções gratuitas (ex: sem cebola).',
-        'Organize por grupo de complemento para facilitar a montagem do pedido no Totem.',
+        'Cadastro de ingredientes com nome e preço adicional (ex: Bacon +R$ 4,50, Queijo Extra +R$ 3,00).',
+        'Suporte a preços zerados (ex: R$ 0,00 para opções gratuitas ou remoções).',
+        'Definição de ingredientes removíveis para que o cliente possa personalizar o lanche (ex: Sem Cebola).',
       ],
     },
     {
       icon: <ClipboardList className="text-rose-500" size={24} />,
-      title: 'Pedidos',
-      subtitle: 'Gestão e acompanhamento de todos os pedidos.',
+      title: 'Gestão de Pedidos',
+      subtitle: 'Controle operacional completo de comandas e pagamentos.',
       points: [
-        'Lista todos os pedidos com senha, cliente, itens, total, método de pagamento e status.',
-        'Status possíveis: Aguardando pagamento, Pago, Preparando, Pronto, Entregue e Cancelado.',
-        'Confirmação de pagamento manual no caixa com botão "Receber no Caixa" para pedidos em espera.',
-        'Botões dedicados de impressão: "Imprimir Pedido" (via do caixa/cliente com valores) e "Imprimir P/ Cozinha" (via de produção sem ou com valores conforme config).',
-        'Impressão automática configurável ao confirmar o recebimento no caixa.',
-        'Filtro operacional por turno e acompanhamento do fluxo do pedido até a entrega.',
+        'Painel unificado com todos os pedidos, senhas, status e histórico.',
+        'Botão "Receber no Caixa" para confirmar pagamentos pendentes e registrar a entrada.',
+        'Impressão térmica dedicada: via completa do cliente (com valores) e via de produção da cozinha.',
+        'Controle de turnos e abertura/fechamento de caixa.',
       ],
     },
     {
-      icon: <Settings className="text-slate-600" size={24} />,
-      title: 'Configurações',
-      subtitle: 'Ajustes gerais do sistema, impressoras térmicas, pagamentos e notificações.',
+      icon: <Lock className="text-emerald-700" size={24} />,
+      title: 'Links de Acesso Seguro (Sem Senha)',
+      subtitle: 'Acesso direto e protegido para estações operacionais.',
       points: [
-        'Nome da loja e regras de turno de trabalho.',
-        'Gerenciamento de Impressoras Térmicas: Totem, Pedidos/Caixa e Cozinha.',
-        'Modos de impressão: Automática, Manual ou Desativado para cada estação.',
-        'Opção na Cozinha: "Não mostrar valores (somente o pedido)" para ocultar preços nas fichas de produção.',
-        'Layouts térmicos em alto contraste e texto em negrito (font-weight 900) para máxima legibilidade.',
-        'Credenciais Mercado Pago (PIX) e WhatsApp (Evolution API).',
-        'Contador de senhas com opção de zerar para reinício de turno.',
+        'Totem, Cozinha (KDS), Painel de Chamada (TV) e Cardápio Delivery rodam sem exigir login e senha.',
+        'Utilizam links exclusivos com tokens criptográficos complexos (ex: ?view=cozinha&token=kds_...).',
+        'Protegem a operação contra invasões em tablets fixados e Smart TVs, dispensando senhas complexas para operadores.',
+        'Possibilidade de copiar, testar ou regerar novos tokens de segurança instantaneamente nas Configurações.',
       ],
     },
     {
       icon: <Monitor className="text-amber-600" size={24} />,
-      title: 'Totem',
-      subtitle: 'Interface de autoatendimento para o cliente fazer pedidos.',
+      title: 'Totem de Autoatendimento',
+      subtitle: 'Quiosque interativo para autosserviço dos clientes na loja.',
       points: [
-        'Tela touch intuitiva para navegação por categorias e busca de produtos.',
-        'Customização completa de produtos: remoção de ingredientes, adição de complementos e observações.',
-        'Checkout simplificado via PIX (QR Code dinâmico Mercado Pago) ou Pagamento no Caixa.',
-        'Geração imediata de senha e ticket impresso (automático ou manual com botão de impressão no Totem).',
-        'Visualização clara da senha no comprovante térmico e na tela de confirmação.',
+        'Interface touch fluida com categorias, busca rápida e carrinho de compras.',
+        'Personalização completa de itens (adicionais e remoções).',
+        'Opções de pagamento flexíveis: PIX dinâmico (Mercado Pago) ou Pagamento direto no Caixa.',
+        'Emissão de senha numerada e impressão automática de comanda.',
       ],
     },
     {
       icon: <ChefHat className="text-blue-600" size={24} />,
-      title: 'Cozinha',
-      subtitle: 'Painel KDS para a equipe de produção gerenciar os pedidos.',
+      title: 'Display da Cozinha (KDS)',
+      subtitle: 'Painel de preparo para a equipe de cozinha e copa.',
       points: [
-        'Divisão visual em colunas: Novos Pedidos (aguardando) e Em Preparo.',
-        'Impressão automática imediata de novas comandas assim que o pedido entra na cozinha.',
-        'Botão "Imprimir Comprovante Cozinha" no próprio card do pedido para reimpressão rápida.',
-        'Respeita a configuração de ocultar valores quando habilitado no painel administrativo.',
-        'Avanço de status: "Iniciar Preparo" e "Marcar como Pronto" (que envia a senha para o Painel de Chamada).',
+        'Visualização em colunas por status: Novos Pedidos e Em Preparo.',
+        'Impressão automática de comandas de produção assim que o pedido é confirmado.',
+        'Configuração opcional para ocultar valores nas comandas de cozinha (foco exclusivo na receita).',
+        'Botão para marcar o pedido como Pronto, enviando a senha automaticamente para o painel da TV.',
       ],
     },
     {
       icon: <Bell className="text-red-600" size={24} />,
-      title: 'Painel de Chamada',
-      subtitle: 'Display para TV que chama os clientes quando o pedido está pronto.',
+      title: 'Painel de Chamada de Senhas',
+      subtitle: 'Exibição em TV/monitor no salão para retirada de pedidos.',
       points: [
-        'Tela cheia projetada em TV/monitor para os clientes acompanharem.',
-        'Exibe os pedidos prontos destacando os mais recentes.',
-        'Alerta sonoro automático ao chegar um novo pedido pronto.',
-        'Mostra a senha do pedido e o nome do cliente para retirada.',
-        'Atualização automática em tempo real.',
+        'Projeção em tela cheia otimizada para smart TVs e monitores de salão.',
+        'Destaca as senhas prontas mais recentes com alerta sonoro automático.',
+        'Exibe a senha e o nome do cliente para agilizar a entrega no balcão.',
       ],
     },
     {
       icon: <Bike className="text-emerald-600" size={24} />,
       title: 'Cardápio Delivery para Clientes',
-      subtitle: 'Catálogo online para clientes pedirem em casa pelo WhatsApp ou navegador.',
+      subtitle: 'Plataforma online para pedidos via WhatsApp e navegador.',
       points: [
-        'Link direto sem necessidade de cadastro de senha para o cliente final.',
-        'Calculadora inteligente de frete e tempo estimado por raio de entrega em km.',
-        'Endereço detalhado por padrão (Rua, Número, Bairro, CEP e Complemento opcional).',
-        'Suporte a pagamentos via PIX dinâmico, Cartões e Dinheiro com troco.',
-        'Envio automático do resumo completo e comprovante do pedido diretamente no WhatsApp do restaurante.',
+        'Catálogo digital acessível via link seguro compartilhado no WhatsApp ou Instagram.',
+        'Calculadora de frete por raio de distância em quilômetros.',
+        'Endereço detalhado (Rua, Número, Bairro, CEP e Complemento).',
+        'Finalização com envio automático do resumo completo e comprovante para o WhatsApp do restaurante.',
       ],
     },
     {
-      icon: <Lock className="text-emerald-700" size={24} />,
-      title: 'Links de Acesso Seguro (Sem Senha / Tokens Complexos)',
-      subtitle: 'Como conectar Totem, Cozinha, Painel TV e Cardápio sem login.',
+      icon: <Settings className="text-slate-600" size={24} />,
+      title: 'Configurações e Integrações',
+      subtitle: 'Ajustes estruturais do sistema e periféricos.',
       points: [
-        'Totem, Cozinha, Painel de Chamada e Cardápio Delivery não exigem digitação de usuário e senha.',
-        'Utilizam links exclusivos com tokens criptográficos complexos (ex: ?view=cozinha&token=kds_xxxx).',
-        'Protegem a operação contra invasões e ataques sem comprometer a praticidade em Smart TVs e tablets.',
-        'Os links podem ser copiados, testados ou regerados a qualquer momento em Configurações > Links Seguros.',
+        'Configuração de impressoras térmicas (Totem, Caixa, Cozinha) com modo automático ou manual.',
+        'Credenciais de API (Mercado Pago para PIX, Evolution API para WhatsApp).',
+        'Controle de horários de funcionamento, taxas de entrega por raio e opções de faturamento.',
       ],
     },
   ];
@@ -178,8 +166,8 @@ export const ManualView: React.FC = () => {
     <div className="p-8 space-y-8 max-w-5xl mx-auto">
       {/* Header */}
       <div>
-        <h1 className="text-3xl font-serif font-bold text-stone-900 tracking-tight">Manual do FastOrder Totem</h1>
-        <p className="text-stone-500 text-xs font-medium mt-1">Guia detalhado de cada área do sistema — como usar e para que serve.</p>
+        <h1 className="text-3xl font-serif font-bold text-stone-900 tracking-tight">Manual do Sistema Operacional</h1>
+        <p className="text-stone-500 text-xs font-medium mt-1">Guia completo de referência e operação de todos os módulos do sistema.</p>
       </div>
 
       {/* Flow Tip Banner */}
@@ -190,7 +178,7 @@ export const ManualView: React.FC = () => {
         <div>
           <h2 className="text-base font-serif font-bold tracking-tight mb-1">💡 Dica de Fluxo do Sistema</h2>
           <p className="text-xs font-medium leading-relaxed text-stone-100">
-            O fluxo completo é: o cliente faz o pedido no <strong>Totem</strong> → paga via PIX ou no caixa → o pedido cai na <strong>Cozinha</strong> → ao ficar pronto, aparece no <strong>Painel de Chamada</strong> para o cliente retirar. Todo o histórico fica em <strong>Pedidos</strong> e as métricas no <strong>Dashboard</strong>.
+            O fluxo operacional padrão é: o cliente faz o pedido no <strong>Totem de Autoatendimento</strong> ou <strong>Delivery</strong> → o pagamento é confirmado (PIX ou Caixa) → o pedido vai para o <strong>Display da Cozinha (KDS)</strong> → ao ficar pronto, é anunciado no <strong>Painel de Chamada (TV)</strong> para retirada. Todas as etapas ficam registradas no <strong>Dashboard</strong> e na gestão de <strong>Pedidos</strong>.
           </p>
         </div>
       </div>

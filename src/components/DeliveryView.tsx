@@ -1068,7 +1068,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     if (createdOrder.complementosPedido && createdOrder.complementosPedido.length > 0) {
       complementsBagText = `\n*Adicionais da Sacola / Pedido:*\n` +
         createdOrder.complementosPedido
-          .map((c) => `• ${c.ingredienteNome}${c.preco > 0 ? ` (+R$ ${c.preco.toFixed(2).replace('.', ',')})` : ' (Grátis)'}`)
+          .map((c) => `• ${c.ingredienteNome}${c.preco > 0 ? ` (+R$ ${c.preco.toFixed(2).replace('.', ',')})` : ' (+R$ 0,00)'}`)
           .join('\n') + `\n`;
     }
 
@@ -1710,7 +1710,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                 <span className={isSelected ? 'text-stone-950 font-bold' : 'text-amber-800 font-serif'}>
                                   {ing.precoAdicional > 0
                                     ? `+ R$ ${ing.precoAdicional.toFixed(2).replace('.', ',')}`
-                                    : 'Grátis'}
+                                    : '+ R$ 0,00'}
                                 </span>
                               </button>
                             );
@@ -2001,7 +2001,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                       >
                                         {ing.precoAdicional > 0
                                           ? `+ R$ ${ing.precoAdicional.toFixed(2).replace('.', ',')}`
-                                          : 'Grátis'}
+                                          : '+ R$ 0,00'}
                                       </span>
                                     </button>
                                   );
@@ -2931,7 +2931,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                               <div key={cIdx} className="flex justify-between text-stone-700 text-[11px]">
                                 <span>• {comp.ingredienteNome}</span>
                                 <span className="font-semibold text-stone-900">
-                                  {comp.preco > 0 ? `+ R$ ${comp.preco.toFixed(2).replace('.', ',')}` : 'Grátis'}
+                                  {comp.preco > 0 ? `+ R$ ${comp.preco.toFixed(2).replace('.', ',')}` : '+ R$ 0,00'}
                                 </span>
                               </div>
                             ))}

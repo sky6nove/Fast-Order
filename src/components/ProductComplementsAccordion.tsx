@@ -131,7 +131,7 @@ export const ProductComplementsAccordion: React.FC<ProductComplementsAccordionPr
                         <span className="text-[10px] font-bold text-stone-600 shrink-0">
                           {item.precoAdicional > 0
                             ? `+R$ ${item.precoAdicional.toFixed(2).replace('.', ',')}`
-                            : 'Grátis'}
+                            : '+ R$ 0,00'}
                         </span>
                       </div>
 

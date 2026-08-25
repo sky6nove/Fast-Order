@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   Category,
   Ingredient,
@@ -260,6 +260,181 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.removeEventListener('hashchange', handleHashChange);
     };
   }, []);
+
+  // Synchronization state and refs
+  const lastSyncTimestampRef = useRef<number>(0);
+  const isSyncingRef = useRef<boolean>(false);
+  const isLocalSaveInProgressRef = useRef<boolean>(false);
+  const hasInitializedServerRef = useRef<boolean>(false);
+  const debounceTimerRef = useRef<any>(null);
+
+  // Sync partial or full state to backend server
+  const saveToServer = useCallback(
+    async (partialState: {
+      settings?: StoreSettings;
+      categories?: Category[];
+      ingredients?: Ingredient[];
+      complementGroups?: ComplementGroup[];
+      products?: Product[];
+      orders?: Order[];
+      users?: AppUser[];
+    }) => {
+      try {
+        isLocalSaveInProgressRef.current = true;
+        const res = await fetch('/api/store/state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ state: partialState }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.updatedAt) {
+            lastSyncTimestampRef.current = data.updatedAt;
+          }
+        }
+      } catch (err) {
+        console.warn('Falha ao sincronizar dados com o servidor:', err);
+      } finally {
+        setTimeout(() => {
+          isLocalSaveInProgressRef.current = false;
+        }, 600);
+      }
+    },
+    []
+  );
+
+  // Fetch full state from backend server and hydrate state across all browsers
+  const fetchServerState = useCallback(async (isInitial = false) => {
+    if (isSyncingRef.current || isLocalSaveInProgressRef.current) return;
+    try {
+      isSyncingRef.current = true;
+      const res = await fetch('/api/store/state');
+      if (!res.ok) return;
+      const data = await res.json();
+
+      if (data.success) {
+        if (data.hasData && data.state) {
+          const s = data.state;
+          const serverUpdated = data.updatedAt || 0;
+
+          if (isInitial || serverUpdated > lastSyncTimestampRef.current) {
+            lastSyncTimestampRef.current = serverUpdated;
+
+            if (s.settings) {
+              setSettings((prev) => {
+                const merged = { ...INITIAL_SETTINGS, ...prev, ...s.settings };
+                try {
+                  localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(merged));
+                } catch (e) {}
+                return merged;
+              });
+            }
+            if (Array.isArray(s.categories) && s.categories.length > 0) {
+              setCategories(s.categories);
+              try {
+                localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(s.categories));
+              } catch (e) {}
+            }
+            if (Array.isArray(s.ingredients) && s.ingredients.length > 0) {
+              setIngredients(s.ingredients);
+              try {
+                localStorage.setItem(STORAGE_KEYS.INGREDIENTS, JSON.stringify(s.ingredients));
+              } catch (e) {}
+            }
+            if (Array.isArray(s.complementGroups) && s.complementGroups.length > 0) {
+              setComplementGroups(s.complementGroups);
+              try {
+                localStorage.setItem(STORAGE_KEYS.COMPLEMENT_GROUPS, JSON.stringify(s.complementGroups));
+              } catch (e) {}
+            }
+            if (Array.isArray(s.products) && s.products.length > 0) {
+              setProducts(s.products);
+              try {
+                localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(s.products));
+              } catch (e) {}
+            }
+            if (Array.isArray(s.orders)) {
+              setOrders(s.orders);
+              try {
+                localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(s.orders));
+              } catch (e) {}
+            }
+            if (Array.isArray(s.users) && s.users.length > 0) {
+              setUsers(s.users);
+              try {
+                localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(s.users));
+              } catch (e) {}
+            }
+          }
+        } else if (isInitial && !data.hasData) {
+          // If server was fresh/empty, seed server with current local data
+          saveToServer({
+            settings,
+            categories,
+            ingredients,
+            complementGroups,
+            products,
+            orders,
+            users,
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('Erro ao consultar sincronização com o servidor:', err);
+    } finally {
+      isSyncingRef.current = false;
+      hasInitializedServerRef.current = true;
+    }
+  }, [categories, complementGroups, ingredients, orders, products, saveToServer, settings, users]);
+
+  // Initial load effect
+  useEffect(() => {
+    fetchServerState(true);
+  }, []);
+
+  // Periodic polling & real-time sync across devices/browsers (every 3.5s + on focus + on visible)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      fetchServerState(false);
+    }, 3500);
+
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'visible' || document.hasFocus()) {
+        fetchServerState(false);
+      }
+    };
+
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+    };
+  }, [fetchServerState]);
+
+  // Auto-sync mutations to server with debouncing
+  useEffect(() => {
+    if (!hasInitializedServerRef.current) return;
+    if (isSyncingRef.current) return;
+
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    debounceTimerRef.current = setTimeout(() => {
+      saveToServer({
+        categories,
+        ingredients,
+        complementGroups,
+        products,
+        orders,
+        users,
+      });
+    }, 700);
+
+    return () => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    };
+  }, [categories, ingredients, complementGroups, products, orders, users, saveToServer]);
 
   // Persist to localStorage safely
   useEffect(() => {
@@ -821,11 +996,32 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Settings Actions
   const updateSettings = (newSettings: Partial<StoreSettings>) => {
-    setSettings((prev) => ({ ...prev, ...newSettings }));
+    setSettings((prev) => {
+      const updated = { ...prev, ...newSettings };
+      try {
+        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updated));
+      } catch (e) {}
+
+      // Immediately push settings update to backend server
+      fetch('/api/store/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: updated }),
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.updatedAt) {
+            lastSyncTimestampRef.current = d.updatedAt;
+          }
+        })
+        .catch((e) => console.warn('Erro ao salvar configurações no servidor:', e));
+
+      return updated;
+    });
   };
 
   const resetTicketCounter = () => {
-    setSettings((prev) => ({ ...prev, contadorSenha: 1 }));
+    updateSettings({ contadorSenha: 1 });
   };
 
   // Database Management Actions
@@ -836,16 +1032,32 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (e) {
       console.warn('Erro ao limpar pedidos no localStorage:', e);
     }
+    fetch('/api/store/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'orders' }),
+    }).catch(() => {});
   };
 
   const clearDatabaseKeepMenu = () => {
     setOrders([]);
-    setSettings((prev) => ({ ...prev, contadorSenha: 1 }));
+    setSettings((prev) => {
+      const updated = { ...prev, contadorSenha: 1 };
+      try {
+        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updated));
+      } catch (e) {}
+      return updated;
+    });
     try {
       localStorage.removeItem(STORAGE_KEYS.ORDERS);
     } catch (e) {
       console.warn('Erro ao limpar pedidos no localStorage:', e);
     }
+    fetch('/api/store/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'keep_menu' }),
+    }).catch(() => {});
   };
 
   const resetEntireDatabase = () => {
@@ -870,6 +1082,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (e) {
       console.warn('Erro ao resetar localStorage:', e);
     }
+    fetch('/api/store/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'entire' }),
+    }).catch(() => {});
   };
 
   const exportDatabaseBackup = () => {
@@ -897,6 +1114,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (data.orders && Array.isArray(data.orders)) setOrders(data.orders);
       if (data.settings && typeof data.settings === 'object') setSettings((prev) => ({ ...prev, ...data.settings }));
       if (data.users && Array.isArray(data.users)) setUsers(data.users);
+
+      // Save imported backup to server
+      saveToServer({
+        categories: data.categories || categories,
+        ingredients: data.ingredients || ingredients,
+        complementGroups: data.complementGroups || complementGroups,
+        products: data.products || products,
+        orders: data.orders || orders,
+        settings: data.settings ? { ...settings, ...data.settings } : settings,
+        users: data.users || users,
+      });
+
       return true;
     } catch (err) {
       console.error('Erro ao importar backup:', err);
