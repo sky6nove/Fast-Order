@@ -352,9 +352,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isSyncingRef.current = true;
       const res = await fetch('/api/store/state');
       if (!res.ok) return;
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        return;
+      }
+
       const data = await res.json();
 
-      if (data.success) {
+      if (data && data.success) {
         if (data.hasData && data.state) {
           const s = data.state;
           const serverUpdated = data.updatedAt || 0;
@@ -407,17 +413,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               } catch (e) {}
             }
           }
-        } else if (isInitial && !data.hasData) {
-          // If server was fresh/empty, seed server with current local data
-          saveToServer({
-            settings,
-            categories,
-            ingredients,
-            complementGroups,
-            products,
-            orders,
-            users,
-          });
         }
       }
     } catch (err) {
@@ -426,7 +421,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isSyncingRef.current = false;
       hasInitializedServerRef.current = true;
     }
-  }, [categories, complementGroups, ingredients, orders, products, saveToServer, settings, users]);
+  }, []);
 
   // Initial load effect
   useEffect(() => {

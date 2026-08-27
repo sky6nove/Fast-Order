@@ -388,10 +388,10 @@ export const DEFAULT_DELIVERY_TIERS: DeliveryRadiusTier[] = [
 ];
 
 export const INITIAL_SETTINGS: StoreSettings = {
-  nomeLoja: 'Hora do Lanche',
-  enderecoLoja: 'Av. Ana Costa, 123 - Gonzaga, Santos - SP',
+  nomeLoja: 'Pizzaria do Futuro',
+  enderecoLoja: 'Rua Niterói, 668 - vila',
   telefoneLoja: '(13) 99876-5432',
-  logoUrl: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=300&auto=format&fit=crop&q=80',
+  logoUrl: '',
   bannerUrl: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1200&auto=format&fit=crop&q=80',
   contadorSenha: 1,
   mercadoPagoToken: '••••••••••••••••••••••••••••••••••••••••••••',

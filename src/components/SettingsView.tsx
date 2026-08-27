@@ -481,16 +481,16 @@ export const SettingsView: React.FC = () => {
     );
   };
 
-  // Accordion Collapse state
+  // Accordion Collapse state (all collapsed by default)
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    links_seguros: true,
+    links_seguros: false,
     loja: false,
-    entrega: true,
+    entrega: false,
     caixa_cozinha: false,
     impressoras: false,
     turno: false,
     integracoes: false,
-    banco_dados: true,
+    banco_dados: false,
   });
 
   const toggleSection = (sectionKey: string) => {

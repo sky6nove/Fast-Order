@@ -1,6 +1,721 @@
 {
   "settings": {
-    "nomeLoja": "Minha Loja Teste"
+    "nomeLoja": "Pizzaria do Futuro",
+    "enderecoLoja": "Rua Niterói, 668 - vila",
+    "telefoneLoja": "(13) 99876-5432",
+    "logoUrl": "",
+    "bannerUrl": "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1200&auto=format&fit=crop&q=80",
+    "contadorSenha": 2,
+    "mercadoPagoToken": "••••••••••••••••••••••••••••••••••••••••••••",
+    "whatsappAtivo": true,
+    "autoPreencherEndereco": true,
+    "evolutionApiUrl": "",
+    "evolutionApiKey": "",
+    "evolutionInstance": "",
+    "tempoPreparoMinutos": 30,
+    "permitirPreparoAntesPagamento": true,
+    "caixaAceitaPix": true,
+    "caixaAceitaDinheiro": true,
+    "caixaAceitaCredito": true,
+    "caixaAceitaDebito": true,
+    "totemAceitaPix": true,
+    "totemAceitaPagarNoCaixa": true,
+    "totemTempoInatividadeMinutos": 4,
+    "totemToken": "ttm_8f93a7c2b5e1d4a0f6b3c9e2d5a8",
+    "cozinhaToken": "kds_7e1b4c9a2f6d8b0c5e3f1a7b9c2",
+    "painelToken": "pnl_3a9f2b8c7d1e5a0f4b6c9d2e5a7",
+    "deliveryToken": "dlv_6b4c8e2a0f1d9e5b7c3a1f4e5b8",
+    "deliveryAceitaPix": true,
+    "deliveryAceitaDinheiro": true,
+    "deliveryAceitaCredito": true,
+    "deliveryAceitaDebito": true,
+    "deliveryModoRetiradaAtivo": true,
+    "deliveryTaxaFixa": 5,
+    "deliveryTempoEstimado": "30-45 min",
+    "deliveryAceitaAgendamento": true,
+    "deliveryMinutosAposAberto": 30,
+    "deliveryMinutosAntesFechar": 30,
+    "deliveryTiers": [
+      {
+        "distanciaKm": 0.5,
+        "tempoMin": 35,
+        "taxa": 3.99
+      },
+      {
+        "distanciaKm": 1,
+        "tempoMin": 39,
+        "taxa": 3.99
+      },
+      {
+        "distanciaKm": 1.5,
+        "tempoMin": 42,
+        "taxa": 5.99
+      },
+      {
+        "distanciaKm": 2,
+        "tempoMin": 44,
+        "taxa": 5.99
+      },
+      {
+        "distanciaKm": 2.5,
+        "tempoMin": 45,
+        "taxa": 6.99
+      },
+      {
+        "distanciaKm": 3,
+        "tempoMin": 47,
+        "taxa": 6.99
+      },
+      {
+        "distanciaKm": 3.5,
+        "tempoMin": 49,
+        "taxa": 7.99
+      },
+      {
+        "distanciaKm": 4,
+        "tempoMin": 52,
+        "taxa": 7.99
+      },
+      {
+        "distanciaKm": 4.5,
+        "tempoMin": 54,
+        "taxa": 9.99
+      },
+      {
+        "distanciaKm": 5,
+        "tempoMin": 55,
+        "taxa": 9.99
+      },
+      {
+        "distanciaKm": 5.5,
+        "tempoMin": 57,
+        "taxa": 10.99
+      },
+      {
+        "distanciaKm": 6,
+        "tempoMin": 58,
+        "taxa": 11.99
+      },
+      {
+        "distanciaKm": 6.5,
+        "tempoMin": 60,
+        "taxa": 12.99
+      },
+      {
+        "distanciaKm": 7,
+        "tempoMin": 60,
+        "taxa": 13.99
+      },
+      {
+        "distanciaKm": 7.5,
+        "tempoMin": 61,
+        "taxa": 14.99
+      },
+      {
+        "distanciaKm": 8,
+        "tempoMin": 62,
+        "taxa": 15.99
+      },
+      {
+        "distanciaKm": 8.5,
+        "tempoMin": 63,
+        "taxa": 16.99
+      },
+      {
+        "distanciaKm": 9,
+        "tempoMin": 64,
+        "taxa": 16.99
+      },
+      {
+        "distanciaKm": 9.5,
+        "tempoMin": 66,
+        "taxa": 17.99
+      },
+      {
+        "distanciaKm": 10,
+        "tempoMin": 67,
+        "taxa": 17.99
+      },
+      {
+        "distanciaKm": 10.5,
+        "tempoMin": 69,
+        "taxa": 18.99
+      },
+      {
+        "distanciaKm": 11,
+        "tempoMin": 70,
+        "taxa": 18.99
+      },
+      {
+        "distanciaKm": 11.5,
+        "tempoMin": 72,
+        "taxa": 19.99
+      },
+      {
+        "distanciaKm": 12,
+        "tempoMin": 74,
+        "taxa": 22.99
+      },
+      {
+        "distanciaKm": 12.5,
+        "tempoMin": 76,
+        "taxa": 22.99
+      },
+      {
+        "distanciaKm": 13,
+        "tempoMin": 78,
+        "taxa": 24.99
+      },
+      {
+        "distanciaKm": 13.5,
+        "tempoMin": 80,
+        "taxa": 24.99
+      },
+      {
+        "distanciaKm": 14,
+        "tempoMin": 82,
+        "taxa": 24.99
+      },
+      {
+        "distanciaKm": 14.5,
+        "tempoMin": 84,
+        "taxa": 24.99
+      },
+      {
+        "distanciaKm": 15,
+        "tempoMin": 85,
+        "taxa": 24.99
+      }
+    ],
+    "pdvAdicionarSemVariacaoUmClique": false,
+    "alertaSonoroCozinha": true,
+    "regraCalculoMeiaMeia": "maior_valor",
+    "impressoras": {
+      "totem": {
+        "modo": "botao",
+        "impressora": "Impressora Térmica Totem (80mm)"
+      },
+      "pedidos": {
+        "modo": "botao",
+        "impressora": "Impressora Caixa / Pedidos (80mm)",
+        "imprimirAutoPdv": true
+      },
+      "cozinha": {
+        "modo": "automatica",
+        "impressora": "Impressora Cozinha (80mm)",
+        "ocultarValores": false,
+        "alertaSonoro": true
+      }
+    },
+    "turno": {
+      "ativo": true,
+      "horarioInicio": "18:30",
+      "horarioFim": "00:30",
+      "diasSemana": {
+        "domingo": true,
+        "segunda": true,
+        "terca": true,
+        "quarta": true,
+        "quinta": true,
+        "sexta": true,
+        "sabado": true
+      },
+      "turnos": [
+        {
+          "id": "turno-1",
+          "nome": "Turno Principal (Noturno)",
+          "tipo": "normal",
+          "ativo": true,
+          "horarioInicio": "18:30",
+          "horarioFim": "00:30",
+          "diasSemana": {
+            "domingo": true,
+            "segunda": true,
+            "terca": true,
+            "quarta": true,
+            "quinta": true,
+            "sexta": true,
+            "sabado": true
+          },
+          "produtosIds": []
+        },
+        {
+          "id": "turno-2",
+          "nome": "Turno Almoço Especial (Promocional)",
+          "tipo": "especial",
+          "ativo": false,
+          "horarioInicio": "09:00",
+          "horarioFim": "23:59",
+          "diasSemana": {
+            "domingo": false,
+            "segunda": true,
+            "terca": true,
+            "quarta": true,
+            "quinta": true,
+            "sexta": true,
+            "sabado": false
+          },
+          "produtosIds": [
+            "p1",
+            "p2"
+          ]
+        }
+      ],
+      "pausasProgramadas": [
+        {
+          "id": "pausa-1",
+          "titulo": "Pausa Almoço da Equipe",
+          "tipo": "intervalo_horario",
+          "recorrente": true,
+          "diaSemana": "todos",
+          "horarioInicio": "15:00",
+          "horarioFim": "17:00",
+          "ativo": false
+        }
+      ]
+    },
+    "pdvBuscarClientePorNomeEmBranco": true,
+    "imprimirAutoPdv": true
   },
-  "_updatedAt": 1787680342681
+  "_updatedAt": 1787691291266,
+  "categories": [
+    {
+      "id": "cat-1",
+      "nome": "Lanches",
+      "imagem": "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80",
+      "display_order": 1,
+      "ativa": true
+    },
+    {
+      "id": "cat-2",
+      "nome": "Bebidas",
+      "imagem": "https://images.unsplash.com/photo-1551024709-8f23befc6f87?w=500&auto=format&fit=crop&q=80",
+      "display_order": 2,
+      "ativa": true
+    },
+    {
+      "id": "cat-3",
+      "nome": "Porções",
+      "imagem": "https://images.unsplash.com/photo-1576107232684-1279f3908594?w=500&auto=format&fit=crop&q=80",
+      "display_order": 3,
+      "ativa": true
+    },
+    {
+      "id": "cat-4",
+      "nome": "Sobremesas",
+      "imagem": "https://images.unsplash.com/photo-1587314168485-3236d6710814?w=500&auto=format&fit=crop&q=80",
+      "display_order": 4,
+      "ativa": true
+    }
+  ],
+  "ingredients": [
+    {
+      "id": "ing-1",
+      "nome": "Alface",
+      "removivel": true,
+      "ativo": true,
+      "precoAdicional": 0
+    },
+    {
+      "id": "ing-2",
+      "nome": "Maionese",
+      "removivel": true,
+      "ativo": true,
+      "precoAdicional": 0
+    },
+    {
+      "id": "ing-3",
+      "nome": "Picles",
+      "removivel": true,
+      "ativo": true,
+      "precoAdicional": 0
+    },
+    {
+      "id": "ing-4",
+      "nome": "Ketchup",
+      "removivel": true,
+      "ativo": true,
+      "precoAdicional": 0
+    },
+    {
+      "id": "ing-5",
+      "nome": "Mostarda",
+      "removivel": true,
+      "ativo": true,
+      "precoAdicional": 0
+    },
+    {
+      "id": "ing-6",
+      "nome": "Cebola",
+      "removivel": true,
+      "ativo": true,
+      "precoAdicional": 0
+    },
+    {
+      "id": "ing-7",
+      "nome": "Tomate",
+      "removivel": true,
+      "ativo": true,
+      "precoAdicional": 0
+    },
+    {
+      "id": "ing-8",
+      "nome": "Batata P",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-1",
+      "precoAdicional": 0
+    },
+    {
+      "id": "ing-9",
+      "nome": "Batata M",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-1",
+      "precoAdicional": 3
+    },
+    {
+      "id": "ing-10",
+      "nome": "Batata G",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-1",
+      "precoAdicional": 5
+    },
+    {
+      "id": "ing-11",
+      "nome": "300ml",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-2",
+      "precoAdicional": 0
+    },
+    {
+      "id": "ing-12",
+      "nome": "500ml",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-2",
+      "precoAdicional": 2
+    },
+    {
+      "id": "ing-13",
+      "nome": "1 Litro",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-2",
+      "precoAdicional": 5
+    },
+    {
+      "id": "ing-14",
+      "nome": "Mal Passado",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-3",
+      "precoAdicional": 0
+    },
+    {
+      "id": "ing-15",
+      "nome": "Ao Ponto",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-3",
+      "precoAdicional": 0
+    },
+    {
+      "id": "ing-16",
+      "nome": "Bem Passado",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-3",
+      "precoAdicional": 0
+    },
+    {
+      "id": "ing-17",
+      "nome": "Queijo Extra",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-4",
+      "precoAdicional": 3.5
+    },
+    {
+      "id": "ing-18",
+      "nome": "Ovo",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-4",
+      "precoAdicional": 2
+    },
+    {
+      "id": "ing-19",
+      "nome": "Cheddar",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-4",
+      "precoAdicional": 3
+    },
+    {
+      "id": "ing-20",
+      "nome": "Bacon Extra",
+      "removivel": false,
+      "ativo": true,
+      "grupoId": "grp-4",
+      "precoAdicional": 4.5
+    }
+  ],
+  "complementGroups": [
+    {
+      "id": "grp-1",
+      "nome": "Batata",
+      "descricao": "Escolha o tamanho do acompanhamento",
+      "minimo": 1,
+      "maximo": 1,
+      "obrigatorio": true,
+      "ativo": true
+    },
+    {
+      "id": "grp-2",
+      "nome": "Tamanho Bebida",
+      "descricao": "Escolha o tamanho",
+      "minimo": 1,
+      "maximo": 1,
+      "obrigatorio": true,
+      "ativo": true
+    },
+    {
+      "id": "grp-3",
+      "nome": "Ponto da Carne",
+      "descricao": "Escolha o ponto do hambúrguer",
+      "minimo": 1,
+      "maximo": 1,
+      "obrigatorio": true,
+      "ativo": true
+    },
+    {
+      "id": "grp-4",
+      "nome": "Adicionais",
+      "descricao": "Adicione ingredientes extras",
+      "minimo": 0,
+      "maximo": 5,
+      "obrigatorio": false,
+      "ativo": true
+    }
+  ],
+  "products": [
+    {
+      "id": "prod-1",
+      "nome": "teste",
+      "descricao": "Sem descrição",
+      "preco": 1,
+      "imagem": "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80",
+      "categoriaId": "cat-4",
+      "ingredientesPadraoIds": [],
+      "gruposComplementosIds": [],
+      "tempoPreparo": 5,
+      "ativo": true,
+      "destaque": false
+    },
+    {
+      "id": "prod-2",
+      "nome": "Onion Rings",
+      "descricao": "Anéis de cebola empanados e fritos",
+      "preco": 18.9,
+      "imagem": "https://images.unsplash.com/photo-1639024471283-03518883512d?w=500&auto=format&fit=crop&q=80",
+      "categoriaId": "cat-3",
+      "ingredientesPadraoIds": [],
+      "gruposComplementosIds": [
+        "grp-4"
+      ],
+      "tempoPreparo": 8,
+      "ativo": true,
+      "destaque": false
+    },
+    {
+      "id": "prod-3",
+      "nome": "X-Tudo",
+      "descricao": "Hambúrguer completo com bacon, ovo, queijo, alface, tomate e molhos",
+      "preco": 34.9,
+      "imagem": "https://images.unsplash.com/photo-1586190848861-99aa4a171e90?w=500&auto=format&fit=crop&q=80",
+      "categoriaId": "cat-1",
+      "ingredientesPadraoIds": [
+        "ing-1",
+        "ing-2",
+        "ing-3",
+        "ing-4",
+        "ing-5",
+        "ing-6",
+        "ing-7"
+      ],
+      "gruposComplementosIds": [
+        "grp-1",
+        "grp-3",
+        "grp-4"
+      ],
+      "tempoPreparo": 12,
+      "ativo": true,
+      "destaque": false
+    },
+    {
+      "id": "prod-4",
+      "nome": "Batata Frita",
+      "descricao": "Porção de batata frita crocante com sal",
+      "preco": 15.9,
+      "imagem": "https://images.unsplash.com/photo-1576107232684-1279f3908594?w=500&auto=format&fit=crop&q=80",
+      "categoriaId": "cat-3",
+      "ingredientesPadraoIds": [],
+      "gruposComplementosIds": [
+        "grp-4"
+      ],
+      "tempoPreparo": 8,
+      "ativo": true,
+      "destaque": false
+    },
+    {
+      "id": "prod-5",
+      "nome": "X-Burger",
+      "descricao": "Hambúrguer artesanal 150g com queijo, alface, tomate e molho especial",
+      "preco": 24.9,
+      "imagem": "https://images.unsplash.com/photo-1550547660-d9450f859349?w=500&auto=format&fit=crop&q=80",
+      "categoriaId": "cat-1",
+      "ingredientesPadraoIds": [
+        "ing-1",
+        "ing-2",
+        "ing-6",
+        "ing-7"
+      ],
+      "gruposComplementosIds": [
+        "grp-3",
+        "grp-4"
+      ],
+      "tempoPreparo": 10,
+      "ativo": true,
+      "destaque": true
+    },
+    {
+      "id": "prod-6",
+      "nome": "Guaraná",
+      "descricao": "Refrigerante Guaraná Antarctica gelado",
+      "preco": 6.9,
+      "imagem": "https://images.unsplash.com/photo-1622483767028-3f66f32aef97?w=500&auto=format&fit=crop&q=80",
+      "categoriaId": "cat-2",
+      "ingredientesPadraoIds": [],
+      "gruposComplementosIds": [
+        "grp-2"
+      ],
+      "tempoPreparo": 2,
+      "ativo": true,
+      "destaque": false
+    },
+    {
+      "id": "prod-7",
+      "nome": "X-Bacon",
+      "descricao": "Hambúrguer artesanal 150g com bacon crocante, queijo e molho barbecue",
+      "preco": 29.9,
+      "imagem": "https://images.unsplash.com/photo-1553979459-d2229ba7433b?w=500&auto=format&fit=crop&q=80",
+      "categoriaId": "cat-1",
+      "ingredientesPadraoIds": [
+        "ing-2",
+        "ing-6"
+      ],
+      "gruposComplementosIds": [
+        "grp-3",
+        "grp-4"
+      ],
+      "tempoPreparo": 10,
+      "ativo": true,
+      "destaque": true
+    },
+    {
+      "id": "prod-8",
+      "nome": "Coca-Cola",
+      "descricao": "Refrigerante Coca-Cola gelada",
+      "preco": 6.9,
+      "imagem": "https://images.unsplash.com/photo-1629203851122-3726ecdf080e?w=500&auto=format&fit=crop&q=80",
+      "categoriaId": "cat-2",
+      "ingredientesPadraoIds": [],
+      "gruposComplementosIds": [
+        "grp-2"
+      ],
+      "tempoPreparo": 2,
+      "ativo": true,
+      "destaque": false
+    },
+    {
+      "id": "prod-9",
+      "nome": "Milk Shake",
+      "descricao": "Milk shake cremoso de chocolate com chantilly",
+      "preco": 14.9,
+      "imagem": "https://images.unsplash.com/photo-1572490122747-3968b75cc699?w=500&auto=format&fit=crop&q=80",
+      "categoriaId": "cat-4",
+      "ingredientesPadraoIds": [],
+      "gruposComplementosIds": [],
+      "tempoPreparo": 5,
+      "ativo": true,
+      "destaque": false
+    }
+  ],
+  "orders": [
+    {
+      "id": "ord-1787335364970",
+      "senha": "#001",
+      "cliente": "Cliente #1",
+      "whatsapp": "",
+      "itens": [
+        {
+          "id": "item-1787335341601-9e6",
+          "produtoId": "prod-6",
+          "nomeProduto": "Guaraná",
+          "precoUnitario": 6.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": [
+            {
+              "grupoId": "grp-2",
+              "grupoNome": "Tamanho Bebida",
+              "ingredienteId": "ing-12",
+              "ingredienteNome": "500ml",
+              "preco": 2
+            }
+          ],
+          "observacao": ""
+        }
+      ],
+      "total": 8.9,
+      "metodoPagamento": "Caixa",
+      "formaPagamentoDetalhe": "Cartão de Crédito",
+      "pagamentoPendente": false,
+      "tipoPedido": "balcao",
+      "isAgendado": false,
+      "status": "Entregue",
+      "dataCriacao": "21/08/2026 15:02",
+      "dataAtualizacao": "15:03",
+      "noPainel": true
+    }
+  ],
+  "users": [
+    {
+      "id": "usr-admin",
+      "nome": "Administrador Geral",
+      "username": "admin",
+      "password": "admin",
+      "role": "admin",
+      "ativo": true,
+      "permissoes": [
+        "dashboard",
+        "desempenho",
+        "products",
+        "orders",
+        "settings",
+        "users",
+        "manual",
+        "totem",
+        "cozinha",
+        "painel",
+        "delivery",
+        "pdv"
+      ],
+      "criadoEm": "2026-01-01 00:00",
+      "ultimoAcesso": "25/08/2026 às 17:02"
+    }
+  ]
 }

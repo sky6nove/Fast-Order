@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
 import { SystemPermission } from '../types';
+import { getOperationalUrl, OperationalModule } from '../utils/securityTokens';
 import {
   LayoutDashboard,
   TrendingUp,
@@ -99,6 +100,38 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
   const hasAnyOperationalView =
     canAccessTotem || canAccessCozinha || canAccessPainel || canAccessDelivery || canAccessPdv;
 
+  const handleOpenOperationalLink = (module: OperationalModule | 'pdv', e?: React.MouseEvent) => {
+    if (e) {
+      e.stopPropagation();
+    }
+    if (module === 'pdv') {
+      if (props.onOpenView) {
+        props.onOpenView('pdv');
+      } else {
+        store.setActiveTab('pdv');
+      }
+      return;
+    }
+
+    const tokenMap: Record<OperationalModule, string> = {
+      totem: store.settings.totemToken || 'ttm_8f93a7c2b5e1d4a0f6b3c9e2d5a8',
+      cozinha: store.settings.cozinhaToken || 'kds_7e1b4c9a2f6d8b0c5e3f1a7b9c2',
+      painel: store.settings.painelToken || 'pnl_3a9f2b8c7d1e5a0f4b6c9d2e5a7',
+      delivery: store.settings.deliveryToken || 'dlv_6b4c8e2a0f1d9e5b7c3a1f4e5b8',
+    };
+
+    const token = tokenMap[module];
+    const url = getOperationalUrl(module, token);
+    if (typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const totemUrl = getOperationalUrl('totem', store.settings.totemToken || 'ttm_8f93a7c2b5e1d4a0f6b3c9e2d5a8');
+  const cozinhaUrl = getOperationalUrl('cozinha', store.settings.cozinhaToken || 'kds_7e1b4c9a2f6d8b0c5e3f1a7b9c2');
+  const painelUrl = getOperationalUrl('painel', store.settings.painelToken || 'pnl_3a9f2b8c7d1e5a0f4b6c9d2e5a7');
+  const deliveryUrl = getOperationalUrl('delivery', store.settings.deliveryToken || 'dlv_6b4c8e2a0f1d9e5b7c3a1f4e5b8');
+
   const storeInitial = (store.settings.nomeLoja || 'FastOrder').charAt(0).toUpperCase();
 
   return (
@@ -188,9 +221,9 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                 isCollapsed ? (
                   <button
                     id="nav-operational-totem"
-                    onClick={() => handleOpenView('totem')}
+                    onClick={(e) => handleOpenOperationalLink('totem', e)}
                     className="w-full flex items-center justify-center p-2.5 text-stone-300 rounded-xl hover:bg-stone-800 hover:text-white transition-colors group cursor-pointer"
-                    title="Abrir Totem de Autoatendimento"
+                    title="Abrir Totem de Autoatendimento (Link Seguro Sem Senha)"
                   >
                     <Monitor size={18} className="text-stone-400 group-hover:text-[#D94B2B] transition-colors" />
                   </button>
@@ -200,13 +233,20 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                       <Monitor size={15} className="text-stone-400 group-hover:text-[#D94B2B] transition-colors" />
                       <span>Totem</span>
                     </div>
-                    <button
-                      onClick={() => handleOpenView('totem')}
+                    <a
+                      href={totemUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleOpenOperationalLink('totem', e);
+                      }}
                       className="px-2.5 py-1 text-[11px] font-semibold bg-stone-800 text-stone-200 rounded border border-stone-700/60 hover:bg-[#D94B2B] hover:border-[#D94B2B] hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
+                      title="Abrir Totem em nova aba com Link Seguro"
                     >
                       Abrir
                       <ExternalLink size={10} />
-                    </button>
+                    </a>
                   </div>
                 )
               )}
@@ -215,9 +255,9 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                 isCollapsed ? (
                   <button
                     id="nav-operational-cozinha"
-                    onClick={() => handleOpenView('cozinha')}
+                    onClick={(e) => handleOpenOperationalLink('cozinha', e)}
                     className="w-full flex items-center justify-center p-2.5 text-stone-300 rounded-xl hover:bg-stone-800 hover:text-white transition-colors group cursor-pointer"
-                    title="Abrir Painel da Cozinha (KDS)"
+                    title="Abrir Painel da Cozinha KDS (Link Seguro Sem Senha)"
                   >
                     <ChefHat size={18} className="text-stone-400 group-hover:text-[#D94B2B] transition-colors" />
                   </button>
@@ -227,13 +267,20 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                       <ChefHat size={15} className="text-stone-400 group-hover:text-[#D94B2B] transition-colors" />
                       <span>Cozinha</span>
                     </div>
-                    <button
-                      onClick={() => handleOpenView('cozinha')}
+                    <a
+                      href={cozinhaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleOpenOperationalLink('cozinha', e);
+                      }}
                       className="px-2.5 py-1 text-[11px] font-semibold bg-stone-800 text-stone-200 rounded border border-stone-700/60 hover:bg-[#D94B2B] hover:border-[#D94B2B] hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
+                      title="Abrir Painel da Cozinha KDS em nova aba com Link Seguro"
                     >
                       Abrir
                       <ExternalLink size={10} />
-                    </button>
+                    </a>
                   </div>
                 )
               )}
@@ -242,9 +289,9 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                 isCollapsed ? (
                   <button
                     id="nav-operational-painel"
-                    onClick={() => handleOpenView('painel')}
+                    onClick={(e) => handleOpenOperationalLink('painel', e)}
                     className="w-full flex items-center justify-center p-2.5 text-stone-300 rounded-xl hover:bg-stone-800 hover:text-white transition-colors group cursor-pointer"
-                    title="Abrir Painel de Chamada de Senhas"
+                    title="Abrir Painel de Chamada de Senhas (Link Seguro Sem Senha)"
                   >
                     <Bell size={18} className="text-stone-400 group-hover:text-[#D94B2B] transition-colors" />
                   </button>
@@ -254,13 +301,20 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                       <Bell size={15} className="text-stone-400 group-hover:text-[#D94B2B] transition-colors" />
                       <span>Painel Chamada</span>
                     </div>
-                    <button
-                      onClick={() => handleOpenView('painel')}
+                    <a
+                      href={painelUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleOpenOperationalLink('painel', e);
+                      }}
                       className="px-2.5 py-1 text-[11px] font-semibold bg-stone-800 text-stone-200 rounded border border-stone-700/60 hover:bg-[#D94B2B] hover:border-[#D94B2B] hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
+                      title="Abrir Painel de Chamada em nova aba com Link Seguro"
                     >
                       Abrir
                       <ExternalLink size={10} />
-                    </button>
+                    </a>
                   </div>
                 )
               )}
@@ -269,9 +323,9 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                 isCollapsed ? (
                   <button
                     id="nav-operational-delivery"
-                    onClick={() => handleOpenView('delivery')}
+                    onClick={(e) => handleOpenOperationalLink('delivery', e)}
                     className="w-full flex items-center justify-center p-2.5 text-amber-500 rounded-xl hover:bg-stone-800 hover:text-white transition-colors group cursor-pointer"
-                    title="Abrir Cardápio Delivery"
+                    title="Abrir Cardápio Delivery para Clientes (Link Seguro Sem Senha)"
                   >
                     <Bike size={18} className="text-amber-500 group-hover:text-[#D94B2B] transition-colors" />
                   </button>
@@ -281,14 +335,20 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                       <Bike size={15} className="text-amber-500 group-hover:text-[#D94B2B] transition-colors" />
                       <span>Cardápio Delivery</span>
                     </div>
-                    <button
-                      onClick={() => handleOpenView('delivery')}
+                    <a
+                      href={deliveryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleOpenOperationalLink('delivery', e);
+                      }}
                       className="px-2.5 py-1 text-[11px] font-semibold bg-amber-600 text-white rounded border border-amber-500 hover:bg-[#D94B2B] hover:border-[#D94B2B] transition-colors flex items-center gap-1 cursor-pointer"
-                      title="Abrir Cardápio do Cliente para Delivery / Pedidos em Casa"
+                      title="Abrir Cardápio do Cliente em nova aba com Link Seguro"
                     >
                       Abrir
                       <ExternalLink size={10} />
-                    </button>
+                    </a>
                   </div>
                 )
               )}
@@ -297,7 +357,7 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                 isCollapsed ? (
                   <button
                     id="nav-operational-pdv"
-                    onClick={() => handleOpenView('pdv')}
+                    onClick={(e) => handleOpenOperationalLink('pdv', e)}
                     className="w-full flex items-center justify-center p-2.5 text-emerald-500 rounded-xl hover:bg-stone-800 hover:text-white transition-colors group cursor-pointer"
                     title="Abrir Painel PDV"
                   >
@@ -310,7 +370,7 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                       <span>Painel PDV</span>
                     </div>
                     <button
-                      onClick={() => handleOpenView('pdv')}
+                      onClick={(e) => handleOpenOperationalLink('pdv', e)}
                       className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white rounded border border-emerald-500 hover:bg-[#D94B2B] hover:border-[#D94B2B] transition-colors flex items-center gap-1 cursor-pointer"
                       title="Abrir Painel PDV de Atendimento e Operação de Loja"
                     >
