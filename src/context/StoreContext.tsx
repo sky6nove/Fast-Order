@@ -109,6 +109,7 @@ interface StoreContextType {
   hasPermission: (permission: SystemPermission) => boolean;
 
   clearOrders: () => void;
+  clearAllProducts: () => void;
   clearDatabaseKeepMenu: () => void;
   resetEntireDatabase: () => void;
   exportDatabaseBackup: () => string;
@@ -376,25 +377,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(merged));
               } catch (e) {}
             }
-            if (Array.isArray(s.categories) && s.categories.length > 0) {
+            if (Array.isArray(s.categories)) {
               setCategories(s.categories);
               try {
                 localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(s.categories));
               } catch (e) {}
             }
-            if (Array.isArray(s.ingredients) && s.ingredients.length > 0) {
+            if (Array.isArray(s.ingredients)) {
               setIngredients(s.ingredients);
               try {
                 localStorage.setItem(STORAGE_KEYS.INGREDIENTS, JSON.stringify(s.ingredients));
               } catch (e) {}
             }
-            if (Array.isArray(s.complementGroups) && s.complementGroups.length > 0) {
+            if (Array.isArray(s.complementGroups)) {
               setComplementGroups(s.complementGroups);
               try {
                 localStorage.setItem(STORAGE_KEYS.COMPLEMENT_GROUPS, JSON.stringify(s.complementGroups));
               } catch (e) {}
             }
-            if (Array.isArray(s.products) && s.products.length > 0) {
+            if (Array.isArray(s.products)) {
               setProducts(s.products);
               try {
                 localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(s.products));
@@ -406,7 +407,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(s.orders));
               } catch (e) {}
             }
-            if (Array.isArray(s.users) && s.users.length > 0) {
+            if (Array.isArray(s.users)) {
               setUsers(s.users);
               try {
                 localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(s.users));
@@ -1109,6 +1110,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }).catch(() => {});
   };
 
+  const clearAllProducts = () => {
+    setProducts([]);
+    try {
+      localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify([]));
+    } catch (e) {}
+    fetch('/api/store/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'clear_products' }),
+    }).catch(() => {});
+  };
+
   const clearDatabaseKeepMenu = () => {
     setOrders([]);
     setSettings((prev) => {
@@ -1245,6 +1258,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateSettings,
         resetTicketCounter,
         clearOrders,
+        clearAllProducts,
         clearDatabaseKeepMenu,
         resetEntireDatabase,
         exportDatabaseBackup,

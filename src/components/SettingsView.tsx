@@ -83,6 +83,7 @@ export const SettingsView: React.FC = () => {
     resetTicketCounter,
     products,
     clearOrders,
+    clearAllProducts,
     clearDatabaseKeepMenu,
     resetEntireDatabase,
     exportDatabaseBackup,
@@ -2919,6 +2920,34 @@ export const SettingsView: React.FC = () => {
                   >
                     <Trash2 size={14} />
                     <span>Limpar Pedidos & Zerar Fila</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Card 1.5: Excluir Todos os Produtos (Zerar Cardápio) */}
+              <div className="p-4 bg-orange-50/40 rounded-xl border border-orange-200/80 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-serif font-bold text-orange-950 flex items-center gap-2">
+                      <Trash2 size={16} className="text-orange-600" /> Excluir Todos os Produtos (Zerar Cardápio)
+                    </h3>
+                    <p className="text-xs text-stone-700 leading-relaxed max-w-2xl">
+                      Remove completamente todos os produtos cadastrados do cardápio, deixando a lista de produtos vazia. Ideal para quem deseja cadastrar um novo cardápio do zero.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm('ATENÇÃO: Deseja excluir TODOS os produtos do cardápio? Esta ação não pode ser desfeita.')) {
+                        clearAllProducts();
+                        alert('Todos os produtos foram excluídos com sucesso!');
+                      }
+                    }}
+                    className="px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold rounded-lg shadow-2xs transition-colors shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 size={14} />
+                    <span>Excluir Todos os Produtos</span>
                   </button>
                 </div>
               </div>

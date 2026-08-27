@@ -171,6 +171,8 @@ async function startServer() {
 
       if (mode === 'orders') {
         storeState.orders = [];
+      } else if (mode === 'clear_products') {
+        storeState.products = [];
       } else if (mode === 'keep_menu') {
         storeState.orders = [];
         if (storeState.settings) {
