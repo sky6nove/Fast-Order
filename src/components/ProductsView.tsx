@@ -21,6 +21,8 @@ import {
   Filter,
   Layers,
   Utensils,
+  UtensilsCrossed,
+  ImageOff,
   LayoutList,
   LayoutGrid,
   AlertTriangle,
@@ -159,11 +161,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       setPreco('');
       setDescricao('');
       setCategoriaId(initialCatId);
-      setImagem(
-        isPizzaCat
-          ? 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500&auto=format&fit=crop&q=80'
-          : 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80'
-      );
+      setImagem('');
       setIngredientesPadraoIds(defaultRemovableIngredients.map((i) => i.id));
       setGruposComplementosIds([]);
       setTempoPreparo(isPizzaCat ? 25 : 10);
@@ -183,13 +181,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
     if (category) {
       setEditingCategory(category);
       setCatNome(category.nome);
-      setCatImagem(category.imagem);
+      setCatImagem(category.imagem || '');
       setCatDisplayOrder(category.display_order);
       setCatAtiva(category.ativa);
     } else {
       setEditingCategory(null);
       setCatNome('');
-      setCatImagem('https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80');
+      setCatImagem('');
       setCatDisplayOrder(categories.length + 1);
       setCatAtiva(true);
     }
@@ -208,7 +206,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       preco: numericPrice,
       descricao: descricao.trim(),
       categoriaId,
-      imagem: imagem.trim() || 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80',
+      imagem: imagem.trim(),
       ingredientesPadraoIds,
       gruposComplementosIds,
       tempoPreparo: Number(tempoPreparo),
@@ -534,17 +532,26 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                         </div>
 
                         {/* Category Image */}
-                        <img
-                          src={cat.imagem}
-                          alt={cat.nome}
-                          className={`w-8 h-8 rounded-lg object-cover border border-stone-300 shadow-2xs shrink-0 ${
-                            !cat.ativa ? 'grayscale opacity-75' : ''
-                          }`}
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src =
-                              'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
-                          }}
-                        />
+                        {cat.imagem ? (
+                          <img
+                            src={cat.imagem}
+                            alt={cat.nome}
+                            className={`w-8 h-8 rounded-lg object-cover border border-stone-300 shadow-2xs shrink-0 ${
+                              !cat.ativa ? 'grayscale opacity-75' : ''
+                            }`}
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).style.display = 'none';
+                            }}
+                          />
+                        ) : (
+                          <div
+                            className={`w-8 h-8 rounded-lg bg-stone-200/90 border border-stone-300 flex items-center justify-center text-stone-500 shrink-0 shadow-2xs ${
+                              !cat.ativa ? 'grayscale opacity-75' : ''
+                            }`}
+                          >
+                            <Folder size={15} />
+                          </div>
+                        )}
 
                         {/* Category Name & Count Badges */}
                         <div className="min-w-0">
@@ -666,17 +673,26 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                                             }`}
                                           >
                                             <td className="py-3 px-4">
-                                              <img
-                                                src={prod.imagem}
-                                                alt={prod.nome}
-                                                className={`w-11 h-11 rounded-lg object-cover border border-stone-200 shadow-2xs ${
-                                                  !prod.ativo ? 'grayscale opacity-70' : ''
-                                                }`}
-                                                onError={(e) => {
-                                                  (e.target as HTMLImageElement).src =
-                                                    'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
-                                                }}
-                                              />
+                                              {prod.imagem ? (
+                                                <img
+                                                  src={prod.imagem}
+                                                  alt={prod.nome}
+                                                  className={`w-11 h-11 rounded-lg object-cover border border-stone-200 shadow-2xs ${
+                                                    !prod.ativo ? 'grayscale opacity-70' : ''
+                                                  }`}
+                                                  onError={(e) => {
+                                                    (e.target as HTMLImageElement).style.display = 'none';
+                                                  }}
+                                                />
+                                              ) : (
+                                                <div
+                                                  className={`w-11 h-11 rounded-lg bg-stone-100 border border-stone-200 flex items-center justify-center text-stone-400 shrink-0 shadow-2xs ${
+                                                    !prod.ativo ? 'grayscale opacity-70' : ''
+                                                  }`}
+                                                >
+                                                  <UtensilsCrossed size={16} />
+                                                </div>
+                                              )}
                                             </td>
                                             <td className="py-3 px-4">
                                               <div className="flex items-center gap-2 flex-wrap">
@@ -887,17 +903,26 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                 return (
                   <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <img
-                        src={activeCat.imagem}
-                        alt={activeCat.nome}
-                        className={`w-10 h-10 rounded-lg object-cover border border-stone-200 shadow-2xs ${
-                          !activeCat.ativa ? 'grayscale opacity-75' : ''
-                        }`}
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src =
-                            'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
-                        }}
-                      />
+                      {activeCat.imagem ? (
+                        <img
+                          src={activeCat.imagem}
+                          alt={activeCat.nome}
+                          className={`w-10 h-10 rounded-lg object-cover border border-stone-200 shadow-2xs ${
+                            !activeCat.ativa ? 'grayscale opacity-75' : ''
+                          }`}
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      ) : (
+                        <div
+                          className={`w-10 h-10 rounded-lg bg-stone-100 border border-stone-200 flex items-center justify-center text-stone-400 shrink-0 shadow-2xs ${
+                            !activeCat.ativa ? 'grayscale opacity-75' : ''
+                          }`}
+                        >
+                          <Folder size={18} />
+                        </div>
+                      )}
                       <div>
                         <div className="flex items-center gap-2">
                           <h2 className="text-base font-serif font-bold text-stone-900">{activeCat.nome}</h2>
@@ -975,17 +1000,26 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                               }`}
                             >
                               <td className="py-3.5 px-6">
-                                <img
-                                  src={prod.imagem}
-                                  alt={prod.nome}
-                                  className={`w-11 h-11 rounded-lg object-cover border border-stone-200 shadow-2xs ${
-                                    !prod.ativo || !isCatActive ? 'grayscale opacity-70' : ''
-                                  }`}
-                                  onError={(e) => {
-                                    (e.target as HTMLImageElement).src =
-                                      'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
-                                  }}
-                                />
+                                {prod.imagem ? (
+                                  <img
+                                    src={prod.imagem}
+                                    alt={prod.nome}
+                                    className={`w-11 h-11 rounded-lg object-cover border border-stone-200 shadow-2xs ${
+                                      !prod.ativo || !isCatActive ? 'grayscale opacity-70' : ''
+                                    }`}
+                                    onError={(e) => {
+                                      (e.target as HTMLImageElement).style.display = 'none';
+                                    }}
+                                  />
+                                ) : (
+                                  <div
+                                    className={`w-11 h-11 rounded-lg bg-stone-100 border border-stone-200 flex items-center justify-center text-stone-400 shrink-0 shadow-2xs ${
+                                      !prod.ativo || !isCatActive ? 'grayscale opacity-70' : ''
+                                    }`}
+                                  >
+                                    <UtensilsCrossed size={16} />
+                                  </div>
+                                )}
                               </td>
                               <td className="py-3.5 px-6">
                                 <div className="flex items-center gap-2 flex-wrap">
@@ -1235,15 +1269,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                           </div>
                         </td>
                         <td className="py-4 px-6">
-                          <img
-                            src={cat.imagem}
-                            alt={cat.nome}
-                            className="w-11 h-11 rounded-lg object-cover border border-stone-200 shadow-2xs"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src =
-                                'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
-                            }}
-                          />
+                          {cat.imagem ? (
+                            <img
+                              src={cat.imagem}
+                              alt={cat.nome}
+                              className="w-11 h-11 rounded-lg object-cover border border-stone-200 shadow-2xs"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).style.display = 'none';
+                              }}
+                            />
+                          ) : (
+                            <div className="w-11 h-11 rounded-lg bg-stone-100 border border-stone-200 flex items-center justify-center text-stone-400 shadow-2xs">
+                              <Folder size={18} />
+                            </div>
+                          )}
                         </td>
                         <td className="py-4 px-6 font-serif font-bold text-sm text-stone-900">
                           <div className="flex items-center gap-2">
@@ -1413,28 +1452,78 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
 
               {/* Image Input */}
               <div>
-                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
-                  Imagem do Produto
-                </label>
-                <div className="flex items-center gap-3 mb-2">
-                  <img
-                    src={imagem || 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80'}
-                    alt="Preview"
-                    className="w-14 h-14 rounded-lg object-cover border border-stone-200 shrink-0"
-                  />
-                  <div className="flex-1 space-y-1.5">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleImageFileProduct}
-                      className="text-xs text-stone-500 file:mr-3 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-stone-100 file:text-stone-700 hover:file:bg-stone-200"
-                    />
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                    Imagem do Produto
+                  </label>
+                  {imagem ? (
+                    <button
+                      type="button"
+                      onClick={() => setImagem('')}
+                      className="text-[11px] font-bold text-red-600 hover:text-red-700 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 size={12} />
+                      Excluir Imagem (Ficar Sem)
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-medium text-stone-400 italic">
+                      Produto sem imagem
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-3 mb-2 p-3 bg-stone-50/80 rounded-xl border border-stone-200/90">
+                  {imagem ? (
+                    <div className="relative shrink-0 group">
+                      <img
+                        src={imagem}
+                        alt="Preview"
+                        className="w-16 h-16 rounded-xl object-cover border border-stone-200 shadow-2xs"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src =
+                            'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setImagem('')}
+                        title="Remover imagem deste produto"
+                        className="absolute -top-1.5 -right-1.5 w-6 h-6 bg-red-600 hover:bg-red-700 text-white rounded-full flex items-center justify-center shadow-xs cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="w-16 h-16 rounded-xl bg-white border border-dashed border-stone-300 flex flex-col items-center justify-center text-stone-400 shrink-0 gap-0.5 shadow-2xs">
+                      <ImageOff size={18} className="text-stone-400" />
+                      <span className="text-[9px] font-bold text-stone-400 uppercase">Sem foto</span>
+                    </div>
+                  )}
+
+                  <div className="flex-1 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="file"
+                        id="product-image-file"
+                        accept="image/*"
+                        onChange={handleImageFileProduct}
+                        className="text-xs text-stone-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-white file:text-stone-700 file:border file:border-stone-200 hover:file:bg-stone-100 cursor-pointer"
+                      />
+                      {imagem && (
+                        <button
+                          type="button"
+                          onClick={() => setImagem('')}
+                          className="px-2.5 py-1 text-[11px] font-semibold text-stone-600 hover:text-red-600 bg-white hover:bg-red-50 border border-stone-200 rounded-md transition-colors shrink-0 flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 size={12} /> Limpar
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="url"
                       value={imagem}
                       onChange={(e) => setImagem(e.target.value)}
-                      placeholder="URL da imagem..."
-                      className="w-full px-3 py-1.5 rounded-lg border border-stone-300 text-xs text-stone-900 bg-white"
+                      placeholder="Ou cole a URL da imagem (opcional)..."
+                      className="w-full px-3 py-1.5 rounded-lg border border-stone-300 text-xs text-stone-900 bg-white focus:outline-hidden focus:border-[#D94B2B]"
                     />
                   </div>
                 </div>
@@ -1759,28 +1848,78 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
 
               {/* Image Input for Category */}
               <div>
-                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
-                  Imagem de Capa
-                </label>
-                <div className="flex items-center gap-3 mb-2">
-                  <img
-                    src={catImagem || 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80'}
-                    alt="Preview Categoria"
-                    className="w-12 h-12 rounded-lg object-cover border border-stone-200 shrink-0"
-                  />
-                  <div className="flex-1 space-y-1.5">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleImageFileCategory}
-                      className="text-xs text-stone-500 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-stone-100 file:text-stone-700 hover:file:bg-stone-200"
-                    />
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                    Imagem de Capa
+                  </label>
+                  {catImagem ? (
+                    <button
+                      type="button"
+                      onClick={() => setCatImagem('')}
+                      className="text-[11px] font-bold text-red-600 hover:text-red-700 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 size={12} />
+                      Excluir Imagem (Ficar Sem)
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-medium text-stone-400 italic">
+                      Categoria sem imagem
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-3 mb-2 p-3 bg-stone-50/80 rounded-xl border border-stone-200/90">
+                  {catImagem ? (
+                    <div className="relative shrink-0 group">
+                      <img
+                        src={catImagem}
+                        alt="Preview Categoria"
+                        className="w-14 h-14 rounded-xl object-cover border border-stone-200 shadow-2xs"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src =
+                            'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setCatImagem('')}
+                        title="Remover imagem desta categoria"
+                        className="absolute -top-1.5 -right-1.5 w-6 h-6 bg-red-600 hover:bg-red-700 text-white rounded-full flex items-center justify-center shadow-xs cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="w-14 h-14 rounded-xl bg-white border border-dashed border-stone-300 flex flex-col items-center justify-center text-stone-400 shrink-0 gap-0.5 shadow-2xs">
+                      <ImageOff size={16} className="text-stone-400" />
+                      <span className="text-[8px] font-bold text-stone-400 uppercase">Sem foto</span>
+                    </div>
+                  )}
+
+                  <div className="flex-1 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="file"
+                        id="category-image-file"
+                        accept="image/*"
+                        onChange={handleImageFileCategory}
+                        className="text-xs text-stone-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-white file:text-stone-700 file:border file:border-stone-200 hover:file:bg-stone-100 cursor-pointer"
+                      />
+                      {catImagem && (
+                        <button
+                          type="button"
+                          onClick={() => setCatImagem('')}
+                          className="px-2.5 py-1 text-[11px] font-semibold text-stone-600 hover:text-red-600 bg-white hover:bg-red-50 border border-stone-200 rounded-md transition-colors shrink-0 flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 size={12} /> Limpar
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="url"
                       value={catImagem}
                       onChange={(e) => setCatImagem(e.target.value)}
-                      placeholder="URL da imagem..."
-                      className="w-full px-3 py-1.5 rounded-lg border border-stone-300 text-xs text-stone-900 bg-white"
+                      placeholder="Ou cole a URL da imagem (opcional)..."
+                      className="w-full px-3 py-1.5 rounded-lg border border-stone-300 text-xs text-stone-900 bg-white focus:outline-hidden focus:border-[#D94B2B]"
                     />
                   </div>
                 </div>
@@ -1878,17 +2017,23 @@ const ProductCard: React.FC<ProductCardProps> = ({
       <div>
         {/* Image & Badges */}
         <div className="relative h-44 w-full bg-stone-100 overflow-hidden">
-          <img
-            src={product.imagem}
-            alt={product.nome}
-            className={`w-full h-full object-cover transition-all ${
-              !isGloballyActive ? 'grayscale' : ''
-            }`}
-            onError={(e) => {
-              (e.target as HTMLImageElement).src =
-                'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
-            }}
-          />
+          {product.imagem ? (
+            <img
+              src={product.imagem}
+              alt={product.nome}
+              className={`w-full h-full object-cover transition-all ${
+                !isGloballyActive ? 'grayscale' : ''
+              }`}
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = 'none';
+              }}
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-br from-stone-100 to-stone-200/80 flex flex-col items-center justify-center text-stone-400 gap-1">
+              <UtensilsCrossed size={32} className="text-stone-300" />
+              <span className="text-[10px] font-bold text-stone-400 uppercase tracking-widest">Sem foto</span>
+            </div>
+          )}
           {!categoryActive && (
             <div className="absolute top-3 left-3 bg-stone-900/90 text-amber-300 border border-stone-800 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shadow-2xs flex items-center gap-1 backdrop-blur-xs">
               <span>⏸️</span>

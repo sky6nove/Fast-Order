@@ -27,6 +27,8 @@ import {
   Sparkles,
   MousePointerClick,
   Utensils,
+  UtensilsCrossed,
+  Folder,
   Clock,
 } from 'lucide-react';
 
@@ -675,11 +677,16 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                       : 'bg-white text-stone-800 border-stone-200/90 hover:bg-[#FAF8F5]'
                   }`}
                 >
-                  <img
-                    src={cat.imagem}
-                    alt={cat.nome}
-                    className="w-6 h-6 rounded-md object-cover border border-stone-200/50"
-                  />
+                  {cat.imagem && (
+                    <img
+                      src={cat.imagem}
+                      alt={cat.nome}
+                      className="w-6 h-6 rounded-md object-cover border border-stone-200/50"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).style.display = 'none';
+                      }}
+                    />
+                  )}
                   <span>{cat.nome}</span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -707,11 +714,16 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                   {/* Category Header Bar */}
                   <div className="flex items-center justify-between border-b border-stone-200/90 pb-3">
                     <div className="flex items-center gap-3">
-                      <img
-                        src={cat.imagem}
-                        alt={cat.nome}
-                        className="w-8 h-8 rounded-lg object-cover border border-stone-200 shadow-2xs"
-                      />
+                      {cat.imagem && (
+                        <img
+                          src={cat.imagem}
+                          alt={cat.nome}
+                          className="w-8 h-8 rounded-lg object-cover border border-stone-200 shadow-2xs"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      )}
                       <div>
                         <h2 className="text-xl font-serif font-bold text-stone-900 leading-none">{cat.nome}</h2>
                         <span className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider">
@@ -722,7 +734,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
                     <button
                       onClick={() => setSelectedCategoryId(cat.id)}
-                      className="text-xs font-semibold text-[#D94B2B] hover:underline"
+                      className="text-xs font-semibold text-[#D94B2B] hover:underline cursor-pointer"
                     >
                       Ver apenas {cat.nome} &rarr;
                     </button>
@@ -753,11 +765,16 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                   {selectedCat && (
                     <div className="flex items-center justify-between border-b border-stone-200/80 pb-4">
                       <div className="flex items-center gap-4">
-                        <img
-                          src={selectedCat.imagem}
-                          alt={selectedCat.nome}
-                          className="w-12 h-12 rounded-xl object-cover border border-stone-200 shadow-2xs"
-                        />
+                        {selectedCat.imagem && (
+                          <img
+                            src={selectedCat.imagem}
+                            alt={selectedCat.nome}
+                            className="w-12 h-12 rounded-xl object-cover border border-stone-200 shadow-2xs"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).style.display = 'none';
+                            }}
+                          />
+                        )}
                         <div>
                           <h2 className="text-2xl font-serif font-bold text-stone-900">{selectedCat.nome}</h2>
                           <p className="text-xs font-semibold text-stone-500 uppercase tracking-widest mt-0.5">
@@ -768,7 +785,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
                       <button
                         onClick={() => setSelectedCategoryId('all')}
-                        className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold text-xs rounded-lg transition-colors border border-stone-200"
+                        className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold text-xs rounded-lg transition-colors border border-stone-200 cursor-pointer"
                       >
                         Mostrar Todos os Itens
                       </button>
@@ -841,11 +858,16 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
             {/* Product Header */}
             <div className="flex gap-4 items-center border-b border-stone-200/80 pb-4">
-              <img
-                src={customizingProduct.imagem}
-                alt={customizingProduct.nome}
-                className="w-20 h-20 rounded-xl object-cover border border-stone-200 shrink-0"
-              />
+              {customizingProduct.imagem && (
+                <img
+                  src={customizingProduct.imagem}
+                  alt={customizingProduct.nome}
+                  className="w-20 h-20 rounded-xl object-cover border border-stone-200 shrink-0"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).style.display = 'none';
+                  }}
+                />
+              )}
               <div className="flex-1">
                 <span className="text-[10px] font-semibold text-[#D94B2B] uppercase tracking-widest">Personalizar Item</span>
                 <h3 className="text-xl font-serif font-bold text-stone-900">{customizingProduct.nome}</h3>
@@ -1902,29 +1924,42 @@ const TotemProductCard: React.FC<TotemProductCardProps> = ({
       className="bg-white rounded-xl border border-stone-200/90 overflow-hidden shadow-2xs flex flex-col justify-between hover:border-[#D94B2B]/50 hover:shadow-md transition-all group relative cursor-pointer"
     >
       <div>
-        <div className="relative h-44 w-full overflow-hidden bg-stone-100">
-          <img
-            src={product.imagem}
-            alt={product.nome}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-            onError={(e) => {
-              (e.target as HTMLImageElement).src =
-                'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
-            }}
-          />
-          <div className="absolute top-3 left-3 flex items-center gap-1.5 flex-wrap">
-            {product.destaque && (
-              <span className="bg-[#D94B2B] text-white text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-widest shadow-2xs">
-                Destaque
+        {product.imagem && (
+          <div className="relative h-44 w-full overflow-hidden bg-stone-100">
+            <img
+              src={product.imagem}
+              alt={product.nome}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = 'none';
+              }}
+            />
+            <div className="absolute top-3 left-3 flex items-center gap-1.5 flex-wrap">
+              {product.destaque && (
+                <span className="bg-[#D94B2B] text-white text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-widest shadow-2xs">
+                  Destaque
+                </span>
+              )}
+              <span className="bg-stone-900/80 backdrop-blur-xs text-white text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wider">
+                {categoryName}
               </span>
-            )}
-            <span className="bg-stone-900/80 backdrop-blur-xs text-white text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wider">
-              {categoryName}
-            </span>
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="p-4 space-y-1.5">
+          {!product.imagem && (
+            <div className="flex items-center gap-1.5 flex-wrap mb-1">
+              {product.destaque && (
+                <span className="bg-[#D94B2B] text-white text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-widest shadow-2xs">
+                  Destaque
+                </span>
+              )}
+              <span className="bg-stone-100 text-stone-700 text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wider border border-stone-200">
+                {categoryName}
+              </span>
+            </div>
+          )}
           <h3 className="font-serif font-bold text-base text-stone-900 leading-snug group-hover:text-[#D94B2B] transition-colors">{product.nome}</h3>
           <p className="text-xs text-stone-500 line-clamp-2 min-h-[32px] leading-relaxed">
             {product.descricao || 'Delicioso item do cardápio'}

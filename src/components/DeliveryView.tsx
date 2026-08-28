@@ -784,6 +784,75 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     );
   };
 
+  const hasRequiredComplements = (prod: Product) => {
+    const groupIds = prod.gruposComplementosIds || [];
+    return groupIds.some((gId) => {
+      const group = complementGroups.find((g) => g.id === gId && g.ativo);
+      return group && (group.obrigatorio || (group.minimo && group.minimo > 0));
+    });
+  };
+
+  const handleQuickAddOrCustomize = (prod: Product) => {
+    if (hasRequiredComplements(prod)) {
+      handleOpenCustomization(prod);
+      return;
+    }
+
+    const simpleItemIndex = cart.findIndex(
+      (item) =>
+        item.produtoId === prod.id &&
+        (!item.complementosSelecionados || item.complementosSelecionados.length === 0) &&
+        (!item.ingredientesRemovidos || item.ingredientesRemovidos.length === 0) &&
+        !item.isMeiaMeia
+    );
+
+    if (simpleItemIndex >= 0) {
+      handleUpdateQuantity(simpleItemIndex, 1);
+    } else {
+      const newItem: OrderItem = {
+        id: 'item-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
+        produtoId: prod.id,
+        nomeProduto: prod.nome,
+        precoUnitario: prod.preco,
+        quantidade: 1,
+        ingredientesRemovidos: [],
+        complementosSelecionados: [],
+        alertaEsquecimento: prod.alertaEsquecimento,
+        iconeEsquecimento: prod.iconeEsquecimento,
+      };
+      setCart((prev) => [...prev, newItem]);
+    }
+  };
+
+  const handleQuickIncrease = (prod: Product) => {
+    if (hasRequiredComplements(prod)) {
+      handleOpenCustomization(prod);
+      return;
+    }
+    const simpleItemIndex = cart.findIndex(
+      (item) =>
+        item.produtoId === prod.id &&
+        (!item.complementosSelecionados || item.complementosSelecionados.length === 0) &&
+        (!item.ingredientesRemovidos || item.ingredientesRemovidos.length === 0) &&
+        !item.isMeiaMeia
+    );
+    if (simpleItemIndex >= 0) {
+      handleUpdateQuantity(simpleItemIndex, 1);
+    } else {
+      handleQuickAddOrCustomize(prod);
+    }
+  };
+
+  const handleQuickDecrease = (prod: Product) => {
+    const itemIndex = cart
+      .map((it, idx) => ({ it, idx }))
+      .filter((x) => x.it.produtoId === prod.id)
+      .pop()?.idx;
+    if (itemIndex !== undefined) {
+      handleUpdateQuantity(itemIndex, -1);
+    }
+  };
+
   // Generate PIX QR Code if Mercado Pago token is set
   const generatePixPayment = async (amount: number, orderSenha: string) => {
     setPixLoading(true);
@@ -1250,49 +1319,93 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
         {/* Product Cards Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredProducts.map((prod) => (
-            <div
-              key={prod.id}
-              onClick={() => handleOpenCustomization(prod)}
-              className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs overflow-hidden flex flex-col justify-between hover:border-amber-300 hover:shadow-md transition-all group cursor-pointer"
-            >
-              <div className="p-4 flex gap-3">
-                {prod.imagem ? (
-                  <img
-                    src={prod.imagem}
-                    alt={prod.nome}
-                    className="w-20 h-20 rounded-xl object-cover shrink-0 border border-stone-100"
-                  />
-                ) : (
-                  <div className="w-20 h-20 rounded-xl bg-stone-100 flex items-center justify-center text-stone-400 shrink-0 border border-stone-100">
-                    <ShoppingBag size={24} />
-                  </div>
-                )}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-1">
-                    <h3 className="text-sm font-bold text-stone-900 group-hover:text-amber-800 transition-colors truncate">
-                      {prod.nome}
-                    </h3>
-                  </div>
-                  <p className="text-xs text-stone-500 line-clamp-2 mt-1 leading-relaxed">
-                    {prod.descricao}
-                  </p>
-                  <div className="text-amber-800 font-serif font-bold text-sm mt-2">
-                    R$ {prod.preco.toFixed(2).replace('.', ',')}
+          {filteredProducts.map((prod) => {
+            const prodQty = cart
+              .filter((item) => item.produtoId === prod.id)
+              .reduce((sum, item) => sum + item.quantidade, 0);
+
+            return (
+              <div
+                key={prod.id}
+                onClick={() => handleOpenCustomization(prod)}
+                className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs overflow-hidden flex flex-col justify-between hover:border-amber-300 hover:shadow-md transition-all group cursor-pointer"
+              >
+                <div className="p-4 flex gap-3.5 items-start">
+                  {prod.imagem && (
+                    <img
+                      src={prod.imagem}
+                      alt={prod.nome}
+                      className="w-20 h-20 rounded-xl object-cover shrink-0 border border-stone-100"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).style.display = 'none';
+                      }}
+                    />
+                  )}
+                  <div className="flex-1 min-w-0 flex flex-col justify-between self-stretch">
+                    <div>
+                      <h3 className="text-sm font-bold text-stone-900 group-hover:text-amber-800 transition-colors">
+                        {prod.nome}
+                      </h3>
+                      <p className="text-xs text-stone-500 line-clamp-2 mt-1 leading-relaxed">
+                        {prod.descricao}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 mt-3 pt-1">
+                      <div className="text-amber-800 font-serif font-bold text-base">
+                        R$ {prod.preco.toFixed(2).replace('.', ',')}
+                      </div>
+
+                      {prodQty > 0 && !hasRequiredComplements(prod) ? (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex items-center gap-1 bg-amber-50 p-0.5 rounded-xl border border-amber-200 shrink-0"
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleQuickDecrease(prod);
+                            }}
+                            title="Diminuir quantidade"
+                            className="w-7 h-7 rounded-lg bg-white hover:bg-amber-100 text-amber-900 flex items-center justify-center border border-amber-200/60 shadow-2xs cursor-pointer active:scale-95 transition-all"
+                          >
+                            <Minus size={13} />
+                          </button>
+                          <span className="text-xs font-extrabold text-amber-950 px-1.5 min-w-[20px] text-center">
+                            {prodQty}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleQuickIncrease(prod);
+                            }}
+                            title="Aumentar quantidade"
+                            className="w-7 h-7 rounded-lg bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center shadow-2xs cursor-pointer active:scale-95 transition-all"
+                          >
+                            <Plus size={13} />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleQuickAddOrCustomize(prod);
+                          }}
+                          title={hasRequiredComplements(prod) ? 'Personalizar item' : 'Adicionar ao pedido'}
+                          className="w-8 h-8 rounded-xl bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center shadow-2xs transition-all active:scale-95 cursor-pointer shrink-0"
+                        >
+                          <Plus size={16} />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
-
-              <div className="px-4 pb-4 pt-0">
-                <button
-                  onClick={() => handleOpenCustomization(prod)}
-                  className="w-full py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-2xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer uppercase tracking-wider"
-                >
-                  <Plus size={14} /> Adicionar
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
 
           {filteredProducts.length === 0 && (
             <div className="col-span-full py-12 text-center text-stone-500">
@@ -1343,27 +1456,35 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-stone-200 flex flex-col max-h-[90vh] cursor-default"
+            className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-stone-200 flex flex-col max-h-[90vh] cursor-default relative"
           >
-            <div className="relative">
-              {customizingProduct.imagem ? (
+            {customizingProduct.imagem ? (
+              <div className="relative">
                 <img
                   src={customizingProduct.imagem}
                   alt={customizingProduct.nome}
                   className="w-full h-44 object-cover"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).style.display = 'none';
+                  }}
                 />
-              ) : (
-                <div className="w-full h-32 bg-stone-100 flex items-center justify-center text-stone-400">
-                  <ShoppingBag size={48} />
-                </div>
-              )}
-              <button
-                onClick={() => setCustomizingProduct(null)}
-                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-stone-900/80 text-white flex items-center justify-center hover:bg-black cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
+                <button
+                  onClick={() => setCustomizingProduct(null)}
+                  className="absolute top-3 right-3 w-9 h-9 rounded-full bg-stone-900/80 text-white flex items-center justify-center hover:bg-black cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            ) : (
+              <div className="flex justify-end p-4 pb-0">
+                <button
+                  onClick={() => setCustomizingProduct(null)}
+                  className="w-9 h-9 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center hover:bg-stone-200 cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            )}
 
             <div className="p-5 overflow-y-auto flex-1 space-y-5">
               <div>

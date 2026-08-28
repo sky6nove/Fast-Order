@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Category } from '../types';
 import { ToggleSwitch } from './ToggleSwitch';
-import { Plus, Edit2, Trash2, GripVertical, X } from 'lucide-react';
+import { Plus, Edit2, Trash2, GripVertical, X, Folder, ImageOff } from 'lucide-react';
 
 export const CategoriesView: React.FC = () => {
   const { categories, addCategory, updateCategory, deleteCategory } = useStore();
@@ -19,17 +19,26 @@ export const CategoriesView: React.FC = () => {
     if (category) {
       setEditingCategory(category);
       setNome(category.nome);
-      setImagem(category.imagem);
+      setImagem(category.imagem || '');
       setDisplayOrder(category.display_order);
       setAtiva(category.ativa);
     } else {
       setEditingCategory(null);
       setNome('');
-      setImagem('https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80');
+      setImagem('');
       setDisplayOrder(categories.length + 1);
       setAtiva(true);
     }
     setIsModalOpen(true);
+  };
+
+  const handleImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => setImagem(reader.result as string);
+      reader.readAsDataURL(file);
+    }
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -98,14 +107,20 @@ export const CategoriesView: React.FC = () => {
                     </div>
                   </td>
                   <td className="py-4 px-6">
-                    <img
-                      src={cat.imagem}
-                      alt={cat.nome}
-                      className="w-12 h-12 rounded-lg object-cover border border-stone-200/80 shadow-2xs"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
-                      }}
-                    />
+                    {cat.imagem ? (
+                      <img
+                        src={cat.imagem}
+                        alt={cat.nome}
+                        className="w-12 h-12 rounded-lg object-cover border border-stone-200/80 shadow-2xs"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-lg bg-stone-100 border border-stone-200 flex items-center justify-center text-stone-400 shadow-2xs">
+                        <Folder size={20} />
+                      </div>
+                    )}
                   </td>
                   <td className="py-4 px-6 font-serif font-bold text-sm text-stone-900">
                     <div className="flex items-center gap-2">
@@ -187,16 +202,81 @@ export const CategoriesView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1.5">
-                  URL da Imagem
-                </label>
-                <input
-                  type="url"
-                  value={imagem}
-                  onChange={(e) => setImagem(e.target.value)}
-                  placeholder="https://images.unsplash.com/..."
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-xs bg-white"
-                />
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                    Imagem de Capa
+                  </label>
+                  {imagem ? (
+                    <button
+                      type="button"
+                      onClick={() => setImagem('')}
+                      className="text-[11px] font-bold text-red-600 hover:text-red-700 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 size={12} />
+                      Excluir Imagem (Ficar Sem)
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-medium text-stone-400 italic">
+                      Categoria sem imagem
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-3 mb-2 p-3 bg-stone-50/80 rounded-xl border border-stone-200/90">
+                  {imagem ? (
+                    <div className="relative shrink-0 group">
+                      <img
+                        src={imagem}
+                        alt="Preview Categoria"
+                        className="w-14 h-14 rounded-xl object-cover border border-stone-200 shadow-2xs"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src =
+                            'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=80';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setImagem('')}
+                        title="Remover imagem desta categoria"
+                        className="absolute -top-1.5 -right-1.5 w-6 h-6 bg-red-600 hover:bg-red-700 text-white rounded-full flex items-center justify-center shadow-xs cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="w-14 h-14 rounded-xl bg-white border border-dashed border-stone-300 flex flex-col items-center justify-center text-stone-400 shrink-0 gap-0.5 shadow-2xs">
+                      <ImageOff size={16} className="text-stone-400" />
+                      <span className="text-[8px] font-bold text-stone-400 uppercase">Sem foto</span>
+                    </div>
+                  )}
+
+                  <div className="flex-1 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="file"
+                        id="category-image-file"
+                        accept="image/*"
+                        onChange={handleImageFile}
+                        className="text-xs text-stone-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-white file:text-stone-700 file:border file:border-stone-200 hover:file:bg-stone-100 cursor-pointer"
+                      />
+                      {imagem && (
+                        <button
+                          type="button"
+                          onClick={() => setImagem('')}
+                          className="px-2.5 py-1 text-[11px] font-semibold text-stone-600 hover:text-red-600 bg-white hover:bg-red-50 border border-stone-200 rounded-md transition-colors shrink-0 flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 size={12} /> Limpar
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="url"
+                      value={imagem}
+                      onChange={(e) => setImagem(e.target.value)}
+                      placeholder="Ou cole a URL da imagem (opcional)..."
+                      className="w-full px-3 py-1.5 rounded-lg border border-stone-300 text-xs text-stone-900 bg-white focus:outline-hidden focus:border-[#D94B2B]"
+                    />
+                  </div>
+                </div>
               </div>
 
               <div>
