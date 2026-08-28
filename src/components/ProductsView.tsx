@@ -80,7 +80,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
   const [imagem, setImagem] = useState('');
   const [ingredientesPadraoIds, setIngredientesPadraoIds] = useState<string[]>([]);
   const [gruposComplementosIds, setGruposComplementosIds] = useState<string[]>([]);
-  const [tempoPreparo, setTempoPreparo] = useState(10);
+  const [tempoPreparo, setTempoPreparo] = useState<string>('0');
   const [ativo, setAtivo] = useState(true);
   const [destaque, setDestaque] = useState(false);
   const [turnosIds, setTurnosIds] = useState<string[]>([]);
@@ -142,7 +142,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       setImagem(product.imagem);
       setIngredientesPadraoIds(product.ingredientesPadraoIds || []);
       setGruposComplementosIds(product.gruposComplementosIds || []);
-      setTempoPreparo(product.tempoPreparo || 10);
+      setTempoPreparo(product.tempoPreparo !== undefined ? product.tempoPreparo.toString() : '0');
       setAtivo(product.ativo);
       setDestaque(product.destaque);
       setTurnosIds(product.turnosIds || []);
@@ -162,9 +162,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       setDescricao('');
       setCategoriaId(initialCatId);
       setImagem('');
-      setIngredientesPadraoIds(defaultRemovableIngredients.map((i) => i.id));
+      setIngredientesPadraoIds([]);
       setGruposComplementosIds([]);
-      setTempoPreparo(isPizzaCat ? 25 : 10);
+      setTempoPreparo('0');
       setAtivo(true);
       setDestaque(false);
       setTurnosIds([]);
@@ -200,6 +200,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
     if (!nome.trim() || !categoriaId) return;
 
     const numericPrice = parseFloat(preco.replace(',', '.')) || 0;
+    const parsedTempoPreparo = parseInt(tempoPreparo, 10);
 
     const productData = {
       nome: nome.trim(),
@@ -209,7 +210,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       imagem: imagem.trim(),
       ingredientesPadraoIds,
       gruposComplementosIds,
-      tempoPreparo: Number(tempoPreparo),
+      tempoPreparo: !isNaN(parsedTempoPreparo) && parsedTempoPreparo > 0 ? parsedTempoPreparo : 0,
       ativo,
       destaque,
       turnosIds,
@@ -1571,16 +1572,33 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
 
               {/* Tempo de Preparo */}
               <div>
-                <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
-                  Tempo de Preparo (minutos)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                    Tempo de Preparo (minutos)
+                  </label>
+                  <span className="text-[11px] font-semibold text-stone-500">
+                    {parseInt(tempoPreparo, 10) > 0 ? `${parseInt(tempoPreparo, 10)} min` : 'Não aplicar (0 min)'}
+                  </span>
+                </div>
                 <input
-                  type="number"
-                  min="1"
+                  type="text"
+                  inputMode="numeric"
                   value={tempoPreparo}
-                  onChange={(e) => setTempoPreparo(parseInt(e.target.value) || 10)}
+                  onChange={(e) => {
+                    const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                    setTempoPreparo(cleaned);
+                  }}
+                  onBlur={() => {
+                    if (!tempoPreparo.trim()) {
+                      setTempoPreparo('0');
+                    }
+                  }}
+                  placeholder="0 (não aplicar)"
                   className="w-full px-3.5 py-2 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-sm bg-white"
                 />
+                <p className="text-[11px] text-stone-500 mt-1">
+                  Digite manualmente o tempo em minutos. Se deixar <strong>0</strong>, o tempo de preparo não será aplicado.
+                </p>
               </div>
 
               {/* Turnos / Horários de Exibição */}
