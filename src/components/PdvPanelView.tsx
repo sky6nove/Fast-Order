@@ -41,7 +41,10 @@ import {
   Trash2,
   FileText,
   Tag,
-  Loader2
+  Loader2,
+  Copy,
+  MessageSquare,
+  Send
 } from 'lucide-react';
 
 interface PdvPanelViewProps {
@@ -138,6 +141,15 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   // Search & Filter for Draft Menu
   const [menuSearchTerm, setMenuSearchTerm] = useState<string>('');
   const [menuCategoryId, setMenuCategoryId] = useState<string>('all');
+  const [paymentError, setPaymentError] = useState<boolean>(false);
+  const [pdvViewMode, setPdvViewMode] = useState<'grid' | 'compact'>(() => {
+    return (localStorage.getItem('pdv_view_mode') as 'grid' | 'compact') || 'grid';
+  });
+
+  const handleSetPdvViewMode = (mode: 'grid' | 'compact') => {
+    setPdvViewMode(mode);
+    localStorage.setItem('pdv_view_mode', mode);
+  };
 
   // Customizing Product Modal State for Draft
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
@@ -145,6 +157,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   const [selectedComplements, setSelectedComplements] = useState<SelectedComplement[]>([]);
   const [itemNotes, setItemNotes] = useState<string>('');
   const [itemQuantity, setItemQuantity] = useState<number>(1);
+  const [missingComplementGroupIds, setMissingComplementGroupIds] = useState<string[]>([]);
   const [isMeiaMeiaMode, setIsMeiaMeiaMode] = useState<boolean>(false);
   const [secondHalfProduct, setSecondHalfProduct] = useState<Product | null>(null);
   const [secondHalfRemovedIngs, setSecondHalfRemovedIngs] = useState<string[]>([]);
@@ -183,44 +196,150 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   const [refuseModalOrder, setRefuseModalOrder] = useState<Order | null>(null);
   const [refuseReason, setRefuseReason] = useState<string>('');
 
-  // Payment Confirmation Modal State
+  // Cashier Payment Modal State ("Receber Pagamento no Caixa")
   const [paymentModalOrder, setPaymentModalOrder] = useState<Order | null>(null);
-  const [paymentMethodSelect, setPaymentMethodSelect] = useState<'PIX' | 'Dinheiro' | 'Debito' | 'Credito'>('PIX');
-  const [paymentTroco, setPaymentTroco] = useState('');
+  const [paymentModalShouldDeliver, setPaymentModalShouldDeliver] = useState<boolean>(false);
+  const [selectedCashierMethod, setSelectedCashierMethod] = useState<string | null>(null);
+  const [cashierTroco, setCashierTroco] = useState<string>('');
+  const [cashierPixQrBase64, setCashierPixQrBase64] = useState<string>('');
+  const [cashierPixCopiaCola, setCashierPixCopiaCola] = useState<string>('');
+  const [cashierPixQrUrl, setCashierPixQrUrl] = useState<string>('');
+  const [cashierPixLoading, setCashierPixLoading] = useState<boolean>(false);
+  const [copiedCashierPix, setCopiedCashierPix] = useState<boolean>(false);
+  const [paymentSuccessMsg, setPaymentSuccessMsg] = useState<boolean>(false);
 
-  // Mark as Paid Modal State (Mark as paid without forcing 'Entregue' status)
-  const [markAsPaidOrder, setMarkAsPaidOrder] = useState<Order | null>(null);
-  const [markAsPaidMethod, setMarkAsPaidMethod] = useState<'PIX' | 'Dinheiro' | 'Debito' | 'Credito'>('PIX');
-  const [markAsPaidTroco, setMarkAsPaidTroco] = useState('');
+  // WhatsApp Sending state
+  const [cashierWaPhone, setCashierWaPhone] = useState<string>('');
+  const [sendingWa, setSendingWa] = useState<boolean>(false);
+  const [waSuccessMsg, setWaSuccessMsg] = useState<string>('');
 
-  const handleOpenMarkAsPaidModal = (order: Order) => {
-    setMarkAsPaidOrder(order);
-    setMarkAsPaidTroco('');
-    if (order.formaPagamentoDetalhe?.includes('Dinheiro')) {
-      setMarkAsPaidMethod('Dinheiro');
-    } else if (order.formaPagamentoDetalhe?.includes('Débito')) {
-      setMarkAsPaidMethod('Debito');
-    } else if (order.formaPagamentoDetalhe?.includes('Crédito')) {
-      setMarkAsPaidMethod('Credito');
-    } else {
-      setMarkAsPaidMethod('PIX');
+  const openCashierPaymentModal = (ord: Order, shouldDeliver: boolean = false) => {
+    setPaymentModalOrder(ord);
+    setPaymentModalShouldDeliver(shouldDeliver);
+    setSelectedCashierMethod(null);
+    setCashierTroco('');
+    setCashierPixQrBase64('');
+    setCashierPixCopiaCola('');
+    setCashierPixQrUrl('');
+    setPaymentSuccessMsg(false);
+    setCashierWaPhone(ord.whatsapp || '');
+    setWaSuccessMsg('');
+  };
+
+  const handleSelectPaymentMethod = async (method: string) => {
+    setSelectedCashierMethod(method);
+
+    if (method === 'PIX (Caixa)' && paymentModalOrder) {
+      setCashierPixLoading(true);
+      setCopiedCashierPix(false);
+      setWaSuccessMsg('');
+      setCashierWaPhone(paymentModalOrder.whatsapp || '');
+
+      try {
+        const res = await fetch('/api/pix', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            token: settings.mercadoPagoToken?.trim() || '',
+            amount: paymentModalOrder.total,
+            description: `Pedido #${paymentModalOrder.senha} - ${settings.nomeLoja || 'FastOrder'}`,
+            payerName: paymentModalOrder.cliente || 'Cliente',
+            orderId: paymentModalOrder.id,
+          }),
+        });
+
+        const data = await res.json();
+
+        if (data.qrCodeBase64) {
+          setCashierPixQrBase64(data.qrCodeBase64);
+        } else {
+          setCashierPixQrBase64('');
+        }
+
+        if (data.qrCode) {
+          setCashierPixCopiaCola(data.qrCode);
+          setCashierPixQrUrl(
+            `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=10&data=${encodeURIComponent(data.qrCode)}`
+          );
+        }
+      } catch (e) {
+        console.error('Erro gerando PIX no caixa:', e);
+      } finally {
+        setCashierPixLoading(false);
+      }
     }
   };
 
-  const handleConfirmMarkAsPaid = () => {
-    if (!markAsPaidOrder) return;
+  const handleSendPixWhatsApp = async () => {
+    if (!cashierPixCopiaCola || !cashierWaPhone || !paymentModalOrder) return;
+    setSendingWa(true);
+    setWaSuccessMsg('');
 
-    let formaDetalhe = 'PIX';
-    if (markAsPaidMethod === 'Dinheiro') {
-      formaDetalhe = markAsPaidTroco ? `Dinheiro (Troco para R$ ${markAsPaidTroco})` : 'Dinheiro';
-    } else if (markAsPaidMethod === 'Debito') {
-      formaDetalhe = 'Cartão de Débito';
-    } else if (markAsPaidMethod === 'Credito') {
-      formaDetalhe = 'Cartão de Crédito';
+    const message = `Olá ${paymentModalOrder.cliente || 'Cliente'}! 👋\n\nSegue o código PIX Copia e Cola para pagamento do seu pedido *#${paymentModalOrder.senha}* (Valor: *R$ ${paymentModalOrder.total.toFixed(2).replace('.', ',')}*):\n\n${cashierPixCopiaCola}\n\nAbra o aplicativo do seu banco, escolha PIX -> Copia e Cola e cole o código acima para concluir o pagamento.`;
+
+    try {
+      const res = await fetch('/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiUrl: settings.evolutionApiUrl,
+          apiKey: settings.evolutionApiKey,
+          instance: settings.evolutionInstance,
+          phone: cashierWaPhone,
+          message,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success && data.method === 'evolution') {
+        setWaSuccessMsg('Enviado com sucesso via WhatsApp!');
+      } else if (data.waLink) {
+        window.open(data.waLink, '_blank');
+        setWaSuccessMsg('WhatsApp Web aberto para envio!');
+      } else {
+        setWaSuccessMsg('Link WhatsApp gerado!');
+      }
+    } catch (err) {
+      console.error('Erro ao enviar WhatsApp:', err);
+      let clean = cashierWaPhone.replace(/\D/g, '');
+      if (clean.length === 10 || clean.length === 11) clean = `55${clean}`;
+      window.open(`https://wa.me/${clean}?text=${encodeURIComponent(message)}`, '_blank');
+      setWaSuccessMsg('WhatsApp Web aberto!');
+    } finally {
+      setSendingWa(false);
+    }
+  };
+
+  const handleConfirmCashierPayment = () => {
+    if (!paymentModalOrder || !selectedCashierMethod) return;
+
+    let finalDetail = selectedCashierMethod;
+    if (selectedCashierMethod === 'Dinheiro' && cashierTroco.trim()) {
+      finalDetail = `Dinheiro (Troco para R$ ${cashierTroco.trim()})`;
     }
 
-    confirmPayment(markAsPaidOrder.id, formaDetalhe);
-    setMarkAsPaidOrder(null);
+    confirmPayment(paymentModalOrder.id, finalDetail);
+    if (paymentModalShouldDeliver) {
+      updateOrderStatus(paymentModalOrder.id, 'Entregue');
+    }
+    setPaymentSuccessMsg(true);
+
+    if (settings.impressoras?.pedidos?.modo === 'automatica') {
+      printOrderReceipt(paymentModalOrder, settings, 'pedidos');
+    }
+    if (settings.impressoras?.cozinha?.modo === 'automatica') {
+      printOrderReceipt(paymentModalOrder, settings, 'cozinha');
+    }
+
+    setTimeout(() => {
+      setPaymentSuccessMsg(false);
+      setPaymentModalOrder(null);
+      setSelectedCashierMethod(null);
+      setCashierTroco('');
+      setCashierPixQrBase64('');
+      setCashierPixCopiaCola('');
+      setCashierPixQrUrl('');
+    }, 1500);
   };
 
   // --- DRAFT MANUAL ORDER HANDLERS ---
@@ -548,6 +667,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     setSelectedComplements([]);
     setItemNotes('');
     setItemQuantity(1);
+    setMissingComplementGroupIds([]);
     setIsMeiaMeiaMode(false);
     setSecondHalfProduct(null);
     setSecondHalfRemovedIngs([]);
@@ -573,6 +693,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     ing: { id: string; nome: string; precoAdicional: number },
     max: number
   ) => {
+    setMissingComplementGroupIds((prev) => prev.filter((id) => id !== grupoId));
     const existing = selectedComplements.filter((c) => c.grupoId === grupoId);
     const isAlreadySelected = existing.some((c) => c.ingredienteId === ing.id);
 
@@ -619,16 +740,24 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     }
 
     const productGroupIds = customizingProduct.gruposComplementosIds || [];
+    const missingIds: string[] = [];
     for (const gId of productGroupIds) {
       const group = complementGroups.find((g) => g.id === gId && g.ativo);
       if (group && group.obrigatorio) {
         const selectedInGroup = selectedComplements.filter((c) => c.grupoId === group.id);
-        if (selectedInGroup.length < group.minimo) {
-          alert(`Por favor, selecione ao menos ${group.minimo} opção em "${group.nome}".`);
-          return;
+        const minReq = group.minimo && group.minimo > 0 ? group.minimo : 1;
+        if (selectedInGroup.length < minReq) {
+          missingIds.push(group.id);
         }
       }
     }
+
+    if (missingIds.length > 0) {
+      setMissingComplementGroupIds(missingIds);
+      alert('Por favor, preencha os complementos obrigatórios destacados em vermelho.');
+      return;
+    }
+    setMissingComplementGroupIds([]);
 
     const unitPrice = isMeiaMeiaMode && secondHalfProduct
       ? calculatedMeiaMeiaUnitPrice
@@ -709,15 +838,12 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
       return;
     }
 
-    if (!activeDraft.metodoPagamento) {
-      alert('Por favor, selecione a Forma de Pagamento antes de finalizar o pedido.');
+    if (!activeDraft.metodoPagamento || !activeDraft.statusPagamento) {
+      setPaymentError(true);
+      alert('Por favor, selecione a Forma de Pagamento e o Status do Pagamento antes de finalizar o pedido.');
       return;
     }
-
-    if (!activeDraft.statusPagamento) {
-      alert('Por favor, informe se o Status do Pagamento é Pendente ou Pago.');
-      return;
-    }
+    setPaymentError(false);
 
     if (activeDraft.isAgendado) {
       if (!activeDraft.agendadoData || !activeDraft.agendadoHora) {
@@ -1023,36 +1149,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     setRefuseReason('');
   };
 
-  // Handler for finalizing order / payment
-  const handleOpenPaymentModal = (order: Order) => {
-    setPaymentModalOrder(order);
-    if (order.formaPagamentoDetalhe?.includes('Dinheiro')) {
-      setPaymentMethodSelect('Dinheiro');
-    } else if (order.formaPagamentoDetalhe?.includes('Débito')) {
-      setPaymentMethodSelect('Debito');
-    } else if (order.formaPagamentoDetalhe?.includes('Crédito')) {
-      setPaymentMethodSelect('Credito');
-    } else {
-      setPaymentMethodSelect('PIX');
-    }
-  };
 
-  const handleConfirmFinalizePayment = () => {
-    if (!paymentModalOrder) return;
-
-    let formaDetalhe = 'PIX';
-    if (paymentMethodSelect === 'Dinheiro') {
-      formaDetalhe = paymentTroco ? `Dinheiro (Troco para R$ ${paymentTroco})` : 'Dinheiro';
-    } else if (paymentMethodSelect === 'Debito') {
-      formaDetalhe = 'Cartão de Débito';
-    } else if (paymentMethodSelect === 'Credito') {
-      formaDetalhe = 'Cartão de Crédito';
-    }
-
-    confirmPayment(paymentModalOrder.id, formaDetalhe);
-    updateOrderStatus(paymentModalOrder.id, 'Entregue');
-    setPaymentModalOrder(null);
-  };
 
   // Currently viewed order details
   const selectedOrder =
@@ -1805,7 +1902,11 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                 </div>
 
                 {/* 4. Payment & Status */}
-                <div className="bg-stone-50 p-3 rounded-xl border border-stone-200 space-y-3">
+                <div className={`p-3 rounded-xl border transition-all ${
+                  paymentError && (!activeDraft.metodoPagamento || !activeDraft.statusPagamento)
+                    ? 'border-red-500 ring-2 ring-red-500 bg-red-50/40 shadow-sm'
+                    : 'bg-stone-50 border-stone-200'
+                } space-y-3`}>
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-stone-800 uppercase tracking-wider flex items-center gap-1.5">
                       <Banknote size={14} className="text-emerald-600" />
@@ -1825,14 +1926,18 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                       </label>
                       <select
                         value={activeDraft.metodoPagamento || ''}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const val = e.target.value as any;
                           updateActiveDraft((d) => ({
                             ...d,
-                            metodoPagamento: e.target.value as any,
-                          }))
-                        }
+                            metodoPagamento: val,
+                          }));
+                          if (val && activeDraft.statusPagamento) setPaymentError(false);
+                        }}
                         className={`w-full px-2.5 py-1.5 text-xs font-semibold bg-white border rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 ${
-                          !activeDraft.metodoPagamento
+                          paymentError && !activeDraft.metodoPagamento
+                            ? 'border-red-500 ring-2 ring-red-500 bg-red-50 text-red-900 animate-pulse'
+                            : !activeDraft.metodoPagamento
                             ? 'border-amber-400 text-stone-500 italic bg-amber-50/40'
                             : 'border-stone-300 text-stone-900'
                         }`}
@@ -1854,16 +1959,19 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                       </label>
                       <div
                         className={`grid grid-cols-2 gap-1 p-0.5 rounded-lg border ${
-                          !activeDraft.statusPagamento
+                          paymentError && !activeDraft.statusPagamento
+                            ? 'bg-red-50 border-red-500 ring-2 ring-red-500 animate-pulse'
+                            : !activeDraft.statusPagamento
                             ? 'bg-amber-50/50 border-amber-300'
                             : 'bg-stone-200/80 border-transparent'
                         }`}
                       >
                         <button
                           type="button"
-                          onClick={() =>
-                            updateActiveDraft((d) => ({ ...d, statusPagamento: 'Pendente' }))
-                          }
+                          onClick={() => {
+                            updateActiveDraft((d) => ({ ...d, statusPagamento: 'Pendente' }));
+                            if (activeDraft.metodoPagamento) setPaymentError(false);
+                          }}
                           className={`py-1 text-[10px] font-extrabold rounded cursor-pointer transition-all ${
                             activeDraft.statusPagamento === 'Pendente'
                               ? 'bg-amber-500 text-stone-950 shadow-xs'
@@ -1874,9 +1982,10 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            updateActiveDraft((d) => ({ ...d, statusPagamento: 'Pago' }))
-                          }
+                          onClick={() => {
+                            updateActiveDraft((d) => ({ ...d, statusPagamento: 'Pago' }));
+                            if (activeDraft.metodoPagamento) setPaymentError(false);
+                          }}
                           className={`py-1 text-[10px] font-extrabold rounded cursor-pointer transition-all ${
                             activeDraft.statusPagamento === 'Pago'
                               ? 'bg-emerald-600 text-white shadow-xs'
@@ -2007,9 +2116,28 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                     <Store size={15} className="text-amber-600" />
                     Cardápio do Estabelecimento ({pdvMenuMode === 'especial' ? 'Especial' : 'Completo'})
                   </h3>
-                  <span className="text-[11px] font-bold text-stone-500">
-                    Clique nos produtos para adicionar ao rascunho
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1 bg-stone-200/80 p-0.5 rounded-xl">
+                      <button
+                        type="button"
+                        onClick={() => handleSetPdvViewMode('grid')}
+                        className={`px-2 py-0.5 text-[10px] font-bold rounded-lg transition-all cursor-pointer ${
+                          pdvViewMode === 'grid' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-600 hover:text-stone-900'
+                        }`}
+                      >
+                        Grade
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetPdvViewMode('compact')}
+                        className={`px-2 py-0.5 text-[10px] font-bold rounded-lg transition-all cursor-pointer ${
+                          pdvViewMode === 'compact' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-600 hover:text-stone-900'
+                        }`}
+                      >
+                        Compacto
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Search Bar */}
@@ -2083,54 +2211,125 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                     );
                   }
 
+                  const catsToDisplay = menuCategoryId === 'all'
+                    ? categories.filter((c) => c.ativa && activeProds.some((p) => p.categoriaId === c.id))
+                    : categories.filter((c) => c.id === menuCategoryId);
+
+                  const uncategorizedProds = activeProds.filter((p) => !categories.some((c) => c.id === p.categoriaId));
+
                   return (
-                    <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                      {activeProds.map((prod) => (
-                        <div
-                          key={prod.id}
-                          onClick={() => handleOpenProductCustomization(prod)}
-                          className="bg-white rounded-2xl border border-stone-200/90 p-3 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between space-y-2 group cursor-pointer hover:border-amber-400/80"
-                        >
-                          <div className="space-y-1.5">
-                            {prod.imagem ? (
-                              <img
-                                src={prod.imagem}
-                                alt={prod.nome}
-                                className="w-full h-24 object-cover rounded-xl"
-                              />
-                            ) : (
-                              <div className="w-full h-20 bg-stone-100 rounded-xl flex items-center justify-center text-stone-300">
-                                <ShoppingBag size={24} />
-                              </div>
-                            )}
-                            <div className="flex items-start justify-between gap-1">
-                              <h4 className="font-extrabold text-stone-900 text-xs line-clamp-1">
-                                {prod.nome}
+                    <div className="space-y-6 pb-4">
+                      {catsToDisplay.map((cat) => {
+                        const catProds = activeProds.filter((p) => p.categoriaId === cat.id);
+                        if (catProds.length === 0) return null;
+                        return (
+                          <div key={cat.id} className="space-y-2.5">
+                            <div className="flex items-center gap-2 border-b border-stone-200 pb-1.5">
+                              <h4 className="font-extrabold text-stone-800 text-xs uppercase tracking-wider">
+                                {cat.nome}
                               </h4>
-                              <span className="font-extrabold text-amber-600 text-xs shrink-0">
-                                R$ {prod.preco.toFixed(2)}
+                              <span className="text-[10px] font-extrabold bg-amber-50 text-amber-800 px-2 py-0.5 rounded-full border border-amber-200">
+                                {catProds.length} {catProds.length === 1 ? 'item' : 'itens'}
                               </span>
                             </div>
-                            {prod.descricao && (
-                              <p className="text-[10px] text-stone-500 line-clamp-2">
-                                {prod.descricao}
-                              </p>
-                            )}
+
+                            <div className={pdvViewMode === 'compact' ? "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2" : "grid grid-cols-2 lg:grid-cols-3 gap-3"}>
+                              {catProds.map((prod) => (
+                                <div
+                                  key={prod.id}
+                                  onClick={() => handleOpenProductCustomization(prod)}
+                                  className={`bg-white rounded-2xl border border-stone-200/90 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between group cursor-pointer hover:border-amber-400/80 ${
+                                    pdvViewMode === 'compact' ? 'p-2.5 space-y-1' : 'p-3 space-y-2'
+                                  }`}
+                                >
+                                  <div className="space-y-1.5">
+                                    {pdvViewMode === 'grid' && (
+                                      prod.imagem ? (
+                                        <img
+                                          src={prod.imagem}
+                                          alt={prod.nome}
+                                          className="w-full h-24 object-cover rounded-xl"
+                                        />
+                                      ) : (
+                                        <div className="w-full h-20 bg-stone-100 rounded-xl flex items-center justify-center text-stone-300">
+                                          <ShoppingBag size={24} />
+                                        </div>
+                                      )
+                                    )}
+                                    <div className="flex items-start justify-between gap-1">
+                                      <h4 className="font-extrabold text-stone-900 text-xs line-clamp-1">
+                                        {prod.nome}
+                                      </h4>
+                                      <span className="font-extrabold text-amber-600 text-xs shrink-0">
+                                        R$ {prod.preco.toFixed(2)}
+                                      </span>
+                                    </div>
+                                    {pdvViewMode === 'grid' && prod.descricao && (
+                                      <p className="text-[10px] text-stone-500 line-clamp-2">
+                                        {prod.descricao}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {uncategorizedProds.length > 0 && (
+                        <div className="space-y-2.5">
+                          <div className="flex items-center gap-2 border-b border-stone-200 pb-1.5">
+                            <h4 className="font-extrabold text-stone-800 text-xs uppercase tracking-wider">
+                              Outros / Sem Categoria
+                            </h4>
+                            <span className="text-[10px] font-extrabold bg-amber-50 text-amber-800 px-2 py-0.5 rounded-full border border-amber-200">
+                              {uncategorizedProds.length} {uncategorizedProds.length === 1 ? 'item' : 'itens'}
+                            </span>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleOpenProductCustomization(prod);
-                            }}
-                            className="w-full py-2 bg-stone-900 hover:bg-amber-500 text-white hover:text-stone-950 font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
-                          >
-                            <Plus size={14} />
-                            <span>Adicionar</span>
-                          </button>
+                          <div className={pdvViewMode === 'compact' ? "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2" : "grid grid-cols-2 lg:grid-cols-3 gap-3"}>
+                            {uncategorizedProds.map((prod) => (
+                              <div
+                                key={prod.id}
+                                onClick={() => handleOpenProductCustomization(prod)}
+                                className={`bg-white rounded-2xl border border-stone-200/90 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between group cursor-pointer hover:border-amber-400/80 ${
+                                  pdvViewMode === 'compact' ? 'p-2.5 space-y-1' : 'p-3 space-y-2'
+                                }`}
+                              >
+                                <div className="space-y-1.5">
+                                  {pdvViewMode === 'grid' && (
+                                    prod.imagem ? (
+                                      <img
+                                        src={prod.imagem}
+                                        alt={prod.nome}
+                                        className="w-full h-24 object-cover rounded-xl"
+                                      />
+                                    ) : (
+                                      <div className="w-full h-20 bg-stone-100 rounded-xl flex items-center justify-center text-stone-300">
+                                        <ShoppingBag size={24} />
+                                      </div>
+                                    )
+                                  )}
+                                  <div className="flex items-start justify-between gap-1">
+                                    <h4 className="font-extrabold text-stone-900 text-xs line-clamp-1">
+                                      {prod.nome}
+                                    </h4>
+                                    <span className="font-extrabold text-amber-600 text-xs shrink-0">
+                                      R$ {prod.preco.toFixed(2)}
+                                    </span>
+                                  </div>
+                                  {pdvViewMode === 'grid' && prod.descricao && (
+                                    <p className="text-[10px] text-stone-500 line-clamp-2">
+                                      {prod.descricao}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
                         </div>
-                      ))}
+                      )}
                     </div>
                   );
                 })()}
@@ -2555,7 +2754,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                             </span>
                             {selectedOrder.status !== 'Entregue' && selectedOrder.status !== 'Cancelado' && (
                               <button
-                                onClick={() => handleOpenMarkAsPaidModal(selectedOrder)}
+                                onClick={() => openCashierPaymentModal(selectedOrder, false)}
                                 className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] rounded shadow-2xs transition-colors cursor-pointer flex items-center gap-1"
                                 title="Marcar como pago no caixa"
                               >
@@ -2667,7 +2866,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
                       {selectedOrder.pagamentoPendente && selectedOrder.status !== 'Entregue' && selectedOrder.status !== 'Cancelado' && (
                         <button
-                          onClick={() => handleOpenMarkAsPaidModal(selectedOrder)}
+                          onClick={() => openCashierPaymentModal(selectedOrder, false)}
                           className="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs flex items-center gap-2 transition-colors cursor-pointer shadow-sm uppercase tracking-wider"
                           title="Marcar recebimento do pagamento no caixa"
                         >
@@ -2711,7 +2910,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                       ) : selectedOrder.status === 'Pronto' ? (
                         selectedOrder.pagamentoPendente ? (
                           <button
-                            onClick={() => handleOpenPaymentModal(selectedOrder)}
+                            onClick={() => openCashierPaymentModal(selectedOrder, true)}
                             className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold rounded-xl text-xs transition-colors cursor-pointer shadow-md uppercase tracking-wider flex items-center gap-2"
                           >
                             <CheckCircle2 size={16} />
@@ -3112,265 +3311,307 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
           </div>
         )}
 
-        {/* MARK AS PAID MODAL (Mark as paid without immediate delivery) */}
-        {markAsPaidOrder && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-in fade-in duration-200">
-            <div className="bg-white p-6 rounded-2xl max-w-md w-full shadow-2xl border border-stone-200 space-y-4 relative">
+        {/* Cashier Payment Processing Modal */}
+        {paymentModalOrder && (
+          <div
+            onClick={() => {
+              setPaymentModalOrder(null);
+              setSelectedCashierMethod(null);
+              setCashierPixQrBase64('');
+              setCashierPixCopiaCola('');
+              setCashierPixQrUrl('');
+            }}
+            className="fixed inset-0 bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 cursor-pointer"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#FDFCFB] rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 relative space-y-6 cursor-default"
+            >
               <button
-                onClick={() => setMarkAsPaidOrder(null)}
-                className="absolute top-4 right-4 text-stone-400 hover:text-stone-700 p-1 rounded-lg cursor-pointer"
+                onClick={() => {
+                  setPaymentModalOrder(null);
+                  setSelectedCashierMethod(null);
+                  setCashierPixQrBase64('');
+                  setCashierPixCopiaCola('');
+                  setCashierPixQrUrl('');
+                }}
+                className="absolute top-4 right-4 text-stone-400 hover:text-stone-600 p-1 rounded-lg"
               >
                 <X size={18} />
               </button>
 
-              <div className="flex items-center gap-3 border-b border-stone-100 pb-3">
-                <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold shrink-0">
-                  <Banknote size={20} />
+              {/* Modal Header */}
+              <div className="text-center space-y-1">
+                <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center mx-auto mb-2 border border-emerald-200">
+                  <Banknote size={24} />
                 </div>
-                <div>
-                  <h3 className="font-extrabold text-base text-stone-900">
-                    Marcar Pedido {markAsPaidOrder.senha} como Pago
-                  </h3>
-                  <p className="text-xs text-stone-500 font-medium">
-                    Cliente: <strong className="text-stone-800">{markAsPaidOrder.cliente}</strong>
+                <h2 className="text-xl font-serif font-bold text-stone-900">Receber Pagamento no Caixa</h2>
+                <p className="text-xs text-stone-500 font-medium">
+                  Pedido <span className="font-serif font-bold text-[#D94B2B]">#{paymentModalOrder.senha}</span> •
+                  Cliente: <span className="font-semibold text-stone-800">{paymentModalOrder.cliente}</span>
+                </p>
+                <div className="py-2">
+                  <span className="inline-block px-4 py-1.5 bg-stone-900 text-white font-serif font-bold text-xl rounded-xl">
+                    R$ {paymentModalOrder.total.toFixed(2).replace('.', ',')}
+                  </span>
+                </div>
+              </div>
+
+              {paymentSuccessMsg ? (
+                <div className="p-6 bg-emerald-50 rounded-xl border border-emerald-200 text-center space-y-2">
+                  <CheckCircle2 size={36} className="text-emerald-600 mx-auto" />
+                  <p className="font-serif font-bold text-emerald-900 text-base">
+                    Pagamento Confirmado com Sucesso!
                   </p>
+                  <p className="text-xs text-emerald-700">O pedido agora foi atualizado para status 'Pago'.</p>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-4">
+                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider text-center">
+                    Selecione a Forma de Pagamento Recebida:
+                  </label>
 
-              <div className="text-xs text-stone-600 bg-emerald-50/60 p-3 rounded-xl border border-emerald-200">
-                Total a receber: <strong className="text-emerald-800 text-sm font-extrabold">R$ {markAsPaidOrder.total.toFixed(2)}</strong>
-              </div>
+                  {/* Grid of enabled cashier payment methods */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {(settings.caixaAceitaDinheiro ?? true) && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPaymentMethod('Dinheiro')}
+                        className={`p-3.5 rounded-xl border font-semibold text-xs transition-all flex flex-col items-center gap-1.5 ${
+                          selectedCashierMethod === 'Dinheiro'
+                            ? 'border-emerald-700 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-600/30'
+                            : 'border-stone-200 bg-white text-stone-800 hover:bg-[#FAF8F5]'
+                        }`}
+                      >
+                        <Banknote size={20} className="text-emerald-700" />
+                        <span>Dinheiro</span>
+                      </button>
+                    )}
 
-              <div>
-                <label className="block text-xs font-bold text-stone-700 mb-1">Forma de Pagamento Recebida no Caixa</label>
-                <select
-                  value={markAsPaidMethod}
-                  onChange={(e) => setMarkAsPaidMethod(e.target.value as any)}
-                  className="w-full bg-stone-50 border border-stone-300 rounded-xl p-2.5 text-xs font-bold text-stone-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                >
-                  <option value="PIX">PIX (Chave / QrCode)</option>
-                  <option value="Dinheiro">Dinheiro</option>
-                  <option value="Debito">Cartão de Débito</option>
-                  <option value="Credito">Cartão de Crédito</option>
-                </select>
-              </div>
+                    {(settings.caixaAceitaPix ?? true) && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPaymentMethod('PIX (Caixa)')}
+                        className={`p-3.5 rounded-xl border font-semibold text-xs transition-all flex flex-col items-center gap-1.5 ${
+                          selectedCashierMethod === 'PIX (Caixa)'
+                            ? 'border-emerald-700 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-600/30'
+                            : 'border-stone-200 bg-white text-stone-800 hover:bg-[#FAF8F5]'
+                        }`}
+                      >
+                        <QrCode size={20} className="text-emerald-700" />
+                        <span>PIX (Caixa)</span>
+                      </button>
+                    )}
 
-              {markAsPaidMethod === 'Dinheiro' && (
-                <div className="space-y-2.5">
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-bold text-stone-700">Troco para (opcional)</label>
-                      <div className="flex gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setMarkAsPaidTroco(markAsPaidOrder.total.toFixed(2))}
-                          className="px-2 py-0.5 bg-stone-100 hover:bg-stone-200 text-stone-700 text-[10px] font-bold rounded cursor-pointer transition-colors"
-                        >
-                          Exato
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMarkAsPaidTroco('50')}
-                          className="px-2 py-0.5 bg-stone-100 hover:bg-stone-200 text-stone-700 text-[10px] font-bold rounded cursor-pointer transition-colors"
-                        >
-                          R$ 50
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMarkAsPaidTroco('100')}
-                          className="px-2 py-0.5 bg-stone-100 hover:bg-stone-200 text-stone-700 text-[10px] font-bold rounded cursor-pointer transition-colors"
-                        >
-                          R$ 100
-                        </button>
-                      </div>
-                    </div>
-                    <input
-                      type="text"
-                      placeholder="Ex: 50 ou 50,00"
-                      value={markAsPaidTroco}
-                      onChange={(e) => setMarkAsPaidTroco(e.target.value)}
-                      className="w-full bg-stone-50 border border-stone-300 rounded-xl p-2.5 text-xs font-semibold text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
+                    {(settings.caixaAceitaCredito ?? true) && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPaymentMethod('Cartão de Crédito')}
+                        className={`p-3.5 rounded-xl border font-semibold text-xs transition-all flex flex-col items-center gap-1.5 ${
+                          selectedCashierMethod === 'Cartão de Crédito'
+                            ? 'border-blue-700 bg-blue-50 text-blue-900 ring-2 ring-blue-600/30'
+                            : 'border-stone-200 bg-white text-stone-800 hover:bg-[#FAF8F5]'
+                        }`}
+                      >
+                        <CreditCard size={20} className="text-blue-700" />
+                        <span>C. Crédito</span>
+                      </button>
+                    )}
+
+                    {(settings.caixaAceitaDebito ?? true) && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPaymentMethod('Cartão de Débito')}
+                        className={`p-3.5 rounded-xl border font-semibold text-xs transition-all flex flex-col items-center gap-1.5 ${
+                          selectedCashierMethod === 'Cartão de Débito'
+                            ? 'border-purple-700 bg-purple-50 text-purple-900 ring-2 ring-purple-600/30'
+                            : 'border-stone-200 bg-white text-stone-800 hover:bg-[#FAF8F5]'
+                        }`}
+                      >
+                        <CreditCard size={20} className="text-purple-700" />
+                        <span>C. Débito</span>
+                      </button>
+                    )}
                   </div>
 
-                  {/* Calculated Change Display */}
-                  {(() => {
-                    if (!markAsPaidTroco.trim()) return null;
-                    const valNum = parseFloat(markAsPaidTroco.replace(',', '.'));
-                    if (isNaN(valNum)) return null;
-
-                    const troco = valNum - markAsPaidOrder.total;
-                    if (troco > 0) {
-                      return (
-                        <div className="bg-emerald-50 border-2 border-emerald-400/80 rounded-xl p-3 text-emerald-900 flex items-center justify-between shadow-xs animate-in fade-in duration-150">
-                          <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-                            <Banknote size={16} className="text-emerald-600" />
-                            Troco a entregar ao cliente:
-                          </span>
-                          <strong className="text-lg font-black text-emerald-700 font-serif">
-                            R$ {troco.toFixed(2).replace('.', ',')}
-                          </strong>
+                  {/* Cash Change Calculation when Dinheiro is selected */}
+                  {selectedCashierMethod === 'Dinheiro' && (
+                    <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 space-y-2.5">
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-xs font-bold text-stone-700">Troco para quanto? (opcional)</label>
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setCashierTroco(paymentModalOrder.total.toFixed(2))}
+                              className="px-2 py-0.5 bg-stone-200 hover:bg-stone-300 text-stone-700 text-[10px] font-bold rounded cursor-pointer transition-colors"
+                            >
+                              Exato
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCashierTroco('50')}
+                              className="px-2 py-0.5 bg-stone-200 hover:bg-stone-300 text-stone-700 text-[10px] font-bold rounded cursor-pointer transition-colors"
+                            >
+                              R$ 50
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCashierTroco('100')}
+                              className="px-2 py-0.5 bg-stone-200 hover:bg-stone-300 text-stone-700 text-[10px] font-bold rounded cursor-pointer transition-colors"
+                            >
+                              R$ 100
+                            </button>
+                          </div>
                         </div>
-                      );
-                    } else if (troco === 0) {
-                      return (
-                        <div className="bg-stone-100 border border-stone-200 rounded-xl p-2.5 text-xs text-stone-700 text-center font-bold">
-                          ✓ Pagamento exato (sem troco)
-                        </div>
-                      );
-                    } else {
-                      return (
-                        <div className="bg-amber-50 border border-amber-300 rounded-xl p-2.5 text-xs text-amber-800 text-center font-bold flex items-center justify-between">
-                          <span>Valor recebido menor que o total</span>
-                          <span className="text-amber-900 font-extrabold">Faltam R$ {Math.abs(troco).toFixed(2).replace('.', ',')}</span>
-                        </div>
-                      );
-                    }
-                  })()}
-                </div>
-              )}
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setMarkAsPaidOrder(null)}
-                  className="flex-1 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold rounded-xl text-xs transition-colors cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmMarkAsPaid}
-                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs transition-colors shadow-md cursor-pointer uppercase tracking-wider flex items-center justify-center gap-1.5"
-                >
-                  <CheckCircle2 size={16} />
-                  <span>Confirmar Pagamento</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* CONFIRM PAYMENT & FINALIZE MODAL */}
-        {paymentModalOrder && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-            <div className="bg-white p-6 rounded-2xl max-w-md w-full shadow-xl space-y-4">
-              <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-                <h3 className="font-extrabold text-lg text-stone-900">
-                  Confirmar Pagamento e Finalizar {paymentModalOrder.senha}
-                </h3>
-                <button onClick={() => setPaymentModalOrder(null)} className="text-stone-400 hover:text-stone-700">
-                  <X size={18} />
-                </button>
-              </div>
-
-              <div className="text-xs text-stone-600">
-                Total a receber: <strong className="text-emerald-700 text-sm font-bold">R$ {paymentModalOrder.total.toFixed(2)}</strong>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-stone-700 mb-1">Forma de Pagamento Recebida</label>
-                <select
-                  value={paymentMethodSelect}
-                  onChange={(e) => setPaymentMethodSelect(e.target.value as any)}
-                  className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-xs font-bold text-stone-800 focus:outline-none"
-                >
-                  <option value="PIX">PIX (Chave / QrCode)</option>
-                  <option value="Dinheiro">Dinheiro</option>
-                  <option value="Debito">Cartão de Débito</option>
-                  <option value="Credito">Cartão de Crédito</option>
-                </select>
-              </div>
-
-              {paymentMethodSelect === 'Dinheiro' && (
-                <div className="space-y-2.5">
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-bold text-stone-700">Troco para (opcional)</label>
-                      <div className="flex gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setPaymentTroco(paymentModalOrder.total.toFixed(2))}
-                          className="px-2 py-0.5 bg-stone-100 hover:bg-stone-200 text-stone-700 text-[10px] font-bold rounded cursor-pointer transition-colors"
-                        >
-                          Exato
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPaymentTroco('50')}
-                          className="px-2 py-0.5 bg-stone-100 hover:bg-stone-200 text-stone-700 text-[10px] font-bold rounded cursor-pointer transition-colors"
-                        >
-                          R$ 50
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPaymentTroco('100')}
-                          className="px-2 py-0.5 bg-stone-100 hover:bg-stone-200 text-stone-700 text-[10px] font-bold rounded cursor-pointer transition-colors"
-                        >
-                          R$ 100
-                        </button>
+                        <input
+                          type="text"
+                          placeholder="Ex: 50 ou 50,00"
+                          value={cashierTroco}
+                          onChange={(e) => setCashierTroco(e.target.value)}
+                          className="w-full bg-white border border-stone-300 rounded-xl p-2.5 text-xs font-semibold text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        />
                       </div>
+
+                      {/* Calculated Change Display */}
+                      {(() => {
+                        if (!cashierTroco.trim()) return null;
+                        const valNum = parseFloat(cashierTroco.replace(',', '.'));
+                        if (isNaN(valNum)) return null;
+
+                        const troco = valNum - paymentModalOrder.total;
+                        if (troco > 0) {
+                          return (
+                            <div className="bg-emerald-50 border-2 border-emerald-400/80 rounded-xl p-3 text-emerald-900 flex items-center justify-between shadow-xs">
+                              <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+                                <Banknote size={16} className="text-emerald-600" />
+                                Troco a entregar:
+                              </span>
+                              <strong className="text-lg font-black text-emerald-700 font-serif">
+                                R$ {troco.toFixed(2).replace('.', ',')}
+                              </strong>
+                            </div>
+                          );
+                        } else if (troco === 0) {
+                          return (
+                            <div className="bg-stone-100 border border-stone-200 rounded-xl p-2.5 text-xs text-stone-700 text-center font-bold">
+                              ✓ Pagamento exato (sem troco)
+                            </div>
+                          );
+                        } else {
+                          return (
+                            <div className="bg-amber-50 border border-amber-300 rounded-xl p-2.5 text-xs text-amber-800 text-center font-bold flex items-center justify-between">
+                              <span>Valor recebido menor que o total</span>
+                              <span className="text-amber-900 font-extrabold">Faltam R$ {Math.abs(troco).toFixed(2).replace('.', ',')}</span>
+                            </div>
+                          );
+                        }
+                      })()}
                     </div>
-                    <input
-                      type="text"
-                      placeholder="Ex: 50 ou 50,00"
-                      value={paymentTroco}
-                      onChange={(e) => setPaymentTroco(e.target.value)}
-                      className="w-full bg-stone-50 border border-stone-300 rounded-xl p-2.5 text-xs font-semibold text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
+                  )}
 
-                  {/* Calculated Change Display */}
-                  {(() => {
-                    if (!paymentTroco.trim()) return null;
-                    const valNum = parseFloat(paymentTroco.replace(',', '.'));
-                    if (isNaN(valNum)) return null;
+                  {/* PIX QR Code display when PIX (Caixa) is selected */}
+                  {selectedCashierMethod === 'PIX (Caixa)' && (
+                    <div className="p-4 bg-stone-900 text-white rounded-xl space-y-4">
+                      <p className="text-xs font-semibold text-stone-300 text-center">
+                        QR Code PIX na tela do Caixa para o cliente escanear:
+                      </p>
 
-                    const troco = valNum - paymentModalOrder.total;
-                    if (troco > 0) {
-                      return (
-                        <div className="bg-emerald-50 border-2 border-emerald-400/80 rounded-xl p-3 text-emerald-900 flex items-center justify-between shadow-xs animate-in fade-in duration-150">
-                          <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-                            <Banknote size={16} className="text-emerald-600" />
-                            Troco a entregar ao cliente:
-                          </span>
-                          <strong className="text-lg font-black text-emerald-700 font-serif">
-                            R$ {troco.toFixed(2).replace('.', ',')}
-                          </strong>
+                      {cashierPixLoading ? (
+                        <div className="flex flex-col items-center justify-center py-6 text-stone-400 gap-2">
+                          <Loader2 size={24} className="animate-spin text-emerald-400" />
+                          <span className="text-xs">Gerando QR Code PIX...</span>
                         </div>
-                      );
-                    } else if (troco === 0) {
-                      return (
-                        <div className="bg-stone-100 border border-stone-200 rounded-xl p-2.5 text-xs text-stone-700 text-center font-bold">
-                          ✓ Pagamento exato (sem troco)
-                        </div>
-                      );
-                    } else {
-                      return (
-                        <div className="bg-amber-50 border border-amber-300 rounded-xl p-2.5 text-xs text-amber-800 text-center font-bold flex items-center justify-between">
-                          <span>Valor recebido menor que o total</span>
-                          <span className="text-amber-900 font-extrabold">Faltam R$ {Math.abs(troco).toFixed(2).replace('.', ',')}</span>
-                        </div>
-                      );
-                    }
-                  })()}
+                      ) : (
+                        <>
+                          <div className="flex justify-center bg-white p-3 rounded-xl w-48 h-48 mx-auto border border-stone-700 shadow-md">
+                            {cashierPixQrBase64 ? (
+                              <img
+                                src={cashierPixQrBase64}
+                                alt="QR Code PIX Caixa"
+                                className="w-full h-full object-contain"
+                              />
+                            ) : cashierPixQrUrl ? (
+                              <img
+                                src={cashierPixQrUrl}
+                                alt="QR Code PIX Caixa"
+                                className="w-full h-full object-contain"
+                              />
+                            ) : (
+                              <div className="flex items-center justify-center text-stone-400 text-xs text-center p-2">
+                                Aguardando dados do PIX...
+                              </div>
+                            )}
+                          </div>
+
+                          {cashierPixCopiaCola && (
+                            <div className="space-y-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(cashierPixCopiaCola);
+                                  setCopiedCashierPix(true);
+                                  setTimeout(() => setCopiedCashierPix(false), 2000);
+                                }}
+                                className="w-full py-2 px-3 bg-stone-800 hover:bg-stone-700 text-emerald-400 font-semibold text-xs rounded-lg border border-stone-700 flex items-center justify-center gap-2 transition-all shadow-2xs"
+                              >
+                                <Copy size={14} />
+                                {copiedCashierPix ? 'Código PIX Copiado!' : 'Copiar Código PIX (Copia e Cola)'}
+                              </button>
+
+                              <div className="p-3 bg-stone-950 rounded-lg border border-stone-800 space-y-2 text-left">
+                                <label className="block text-[11px] font-semibold text-stone-400 flex items-center gap-1">
+                                  <MessageSquare size={13} className="text-emerald-500" /> Enviar Copia e Cola via
+                                  WhatsApp
+                                </label>
+
+                                <div className="flex gap-2">
+                                  <input
+                                    type="text"
+                                    placeholder="WhatsApp ex: 11999998888"
+                                    value={cashierWaPhone}
+                                    onChange={(e) => setCashierWaPhone(e.target.value)}
+                                    className="flex-1 bg-stone-900 border border-stone-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-stone-500 focus:outline-none focus:border-emerald-500 font-mono"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={sendingWa || !cashierWaPhone.trim()}
+                                    onClick={handleSendPixWhatsApp}
+                                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-all shrink-0"
+                                  >
+                                    {sendingWa ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+                                    <span>Enviar</span>
+                                  </button>
+                                </div>
+
+                                {waSuccessMsg && (
+                                  <p className="text-[11px] font-semibold text-emerald-400 text-center pt-1 animate-fade-in">
+                                    ✓ {waSuccessMsg}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Confirm Payment Action Button */}
+                  <button
+                    type="button"
+                    disabled={!selectedCashierMethod}
+                    onClick={handleConfirmCashierPayment}
+                    className={`w-full py-3 font-semibold text-xs rounded-xl shadow-xs transition-all uppercase tracking-wider flex items-center justify-center gap-2 ${
+                      selectedCashierMethod
+                        ? 'bg-emerald-700 hover:bg-emerald-800 text-white cursor-pointer'
+                        : 'bg-stone-200 text-stone-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <Check size={16} /> Confirmar Recebimento ({selectedCashierMethod || 'Selecione a forma'})
+                  </button>
                 </div>
               )}
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  onClick={() => setPaymentModalOrder(null)}
-                  className="flex-1 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold rounded-xl text-xs transition-colors"
-                >
-                  Cancelar
-                </button>
-                <button
-                  onClick={handleConfirmFinalizePayment}
-                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition-colors shadow-md"
-                >
-                  Confirmar & Finalizar
-                </button>
-              </div>
             </div>
           </div>
         )}
@@ -3604,16 +3845,21 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                     const groupIngs = ingredients.filter((i) => i.ativo && i.grupoId === group.id);
                     if (groupIngs.length === 0) return null;
 
+                    const isMissing = missingComplementGroupIds.includes(group.id);
                     const selectedInGroup = selectedComplements.filter((c) => c.grupoId === group.id);
 
                     return (
-                      <div key={group.id} className="space-y-2 bg-stone-50 p-3 rounded-xl border border-stone-200">
+                      <div key={group.id} className={`space-y-2 p-3 rounded-xl border transition-all ${
+                        isMissing
+                          ? 'bg-red-50/70 border-red-500 ring-2 ring-red-500 animate-pulse'
+                          : 'bg-stone-50 border-stone-200'
+                      }`}>
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-extrabold text-stone-900 uppercase tracking-wider">
+                          <span className={`text-xs font-extrabold uppercase tracking-wider ${isMissing ? 'text-red-900' : 'text-stone-900'}`}>
                             {group.nome}
                           </span>
-                          <span className="text-[10px] font-bold text-stone-500">
-                            {group.obrigatorio ? '(Obrigatório)' : '(Opcional)'}
+                          <span className={`text-[10px] font-bold ${isMissing ? 'text-red-700 bg-red-100 px-2 py-0.5 rounded-full' : 'text-stone-500'}`}>
+                            {group.obrigatorio ? (isMissing ? '⚠️ Obrigatório' : '(Obrigatório)') : '(Opcional)'}
                           </span>
                         </div>
 
@@ -3693,7 +3939,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                   onClick={handleAddCustomizedItemToDraft}
                   className="w-full py-3 bg-amber-500 hover:bg-amber-600 text-stone-950 font-extrabold text-xs uppercase tracking-wider rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <span>Adicionar ao Rascunho</span>
+                  <span>Adicionar</span>
                 </button>
               </div>
             </div>

@@ -94,30 +94,99 @@ export function isOrderInCurrentShift(orderDateStr: string, settings: StoreSetti
     return true; // Se o turno estiver desativado, exibe todos os pedidos
   }
 
-  const { horarioInicio, horarioFim } = settings.turno;
-  if (!horarioInicio || !horarioFim) return true;
+  const allTurnos =
+    settings.turno.turnos && settings.turno.turnos.length > 0
+      ? settings.turno.turnos.filter((s) => s.ativo)
+      : [
+          {
+            id: 'legacy-shift',
+            nome: 'Turno Principal',
+            ativo: true,
+            horarioInicio: settings.turno.horarioInicio || '18:30',
+            horarioFim: settings.turno.horarioFim || '00:30',
+            diasSemana: settings.turno.diasSemana || {
+              domingo: true,
+              segunda: true,
+              terca: true,
+              quarta: true,
+              quinta: true,
+              sexta: true,
+              sabado: true,
+            },
+          },
+        ];
+
+  if (allTurnos.length === 0) return true;
 
   const now = new Date();
-  const [startHour, startMin] = horarioInicio.split(':').map(Number);
-  const [endHour, endMin] = horarioFim.split(':').map(Number);
+  const daysMap: Array<keyof StoreSettings['turno']['diasSemana']> = [
+    'domingo',
+    'segunda',
+    'terca',
+    'quarta',
+    'quinta',
+    'sexta',
+    'sabado',
+  ];
 
-  let currentShiftStart = new Date(now);
-  currentShiftStart.setHours(startHour, startMin, 0, 0);
+  const shiftOccurrences: { startDate: Date; endDate: Date; shiftName: string }[] = [];
 
-  const isOvernight = startHour > endHour || (startHour === endHour && startMin >= endMin);
+  for (let dayOffset = -3; dayOffset <= 1; dayOffset++) {
+    const d = new Date(now);
+    d.setDate(d.getDate() + dayOffset);
+    const dayOfWeekIndex = d.getDay();
+    const dayKey = daysMap[dayOfWeekIndex];
 
-  if (isOvernight) {
-    if (now < currentShiftStart) {
-      currentShiftStart.setDate(currentShiftStart.getDate() - 1);
-    }
-  } else {
-    if (now < currentShiftStart) {
-      currentShiftStart.setDate(currentShiftStart.getDate() - 1);
+    allTurnos.forEach((shift) => {
+      if (!shift.diasSemana || !shift.diasSemana[dayKey]) return;
+
+      const [startH, startM] = (shift.horarioInicio || '00:00').split(':').map(Number);
+      const [endH, endM] = (shift.horarioFim || '23:59').split(':').map(Number);
+
+      const startDate = new Date(d);
+      startDate.setHours(startH, startM, 0, 0);
+
+      const endDate = new Date(d);
+      endDate.setHours(endH, endM, 0, 0);
+
+      const isOvernight = startH > endH || (startH === endH && startM >= endM);
+      if (isOvernight) {
+        endDate.setDate(endDate.getDate() + 1);
+      }
+
+      shiftOccurrences.push({
+        startDate,
+        endDate,
+        shiftName: shift.nome,
+      });
+    });
+  }
+
+  shiftOccurrences.sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
+
+  if (shiftOccurrences.length === 0) return true;
+
+  let currentShiftIndex = -1;
+  for (let i = 0; i < shiftOccurrences.length; i++) {
+    if (shiftOccurrences[i].startDate <= now) {
+      currentShiftIndex = i;
+    } else {
+      break;
     }
   }
 
+  if (currentShiftIndex === -1) {
+    currentShiftIndex = 0;
+  }
+
+  const currentShift = shiftOccurrences[currentShiftIndex];
+  const nextShift = shiftOccurrences[currentShiftIndex + 1];
+
+  const windowStart = currentShift.startDate;
+  const windowEnd = nextShift ? nextShift.startDate : new Date(now.getTime() + 86400000 * 7);
+
   const orderDate = parseOrderDate(orderDateStr);
-  return orderDate >= currentShiftStart;
+  return orderDate >= windowStart && orderDate < windowEnd;
 }
 
 export const OrdersView: React.FC = () => {
