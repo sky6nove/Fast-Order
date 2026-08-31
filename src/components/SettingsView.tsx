@@ -50,6 +50,8 @@ import {
   Bike,
   Copy,
   ExternalLink,
+  Loader2,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   TotemPrinterSettings,
@@ -100,6 +102,50 @@ export const SettingsView: React.FC = () => {
   const [evolutionApiUrl, setEvolutionApiUrl] = useState(settings.evolutionApiUrl);
   const [evolutionApiKey, setEvolutionApiKey] = useState(settings.evolutionApiKey);
   const [evolutionInstance, setEvolutionInstance] = useState(settings.evolutionInstance);
+
+  const [waSessionStatus, setWaSessionStatus] = useState<string>('disconnected');
+  const [waSessionQr, setWaSessionQr] = useState<string>('');
+  const [waLoadingConnect, setWaLoadingConnect] = useState<boolean>(false);
+
+  useEffect(() => {
+    let timer: any = null;
+    const checkWaStatus = async () => {
+      try {
+        const res = await fetch('/api/whatsapp/session/status');
+        const data = await res.json();
+        setWaSessionStatus(data.status);
+        if (data.qrCode) setWaSessionQr(data.qrCode);
+      } catch (e) {}
+    };
+    checkWaStatus();
+    timer = setInterval(checkWaStatus, 3000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const handleConnectWa = async () => {
+    setWaLoadingConnect(true);
+    try {
+      await fetch('/api/whatsapp/session/connect', { method: 'POST' });
+      const res = await fetch('/api/whatsapp/session/status');
+      const data = await res.json();
+      setWaSessionStatus(data.status);
+      if (data.qrCode) setWaSessionQr(data.qrCode);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setWaLoadingConnect(false);
+    }
+  };
+
+  const handleDisconnectWa = async () => {
+    try {
+      await fetch('/api/whatsapp/session/disconnect', { method: 'POST' });
+      setWaSessionStatus('disconnected');
+      setWaSessionQr('');
+    } catch (e) {
+      console.error(e);
+    }
+  };
 
   const [permitirPreparoAntesPagamento, setPermitirPreparoAntesPagamento] = useState(
     settings.permitirPreparoAntesPagamento ?? true
@@ -2853,6 +2899,82 @@ export const SettingsView: React.FC = () => {
                       placeholder="minha-instancia"
                       className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-medium text-stone-900 text-sm focus:outline-hidden focus:border-[#D94B2B] bg-white"
                     />
+                  </div>
+
+                  {/* WhatsApp Direct QR Code Pairing Card */}
+                  <div className="p-4 bg-stone-900 text-white rounded-xl space-y-4 border border-stone-800 shadow-sm mt-4">
+                    <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center border border-emerald-500/30">
+                          <QrCode size={18} />
+                        </div>
+                        <div>
+                          <h3 className="text-xs font-serif font-bold text-white">Conexão Direta WhatsApp (QR Code)</h3>
+                          <p className="text-[11px] text-stone-400">Escaneie com seu celular para enviar sem API externa</p>
+                        </div>
+                      </div>
+
+                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                        waSessionStatus === 'connected'
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                          : waSessionStatus === 'qr_ready'
+                          ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                          : 'bg-stone-800 text-stone-400 border border-stone-700'
+                      }`}>
+                        {waSessionStatus === 'connected' ? 'Conectado ✓' : waSessionStatus === 'qr_ready' ? 'Aguardando Leitura' : 'Desconectado'}
+                      </span>
+                    </div>
+
+                    {waSessionStatus === 'connected' ? (
+                      <div className="space-y-3 text-center py-2">
+                        <div className="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto border border-emerald-500/30">
+                          <CheckCircle2 size={24} />
+                        </div>
+                        <p className="text-xs text-stone-300 font-medium">WhatsApp conectado e pronto para envio automático de mensagens!</p>
+                        <button
+                          type="button"
+                          onClick={handleDisconnectWa}
+                          className="px-4 py-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 font-semibold text-xs rounded-lg border border-red-500/30 transition-all cursor-pointer"
+                        >
+                          Desconectar WhatsApp
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        {waSessionStatus === 'qr_ready' && waSessionQr ? (
+                          <div className="space-y-3 text-center">
+                            <div className="bg-white p-3 rounded-xl w-48 h-48 mx-auto border border-stone-700 shadow-md flex items-center justify-center">
+                              <img src={waSessionQr} alt="QR Code WhatsApp" className="w-full h-full object-contain" />
+                            </div>
+                            <p className="text-[11px] text-stone-300">
+                              Abra o WhatsApp no celular &gt; Menu / Configurações &gt; <strong>Aparelhos Conectados</strong> &gt; <strong>Conectar um Aparelho</strong> e escaneie o QR Code acima.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={handleConnectWa}
+                              className="px-3 py-1.5 bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs rounded-lg border border-stone-700 cursor-pointer"
+                            >
+                              Atualizar QR Code
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="text-center py-4 space-y-3">
+                            <p className="text-xs text-stone-300 font-medium">
+                              Conecte sua conta do WhatsApp diretamente escaneando um QR Code, sem precisar de Evolution API ou Twilio.
+                            </p>
+                            <button
+                              type="button"
+                              disabled={waLoadingConnect}
+                              onClick={handleConnectWa}
+                              className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 mx-auto"
+                            >
+                              {waLoadingConnect ? <Loader2 size={16} className="animate-spin" /> : <QrCode size={16} />}
+                              <span>Gerar QR Code de Conexão</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="p-3 bg-white border border-stone-200/80 rounded-lg text-xs text-stone-600 font-medium leading-relaxed">

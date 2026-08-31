@@ -2,10 +2,73 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
+import makeWASocket, { DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys';
+import qrcodeLib from 'qrcode';
 
 // Persistence directory and file path
 const DATA_DIR = path.join(process.cwd(), 'data');
 const STATE_FILE_PATH = path.join(DATA_DIR, 'store_state.json');
+
+// WhatsApp Baileys State
+let waSocket: any = null;
+let waQrCode: string = '';
+let waConnectionStatus: 'disconnected' | 'connecting' | 'qr_ready' | 'connected' = 'disconnected';
+let waLastError: string = '';
+const authFolder = path.join(DATA_DIR, 'whatsapp_auth');
+
+async function startWhatsAppSession() {
+  if (waConnectionStatus === 'connected' || waConnectionStatus === 'connecting') return;
+  try {
+    waConnectionStatus = 'connecting';
+    waLastError = '';
+    const { state, saveCreds } = await useMultiFileAuthState(authFolder);
+    
+    waSocket = makeWASocket({
+      auth: state,
+      printQRInTerminal: false,
+      browser: ['FastOrder PDV', 'Chrome', '10.0'],
+    });
+
+    waSocket.ev.on('creds.update', saveCreds);
+
+    waSocket.ev.on('connection.update', async (update: any) => {
+      const { connection, lastDisconnect, qr } = update;
+      if (qr) {
+        try {
+          waQrCode = await qrcodeLib.toDataURL(qr);
+          waConnectionStatus = 'qr_ready';
+        } catch (e) {
+          console.error('Erro gerando QR Code dataurl:', e);
+        }
+      }
+      if (connection === 'open') {
+        waConnectionStatus = 'connected';
+        waQrCode = '';
+        console.log('WhatsApp conectado com sucesso via Baileys!');
+      } else if (connection === 'close') {
+        const statusCode = lastDisconnect?.error?.output?.statusCode;
+        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+        console.log('Conexão WhatsApp fechada, reconectando:', shouldReconnect);
+        waConnectionStatus = 'disconnected';
+        waSocket = null;
+        if (shouldReconnect) {
+          setTimeout(startWhatsAppSession, 3000);
+        } else {
+          try {
+            if (fs.existsSync(authFolder)) {
+              fs.rmSync(authFolder, { recursive: true, force: true });
+            }
+          } catch(e) {}
+        }
+      }
+    });
+  } catch (err: any) {
+    console.error('Erro iniciando sessão WhatsApp:', err);
+    waConnectionStatus = 'disconnected';
+    waLastError = err?.message || 'Erro ao iniciar';
+    waSocket = null;
+  }
+}
 
 // Ensure data directory exists
 if (!fs.existsSync(DATA_DIR)) {
@@ -286,7 +349,49 @@ async function startServer() {
   app.post('/api/pix', handlePixRequest);
   app.post('/api/mercadopago/create-pix', handlePixRequest);
 
-  // API Endpoint to send WhatsApp message via Evolution API or return wa.me link
+  // WhatsApp Baileys & Evolution API Endpoints
+  app.get('/api/whatsapp/session/status', (req, res) => {
+    res.json({
+      status: waConnectionStatus,
+      qrCode: waQrCode,
+      error: waLastError,
+    });
+  });
+
+  app.post('/api/whatsapp/session/connect', async (req, res) => {
+    try {
+      if (waConnectionStatus !== 'connected') {
+        await startWhatsAppSession();
+      }
+      res.json({ success: true, status: waConnectionStatus });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  app.post('/api/whatsapp/session/disconnect', async (req, res) => {
+    try {
+      if (waSocket) {
+        try {
+          await waSocket.logout();
+        } catch (e) {}
+        try {
+          waSocket.end(undefined);
+        } catch (e) {}
+        waSocket = null;
+      }
+      if (fs.existsSync(authFolder)) {
+        fs.rmSync(authFolder, { recursive: true, force: true });
+      }
+      waConnectionStatus = 'disconnected';
+      waQrCode = '';
+      waLastError = '';
+      res.json({ success: true, status: 'disconnected' });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
   app.post('/api/whatsapp/send', async (req, res) => {
     try {
       const { apiUrl, apiKey, instance, phone, message } = req.body;
@@ -300,6 +405,18 @@ async function startServer() {
         cleanPhone = `55${cleanPhone}`;
       }
 
+      // 1. Try Baileys direct session if connected
+      if (waConnectionStatus === 'connected' && waSocket) {
+        try {
+          const jid = `${cleanPhone}@s.whatsapp.net`;
+          await waSocket.sendMessage(jid, { text: message });
+          return res.json({ success: true, method: 'baileys' });
+        } catch (baileysErr: any) {
+          console.warn('Erro enviando via Baileys, tentando fallback:', baileysErr?.message);
+        }
+      }
+
+      // 2. Try Evolution API if configured
       if (
         apiUrl &&
         apiKey &&
@@ -331,30 +448,19 @@ async function startServer() {
 
           if (evoResponse.ok) {
             return res.json({ success: true, method: 'evolution', data: evoData });
-          } else {
-            return res.json({
-              success: false,
-              error: evoData?.message || 'A Evolution API não respondeu com sucesso',
-              waLink: `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`,
-            });
           }
-        } catch (evoErr: any) {
-          return res.json({
-            success: false,
-            error: 'Não foi possível conectar com a Evolution API.',
-            waLink: `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`,
-          });
-        }
-      } else {
-        return res.json({
-          success: true,
-          method: 'direct',
-          waLink: `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`,
-        });
+        } catch (evoErr: any) {}
       }
+
+      // 3. Fallback to wa.me link
+      return res.json({
+        success: true,
+        method: 'wame',
+        waLink: `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`,
+      });
     } catch (error: any) {
       console.error('Server error sending WhatsApp:', error);
-      return res.status(500).json({ error: 'Erro ao processar envio do WhatsApp' });
+      return res.status(500).json({ success: false, error: error?.message || 'Erro ao processar envio do WhatsApp' });
     }
   });
 
