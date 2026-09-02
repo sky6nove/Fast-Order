@@ -105,6 +105,7 @@ export const SettingsView: React.FC = () => {
 
   const [waSessionStatus, setWaSessionStatus] = useState<string>('disconnected');
   const [waSessionQr, setWaSessionQr] = useState<string>('');
+  const [waSessionError, setWaSessionError] = useState<string>('');
   const [waLoadingConnect, setWaLoadingConnect] = useState<boolean>(false);
 
   useEffect(() => {
@@ -115,6 +116,7 @@ export const SettingsView: React.FC = () => {
         const data = await res.json();
         setWaSessionStatus(data.status);
         if (data.qrCode) setWaSessionQr(data.qrCode);
+        if (data.error) setWaSessionError(data.error);
       } catch (e) {}
     };
     checkWaStatus();
@@ -2962,15 +2964,30 @@ export const SettingsView: React.FC = () => {
                             <p className="text-xs text-stone-300 font-medium">
                               Conecte sua conta do WhatsApp diretamente escaneando um QR Code, sem precisar de Evolution API ou Twilio.
                             </p>
-                            <button
-                              type="button"
-                              disabled={waLoadingConnect}
-                              onClick={handleConnectWa}
-                              className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 mx-auto"
-                            >
-                              {waLoadingConnect ? <Loader2 size={16} className="animate-spin" /> : <QrCode size={16} />}
-                              <span>Gerar QR Code de Conexão</span>
-                            </button>
+                            {waSessionError && (
+                              <p className="text-[11px] text-red-400 bg-red-950/40 p-2 rounded border border-red-500/30">
+                                Erro: {waSessionError}
+                              </p>
+                            )}
+                            <div className="flex gap-2 justify-center pt-1">
+                              <button
+                                type="button"
+                                disabled={waLoadingConnect}
+                                onClick={handleConnectWa}
+                                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2"
+                              >
+                                {waLoadingConnect ? <Loader2 size={16} className="animate-spin" /> : <QrCode size={16} />}
+                                <span>Gerar QR Code de Conexão</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleDisconnectWa}
+                                className="px-3 py-2.5 bg-stone-800 hover:bg-stone-700 text-stone-300 font-semibold text-xs rounded-xl transition-all cursor-pointer"
+                                title="Limpar e reiniciar sessão"
+                              >
+                                Limpar Sessão
+                              </button>
+                            </div>
                           </div>
                         )}
                       </div>

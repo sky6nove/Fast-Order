@@ -17,7 +17,7 @@ let waLastError: string = '';
 const authFolder = path.join(DATA_DIR, 'whatsapp_auth');
 
 async function startWhatsAppSession() {
-  if (waConnectionStatus === 'connected' || waConnectionStatus === 'connecting') return;
+  if (waConnectionStatus === 'connected') return;
   try {
     waConnectionStatus = 'connecting';
     waLastError = '';
@@ -27,12 +27,16 @@ async function startWhatsAppSession() {
       auth: state,
       printQRInTerminal: false,
       browser: ['FastOrder PDV', 'Chrome', '10.0'],
+      logger: { level: 'silent' } as any,
+      markOnlineOnConnect: true,
     });
 
     waSocket.ev.on('creds.update', saveCreds);
 
     waSocket.ev.on('connection.update', async (update: any) => {
       const { connection, lastDisconnect, qr } = update;
+      console.log('WhatsApp connection update:', { connection, statusCode: lastDisconnect?.error?.output?.statusCode, hasQr: !!qr });
+
       if (qr) {
         try {
           waQrCode = await qrcodeLib.toDataURL(qr);
@@ -44,21 +48,32 @@ async function startWhatsAppSession() {
       if (connection === 'open') {
         waConnectionStatus = 'connected';
         waQrCode = '';
+        waLastError = '';
         console.log('WhatsApp conectado com sucesso via Baileys!');
       } else if (connection === 'close') {
         const statusCode = lastDisconnect?.error?.output?.statusCode;
-        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-        console.log('Conexão WhatsApp fechada, reconectando:', shouldReconnect);
+        const errorMessage = lastDisconnect?.error?.message || lastDisconnect?.error?.toString();
+        console.log('Conexão WhatsApp fechada:', { statusCode, errorMessage });
+
         waConnectionStatus = 'disconnected';
         waSocket = null;
-        if (shouldReconnect) {
-          setTimeout(startWhatsAppSession, 3000);
-        } else {
+
+        // If logged out (401 or similar), clear auth folder
+        if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
+          console.log('WhatsApp deslogado. Removendo sessão auth...');
           try {
             if (fs.existsSync(authFolder)) {
               fs.rmSync(authFolder, { recursive: true, force: true });
             }
           } catch(e) {}
+          waQrCode = '';
+        } else {
+          // Auto reconnect after 3 seconds for other disconnections (network drop, restart required, etc.)
+          setTimeout(() => {
+            if (waConnectionStatus === 'disconnected') {
+              startWhatsAppSession();
+            }
+          }, 3000);
         }
       }
     });
