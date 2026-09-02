@@ -100,6 +100,12 @@ export const SettingsView: React.FC = () => {
   const [bannerUrl, setBannerUrl] = useState(settings.bannerUrl || '');
   const [mercadoPagoToken, setMercadoPagoToken] = useState(settings.mercadoPagoToken);
   const [whatsappAtivo, setWhatsappAtivo] = useState(settings.whatsappAtivo);
+  const [whatsappMsgNovoPedido, setWhatsappMsgNovoPedido] = useState(settings.whatsappMsgNovoPedido ?? true);
+  const [whatsappMsgPreparo, setWhatsappMsgPreparo] = useState(settings.whatsappMsgPreparo ?? true);
+  const [whatsappMsgSaiuEntrega, setWhatsappMsgSaiuEntrega] = useState(settings.whatsappMsgSaiuEntrega ?? true);
+  const [whatsappMsgPronto, setWhatsappMsgPronto] = useState(settings.whatsappMsgPronto ?? true);
+  const [whatsappMsgConcluido, setWhatsappMsgConcluido] = useState(settings.whatsappMsgConcluido ?? true);
+  const [whatsappMsgCancelado, setWhatsappMsgCancelado] = useState(settings.whatsappMsgCancelado ?? true);
   const [evolutionApiUrl, setEvolutionApiUrl] = useState(settings.evolutionApiUrl);
   const [evolutionApiKey, setEvolutionApiKey] = useState(settings.evolutionApiKey);
   const [evolutionInstance, setEvolutionInstance] = useState(settings.evolutionInstance);
@@ -671,6 +677,12 @@ export const SettingsView: React.FC = () => {
     if (settings.telefoneLoja !== undefined) setTelefoneLoja(settings.telefoneLoja);
     if (settings.mercadoPagoToken !== undefined) setMercadoPagoToken(settings.mercadoPagoToken);
     if (settings.whatsappAtivo !== undefined) setWhatsappAtivo(settings.whatsappAtivo);
+    if (settings.whatsappMsgNovoPedido !== undefined) setWhatsappMsgNovoPedido(settings.whatsappMsgNovoPedido);
+    if (settings.whatsappMsgPreparo !== undefined) setWhatsappMsgPreparo(settings.whatsappMsgPreparo);
+    if (settings.whatsappMsgSaiuEntrega !== undefined) setWhatsappMsgSaiuEntrega(settings.whatsappMsgSaiuEntrega);
+    if (settings.whatsappMsgPronto !== undefined) setWhatsappMsgPronto(settings.whatsappMsgPronto);
+    if (settings.whatsappMsgConcluido !== undefined) setWhatsappMsgConcluido(settings.whatsappMsgConcluido);
+    if (settings.whatsappMsgCancelado !== undefined) setWhatsappMsgCancelado(settings.whatsappMsgCancelado);
     if (settings.evolutionApiUrl !== undefined) setEvolutionApiUrl(settings.evolutionApiUrl);
     if (settings.evolutionApiKey !== undefined) setEvolutionApiKey(settings.evolutionApiKey);
     if (settings.evolutionInstance !== undefined) setEvolutionInstance(settings.evolutionInstance);
@@ -817,6 +829,12 @@ export const SettingsView: React.FC = () => {
       bannerUrl,
       mercadoPagoToken,
       whatsappAtivo,
+      whatsappMsgNovoPedido,
+      whatsappMsgPreparo,
+      whatsappMsgSaiuEntrega,
+      whatsappMsgPronto,
+      whatsappMsgConcluido,
+      whatsappMsgCancelado,
       evolutionApiUrl,
       evolutionApiKey,
       evolutionInstance,
@@ -2937,6 +2955,79 @@ export const SettingsView: React.FC = () => {
                       placeholder="minha-instancia"
                       className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-medium text-stone-900 text-sm focus:outline-hidden focus:border-[#D94B2B] bg-white"
                     />
+                  </div>
+
+                  {/* WhatsApp Automated Message Checkboxes */}
+                  <div className="bg-stone-50 p-4 rounded-xl border border-stone-200 space-y-3 mt-4">
+                    <h4 className="text-xs font-serif font-bold text-stone-900 uppercase tracking-wider flex items-center gap-2">
+                      <CheckCircle2 size={15} className="text-[#D94B2B]" />
+                      <span>Mensagens Automáticas Enviadas ao Cliente (WhatsApp)</span>
+                    </h4>
+                    <p className="text-[11px] text-stone-600">
+                      Selecione quais mensagens automáticas com link dinâmico de acompanhamento devem ser disparadas para o WhatsApp do cliente:
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                      <label className="flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer p-2.5 bg-white rounded-lg border border-stone-200 hover:border-stone-300 transition-all shadow-2xs">
+                        <input
+                          type="checkbox"
+                          checked={whatsappMsgNovoPedido}
+                          onChange={(e) => setWhatsappMsgNovoPedido(e.target.checked)}
+                          className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
+                        />
+                        <span>🚀 Confirmação de Novo Pedido</span>
+                      </label>
+
+                      <label className="flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer p-2.5 bg-white rounded-lg border border-stone-200 hover:border-stone-300 transition-all shadow-2xs">
+                        <input
+                          type="checkbox"
+                          checked={whatsappMsgPreparo}
+                          onChange={(e) => setWhatsappMsgPreparo(e.target.checked)}
+                          className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
+                        />
+                        <span>👨‍🍳 Pedido em Preparo</span>
+                      </label>
+
+                      <label className="flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer p-2.5 bg-white rounded-lg border border-stone-200 hover:border-stone-300 transition-all shadow-2xs">
+                        <input
+                          type="checkbox"
+                          checked={whatsappMsgSaiuEntrega}
+                          onChange={(e) => setWhatsappMsgSaiuEntrega(e.target.checked)}
+                          className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
+                        />
+                        <span>🛵 Pedido Saiu para Entrega</span>
+                      </label>
+
+                      <label className="flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer p-2.5 bg-white rounded-lg border border-stone-200 hover:border-stone-300 transition-all shadow-2xs">
+                        <input
+                          type="checkbox"
+                          checked={whatsappMsgPronto}
+                          onChange={(e) => setWhatsappMsgPronto(e.target.checked)}
+                          className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
+                        />
+                        <span>🎉 Pedido Pronto para Retirada</span>
+                      </label>
+
+                      <label className="flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer p-2.5 bg-white rounded-lg border border-stone-200 hover:border-stone-300 transition-all shadow-2xs">
+                        <input
+                          type="checkbox"
+                          checked={whatsappMsgConcluido}
+                          onChange={(e) => setWhatsappMsgConcluido(e.target.checked)}
+                          className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
+                        />
+                        <span>⭐ Pedido Concluído (Entregue)</span>
+                      </label>
+
+                      <label className="flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer p-2.5 bg-white rounded-lg border border-stone-200 hover:border-stone-300 transition-all shadow-2xs">
+                        <input
+                          type="checkbox"
+                          checked={whatsappMsgCancelado}
+                          onChange={(e) => setWhatsappMsgCancelado(e.target.checked)}
+                          className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
+                        />
+                        <span>❌ Pedido Cancelado</span>
+                      </label>
+                    </div>
                   </div>
 
                   {/* WhatsApp Direct QR Code Pairing Card */}

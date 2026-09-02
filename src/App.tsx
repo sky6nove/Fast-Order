@@ -14,6 +14,7 @@ import { CallPanelView } from './components/CallPanelView';
 import { DeliveryView } from './components/DeliveryView';
 import { PdvPanelView } from './components/PdvPanelView';
 import { LoginView } from './components/LoginView';
+import { CustomerTrackingView } from './components/CustomerTrackingView';
 import { SystemPermission } from './types';
 import { ShieldAlert, ArrowLeft, Lock, KeyRound, Monitor, ChefHat, Bell, Bike } from 'lucide-react';
 import { checkOperationalTokenAccess } from './utils/securityTokens';
@@ -101,6 +102,38 @@ const MainAppContent: React.FC = () => {
       setActiveTab('dashboard');
     }
   };
+
+  // 0. Check if customer tracking token is present in URL
+  const customerTrackingToken = (() => {
+    if (typeof window === 'undefined') return null;
+    const hash = window.location.hash;
+    const search = window.location.search;
+    const pathname = window.location.pathname;
+
+    if (hash.includes('acompanhar/')) {
+      const parts = hash.split('acompanhar/');
+      if (parts[1]) return parts[1].split('?')[0];
+    }
+    if (pathname.includes('/acompanhar/')) {
+      const parts = pathname.split('/acompanhar/');
+      if (parts[1]) return parts[1].split('/')[0];
+    }
+    const searchParams = new URLSearchParams(search);
+    if (searchParams.has('acompanhar')) return searchParams.get('acompanhar');
+    if (hash.includes('acompanhar')) {
+      const hashStr = hash.replace(/^#\/?/, '');
+      const [pathPart, queryPart] = hashStr.split('?');
+      if (queryPart) {
+        const p = new URLSearchParams(queryPart);
+        if (p.get('token')) return p.get('token');
+      }
+    }
+    return null;
+  })();
+
+  if (customerTrackingToken && !forceAdminLoginMode) {
+    return <CustomerTrackingView token={customerTrackingToken} />;
+  }
 
   // 1. Check if the current URL contains a direct operational token route (Totem, Cozinha, Painel, Delivery)
   const tokenAccess = checkOperationalTokenAccess(settings);

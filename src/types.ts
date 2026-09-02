@@ -88,6 +88,7 @@ export interface Order {
   senha: string; // e.g. '#012'
   cliente: string;
   whatsapp?: string;
+  trackingToken?: string;
   itens: OrderItem[];
   complementosPedido?: SelectedComplement[]; // Complementos específicos de final de pedido / sacola (sachês, talheres, etc.)
   total: number;
@@ -229,6 +230,12 @@ export interface StoreSettings {
   contadorSenha: number;
   mercadoPagoToken: string;
   whatsappAtivo: boolean;
+  whatsappMsgNovoPedido?: boolean;
+  whatsappMsgPreparo?: boolean;
+  whatsappMsgSaiuEntrega?: boolean;
+  whatsappMsgPronto?: boolean;
+  whatsappMsgConcluido?: boolean;
+  whatsappMsgCancelado?: boolean;
   evolutionApiUrl: string;
   evolutionApiKey: string;
   evolutionInstance: string;

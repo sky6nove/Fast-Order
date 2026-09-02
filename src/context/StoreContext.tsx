@@ -791,11 +791,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const defaultFormaDetalhe = options?.formaPagamentoDetalhe || (metodoPagamento === 'Caixa' ? 'Pagar no Caixa' : 'PIX Totem');
 
+    const trackingToken = 'trc_' + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+
     const newOrder: Order = {
       id: 'ord-' + Date.now(),
       senha: ticketSenha,
       cliente: cliente.trim() || 'Cliente',
       whatsapp: whatsapp || '',
+      trackingToken,
       itens,
       complementosPedido: options?.complementosPedido || [],
       total,
@@ -820,24 +823,81 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       contadorSenha: prev.contadorSenha + 1,
     }));
 
+    // Automatic WhatsApp notification for new order if enabled
+    if (settings.whatsappAtivo && whatsapp && settings.whatsappMsgNovoPedido !== false) {
+      const trackingUrl = `${window.location.origin}/#acompanhar/${trackingToken}`;
+      const msg = `Olá ${cliente.trim() || 'Cliente'}! Seu pedido *#${ticketSenha}* foi recebido com sucesso em *${settings.nomeLoja}*! 🚀\nTotal: R$ ${total.toFixed(2).replace('.', ',')}\n\nAcompanhe seu pedido em tempo real pelo link:\n${trackingUrl}`;
+      fetch('/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiUrl: settings.evolutionApiUrl,
+          apiKey: settings.evolutionApiKey,
+          instance: settings.evolutionInstance,
+          phone: whatsapp,
+          message: msg,
+        }),
+      }).catch((err) => console.error('Erro WhatsApp novo pedido:', err));
+    }
+
     return newOrder;
   };
 
   const updateOrderStatus = (orderId: string, status: OrderStatus, extraProps?: Partial<Order>) => {
     isLocalDirtyRef.current = true;
+    let targetOrder: Order | undefined;
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
-          return {
+          const updated = {
             ...ord,
             ...extraProps,
             status,
             dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
           };
+          targetOrder = updated;
+          return updated;
         }
         return ord;
       })
     );
+
+    if (targetOrder && targetOrder.whatsapp && settings.whatsappAtivo) {
+      const trackingUrl = targetOrder.trackingToken ? `${window.location.origin}/#acompanhar/${targetOrder.trackingToken}` : '';
+      let msg = '';
+      let shouldSend = false;
+
+      if (status === 'Preparando' && settings.whatsappMsgPreparo !== false) {
+        msg = `Olá ${targetOrder.cliente}! Seu pedido *#${targetOrder.senha}* já está *sendo preparado* com todo capricho em *${settings.nomeLoja}*! 👨‍🍳🔥${trackingUrl ? `\n\nAcompanhe em tempo real:\n${trackingUrl}` : ''}`;
+        shouldSend = true;
+      } else if (status === 'Pronto' && settings.whatsappMsgPronto !== false) {
+        msg = `Olá ${targetOrder.cliente}! Seu pedido *#${targetOrder.senha}* já está *pronto para retirada* no balcão! 🎉${trackingUrl ? `\n\nAcompanhe em tempo real:\n${trackingUrl}` : ''}`;
+        shouldSend = true;
+      } else if (extraProps?.saiuParaEntrega && settings.whatsappMsgSaiuEntrega !== false) {
+        msg = `Oba, ${targetOrder.cliente}! Seu pedido *#${targetOrder.senha}* *saiu para entrega*! 🛵💨\nO entregador está a caminho do seu endereço.${trackingUrl ? `\n\nAcompanhe em tempo real:\n${trackingUrl}` : ''}`;
+        shouldSend = true;
+      } else if (status === 'Entregue' && settings.whatsappMsgConcluido !== false) {
+        msg = `Olá ${targetOrder.cliente}! Seu pedido *#${targetOrder.senha}* foi *concluído* com sucesso. Agradecemos muito a preferência e esperamos vê-lo em breve! ⭐`;
+        shouldSend = true;
+      } else if (status === 'Cancelado' && settings.whatsappMsgCancelado !== false) {
+        msg = `Olá ${targetOrder.cliente}, informamos que o seu pedido *#${targetOrder.senha}* foi *cancelado*. Em caso de dúvidas, entre em contato conosco.`;
+        shouldSend = true;
+      }
+
+      if (shouldSend && msg) {
+        fetch('/api/whatsapp/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            apiUrl: settings.evolutionApiUrl,
+            apiKey: settings.evolutionApiKey,
+            instance: settings.evolutionInstance,
+            phone: targetOrder.whatsapp,
+            message: msg,
+          }),
+        }).catch((err) => console.error('Erro WhatsApp status update:', err));
+      }
+    }
   };
 
   const sendOrderToPanel = (orderId: string) => {
