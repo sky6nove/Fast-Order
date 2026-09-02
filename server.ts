@@ -2,7 +2,11 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
-import makeWASocket, { DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys';
+import * as baileysRaw from '@whiskeysockets/baileys';
+const baileysModule: any = baileysRaw;
+const makeWASocket = baileysModule.default?.makeWASocket || baileysModule.makeWASocket || baileysModule.default || baileysModule;
+const DisconnectReason = baileysModule.DisconnectReason || baileysModule.default?.DisconnectReason || {};
+const useMultiFileAuthState = baileysModule.useMultiFileAuthState || baileysModule.default?.useMultiFileAuthState;
 import qrcodeLib from 'qrcode';
 
 // Persistence directory and file path
