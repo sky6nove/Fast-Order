@@ -23,11 +23,22 @@ async function startWhatsAppSession() {
     waLastError = '';
     const { state, saveCreds } = await useMultiFileAuthState(authFolder);
     
+    const dummyLogger = {
+      level: 'silent',
+      child: () => dummyLogger,
+      trace: () => {},
+      debug: () => {},
+      info: () => {},
+      warn: () => {},
+      error: () => {},
+      fatal: () => {}
+    };
+
     waSocket = makeWASocket({
       auth: state,
       printQRInTerminal: false,
       browser: ['FastOrder PDV', 'Chrome', '10.0'],
-      logger: { level: 'silent' } as any,
+      logger: dummyLogger as any,
       markOnlineOnConnect: true,
     });
 
