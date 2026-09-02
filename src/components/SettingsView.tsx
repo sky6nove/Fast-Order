@@ -52,6 +52,7 @@ import {
   ExternalLink,
   Loader2,
   CheckCircle2,
+  Send,
 } from 'lucide-react';
 import {
   TotemPrinterSettings,
@@ -107,6 +108,41 @@ export const SettingsView: React.FC = () => {
   const [waSessionQr, setWaSessionQr] = useState<string>('');
   const [waSessionError, setWaSessionError] = useState<string>('');
   const [waLoadingConnect, setWaLoadingConnect] = useState<boolean>(false);
+  const [waTestPhone, setWaTestPhone] = useState<string>('');
+  const [waTestLoading, setWaTestLoading] = useState<boolean>(false);
+  const [waTestResult, setWaTestResult] = useState<{ success: boolean; message: string } | null>(null);
+
+  const handleSendTestWa = async () => {
+    if (!waTestPhone.trim()) {
+      setWaTestResult({ success: false, message: 'Por favor, informe o número do WhatsApp para teste.' });
+      return;
+    }
+    setWaTestLoading(true);
+    setWaTestResult(null);
+    try {
+      const res = await fetch('/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiUrl: evolutionApiUrl,
+          apiKey: evolutionApiKey,
+          instance: evolutionInstance,
+          phone: waTestPhone,
+          message: 'Olá! Esta é uma mensagem de teste enviada pelo sistema para verificar a conexão do WhatsApp. ✅',
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setWaTestResult({ success: true, message: 'Mensagem de teste enviada com sucesso!' });
+      } else {
+        setWaTestResult({ success: false, message: data.error || 'Erro ao enviar mensagem de teste.' });
+      }
+    } catch (e: any) {
+      setWaTestResult({ success: false, message: e?.message || 'Erro de conexão ao enviar teste.' });
+    } finally {
+      setWaTestLoading(false);
+    }
+  };
 
   useEffect(() => {
     let timer: any = null;
@@ -2928,11 +2964,42 @@ export const SettingsView: React.FC = () => {
                     </div>
 
                     {waSessionStatus === 'connected' ? (
-                      <div className="space-y-3 text-center py-2">
+                      <div className="space-y-4 text-center py-2">
                         <div className="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto border border-emerald-500/30">
                           <CheckCircle2 size={24} />
                         </div>
                         <p className="text-xs text-stone-300 font-medium">WhatsApp conectado e pronto para envio automático de mensagens!</p>
+
+                        {/* Test Message Section */}
+                        <div className="bg-stone-800/80 p-3 rounded-xl border border-stone-700 text-left space-y-2.5">
+                          <label className="block text-[11px] font-semibold text-stone-300 uppercase tracking-wider">
+                            Testar Envio de Mensagem
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={waTestPhone}
+                              onChange={(e) => setWaTestPhone(e.target.value)}
+                              placeholder="DDD + Número (ex: 13999998888)"
+                              className="flex-1 px-3 py-2 bg-stone-900 border border-stone-700 rounded-lg text-xs text-white placeholder-stone-500 focus:outline-hidden focus:border-emerald-500"
+                            />
+                            <button
+                              type="button"
+                              disabled={waTestLoading}
+                              onClick={handleSendTestWa}
+                              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs rounded-lg transition-all cursor-pointer flex items-center gap-1.5 shrink-0"
+                            >
+                              {waTestLoading ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                              <span>Enviar Teste</span>
+                            </button>
+                          </div>
+                          {waTestResult && (
+                            <p className={`text-[11px] p-2 rounded border ${waTestResult.success ? 'bg-emerald-950/50 border-emerald-500/30 text-emerald-300' : 'bg-red-950/50 border-red-500/30 text-red-300'}`}>
+                              {waTestResult.message}
+                            </p>
+                          )}
+                        </div>
+
                         <button
                           type="button"
                           onClick={handleDisconnectWa}
