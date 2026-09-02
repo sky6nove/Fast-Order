@@ -79,12 +79,13 @@ async function startWhatsAppSession() {
           } catch(e) {}
           waQrCode = '';
         } else {
-          // Auto reconnect after 3 seconds for other disconnections (network drop, restart required, etc.)
+          // Auto reconnect immediately for 515 (restart required) or after 3 seconds for others
+          const delay = statusCode === 515 ? 500 : 3000;
           setTimeout(() => {
             if (waConnectionStatus === 'disconnected') {
               startWhatsAppSession();
             }
-          }, 3000);
+          }, delay);
         }
       }
     });
@@ -641,49 +642,20 @@ async function startServer() {
         });
       }
 
-      // Geocoding helper with house number interpolation along long streets
-      async function geocode(query: string, cityContext: string, stateContext: string, targetNumber = 0) {
+      // Geocoding helper with robust validation
+      async function geocode(query: string, cityContext: string, stateContext: string) {
         try {
           const cleanQuery = query.replace(/,\s*Brasil\b/i, '').trim();
           const targetQ = cityContext && !cleanDiacritics(cleanQuery).includes(cleanDiacritics(cityContext))
             ? `${cleanQuery}, ${cityContext} - ${stateContext}`
             : cleanQuery;
 
-          const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(targetQ)}&limit=6`;
+          const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(targetQ)}&limit=5`;
           const fetchRes = await fetch(url, { headers: { 'User-Agent': 'FastOrderDelivery/1.0' } });
           if (fetchRes.ok) {
             const data: any = await fetchRes.json();
             if (data?.features && data.features.length > 0) {
               const features = data.features;
-              
-              // If target house number is high and features have numbered nodes, interpolate coordinate
-              if (targetNumber > 0) {
-                const numbered = features
-                  .filter((f: any) => f.properties?.housenumber && !isNaN(parseInt(f.properties.housenumber, 10)))
-                  .map((f: any) => ({
-                    num: parseInt(f.properties.housenumber, 10),
-                    coords: f.geometry.coordinates as [number, number],
-                  }))
-                  .sort((a: any, b: any) => a.num - b.num);
-
-                if (numbered.length >= 2 && targetNumber > numbered[numbered.length - 1].num) {
-                  const first = numbered[0];
-                  const last = numbered[numbered.length - 1];
-                  const numDiff = last.num - first.num;
-                  if (numDiff > 100) {
-                    const lonDiff = last.coords[0] - first.coords[0];
-                    const latDiff = last.coords[1] - first.coords[1];
-                    const factor = (targetNumber - first.num) / numDiff;
-                    const safeFactor = Math.min(factor, 3.5);
-                    return {
-                      coords: [first.coords[0] + lonDiff * safeFactor, first.coords[1] + latDiff * safeFactor] as [number, number],
-                      name: cleanQuery,
-                      city: cityContext,
-                    };
-                  }
-                }
-              }
-
               const match = features.find((f: any) => {
                 const fCity = cleanDiacritics(f.properties?.city || f.properties?.county || f.properties?.state || '');
                 const targetCity = cleanDiacritics(cityContext);
@@ -706,8 +678,8 @@ async function startServer() {
       }
 
       const [storeGeo, destGeo] = await Promise.all([
-        geocode(cleanStore, storeCity, storeState, parsedStore.number),
-        geocode(cleanDest, customerCity, customerState, parsedCustomer.number),
+        geocode(cleanStore, storeCity, storeState),
+        geocode(cleanDest, customerCity, customerState),
       ]);
 
       function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
@@ -728,7 +700,7 @@ async function startServer() {
         const [lon1, lat1] = storeGeo.coords;
         const [lon2, lat2] = destGeo.coords;
 
-        // Try OSRM route calculation
+        // Try OSRM route calculation with bounds check (max 50km for local delivery)
         try {
           const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${lon1},${lat1};${lon2},${lat2}?overview=false`;
           const osrmRes = await fetch(osrmUrl);
@@ -739,33 +711,35 @@ async function startServer() {
               const distKm = Math.round((route.distance / 1000) * 10) / 10;
               const durMin = Math.round(route.duration / 60);
 
-              distanceCache.set(cacheKey, { distanceKm: distKm, durationMin: durMin, timestamp: Date.now() });
-
-              return res.json({
-                success: true,
-                distanceKm: distKm,
-                durationMin: durMin,
-                source: 'osrm',
-              });
+              if (distKm <= 50) {
+                distanceCache.set(cacheKey, { distanceKm: distKm, durationMin: durMin, timestamp: Date.now() });
+                return res.json({
+                  success: true,
+                  distanceKm: distKm,
+                  durationMin: durMin,
+                  source: 'osrm',
+                });
+              }
             }
           }
         } catch (osrmErr: any) {
           console.warn('OSRM error, using Haversine fallback:', osrmErr?.message);
         }
 
-        // Fallback: Haversine with 1.25x road curvature factor
+        // Fallback: Haversine with 1.25x road curvature factor, bounded <= 50km
         const directDist = haversineDistance(lat1, lon1, lat2, lon2);
-        const roadDist = Math.round(directDist * 1.25 * 10) / 10;
+        const roadDist = Math.min(50, Math.round(directDist * 1.25 * 10) / 10);
         const roadDur = Math.max(15, Math.round(roadDist * 2.2 + 8));
 
-        distanceCache.set(cacheKey, { distanceKm: roadDist, durationMin: roadDur, timestamp: Date.now() });
-
-        return res.json({
-          success: true,
-          distanceKm: roadDist,
-          durationMin: roadDur,
-          source: 'haversine_road',
-        });
+        if (roadDist <= 50 && directDist < 50) {
+          distanceCache.set(cacheKey, { distanceKm: roadDist, durationMin: roadDur, timestamp: Date.now() });
+          return res.json({
+            success: true,
+            distanceKm: roadDist,
+            durationMin: roadDur,
+            source: 'haversine_road',
+          });
+        }
       }
 
       // Dynamic distance fallback relative to parsed store address & customer input

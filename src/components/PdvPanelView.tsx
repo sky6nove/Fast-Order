@@ -6,6 +6,7 @@ import { isOrderInCurrentShift, parseOrderDate } from './OrdersView';
 import { isScheduledOrderDueForPrep, getOrderDelayMinutes } from '../utils/orderUtils';
 import { getAvailableProductsForCurrentShift, getCurrentShiftStatus } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
+import { getDeliveryRadiusInfo } from '../utils/addressUtils';
 import {
   Store,
   Bell,
@@ -486,7 +487,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
             cep: cepInput,
             rua: data.logradouro || d.endereco.rua,
             bairro: data.bairro || d.endereco.bairro,
-            complemento: data.complemento || d.endereco.complemento,
+            complemento: d.endereco.complemento,
           },
         }));
         setCepStatusMessage('Endereço preenchido!');
@@ -866,7 +867,26 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     const phonePart = activeDraft.clienteWhatsapp.trim();
     const finalClient = namePart || phonePart || `Cliente #${activeDraft.draftNumber}`;
 
-    const deliveryFee = activeDraft.tipoPedido === 'delivery' ? Number(settings.deliveryTaxaFixa ?? 5) : 0;
+    const deliveryRadiusInfo =
+      activeDraft.tipoPedido === 'delivery'
+        ? getDeliveryRadiusInfo(
+            '',
+            activeDraft.endereco.rua || '',
+            activeDraft.endereco.numero || '',
+            activeDraft.endereco.bairro || '',
+            activeDraft.endereco.cidade || '',
+            activeDraft.endereco.cep || '',
+            settings.deliveryTiers || [],
+            settings.enderecoLoja || ''
+          )
+        : null;
+
+    const deliveryFee =
+      activeDraft.tipoPedido === 'delivery'
+        ? deliveryRadiusInfo && !deliveryRadiusInfo.isOutOfZone
+          ? deliveryRadiusInfo.fee
+          : Number(settings.deliveryTaxaFixa ?? 5)
+        : 0;
 
     const itensTotal = activeDraft.itens.reduce((acc, item) => {
       const compSum = item.complementosSelecionados.reduce((s, c) => s + c.preco, 0);
@@ -1697,6 +1717,32 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                         className="px-2.5 py-1.5 text-xs bg-white border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
                       />
                     </div>
+                    {/* Delivery Distance & Fee calculated info for operator */}
+                    {(() => {
+                      const deliveryRadiusInfo = getDeliveryRadiusInfo(
+                        '',
+                        activeDraft.endereco.rua || '',
+                        activeDraft.endereco.numero || '',
+                        activeDraft.endereco.bairro || '',
+                        activeDraft.endereco.cidade || '',
+                        activeDraft.endereco.cep || '',
+                        settings.deliveryTiers || [],
+                        settings.enderecoLoja || ''
+                      );
+                      return (
+                        <div className={`p-2 rounded-lg border text-[11px] flex items-center justify-between ${deliveryRadiusInfo.isOutOfZone ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-emerald-50 border-emerald-200 text-emerald-900'}`}>
+                          <div>
+                            <span className="font-bold">Distância: </span>
+                            <span className="font-extrabold">{deliveryRadiusInfo.distanceKm} km</span>
+                            <span className="text-stone-500 ml-1">({deliveryRadiusInfo.tempoMin} min)</span>
+                          </div>
+                          <div>
+                            <span className="font-bold">Frete: </span>
+                            <span className="font-extrabold text-emerald-700">R$ {deliveryRadiusInfo.fee.toFixed(2)}</span>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -2021,8 +2067,25 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
               {/* Draft Footer Total & Conclude */}
               <div className="p-3 border-t border-stone-200 bg-stone-50 shrink-0 space-y-2">
                 {(() => {
+                  const deliveryRadiusInfo =
+                    activeDraft.tipoPedido === 'delivery'
+                      ? getDeliveryRadiusInfo(
+                          '',
+                          activeDraft.endereco.rua || '',
+                          activeDraft.endereco.numero || '',
+                          activeDraft.endereco.bairro || '',
+                          activeDraft.endereco.cidade || '',
+                          activeDraft.endereco.cep || '',
+                          settings.deliveryTiers || [],
+                          settings.enderecoLoja || ''
+                        )
+                      : null;
                   const deliveryFee =
-                    activeDraft.tipoPedido === 'delivery' ? Number(settings.deliveryTaxaFixa ?? 5) : 0;
+                    activeDraft.tipoPedido === 'delivery'
+                      ? deliveryRadiusInfo && !deliveryRadiusInfo.isOutOfZone
+                        ? deliveryRadiusInfo.fee
+                        : Number(settings.deliveryTaxaFixa ?? 5)
+                      : 0;
                   const itensSubtotal = activeDraft.itens.reduce((acc, item) => {
                     const compSum = item.complementosSelecionados.reduce((s, c) => s + c.preco, 0);
                     return acc + (item.precoUnitario + compSum) * item.quantidade;
@@ -2031,7 +2094,19 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
                   return (
                     <>
-                      <div className="flex items-center justify-between text-xs font-extrabold text-stone-900 px-1">
+                      {activeDraft.tipoPedido === 'delivery' && (
+                        <div className="space-y-1 px-1 pb-1 border-b border-stone-200 text-xs text-stone-600">
+                          <div className="flex justify-between">
+                            <span>Subtotal produtos:</span>
+                            <span>R$ {itensSubtotal.toFixed(2)}</span>
+                          </div>
+                          <div className="flex justify-between font-bold text-emerald-800">
+                            <span>Taxa de Entrega ({deliveryRadiusInfo ? `${deliveryRadiusInfo.distanceKm} km` : 'Fixa'}):</span>
+                            <span>R$ {deliveryFee.toFixed(2)}</span>
+                          </div>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between text-xs font-extrabold text-stone-900 px-1 pt-1">
                         <span>TOTAL DO PEDIDO:</span>
                         <span className="text-base text-emerald-700 font-extrabold">
                           R$ {totalVal.toFixed(2)}
