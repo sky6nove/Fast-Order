@@ -7,6 +7,7 @@ import { isScheduledOrderDueForPrep, getOrderDelayMinutes } from '../utils/order
 import { getAvailableProductsForCurrentShift, getCurrentShiftStatus } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { getDeliveryRadiusInfo } from '../utils/addressUtils';
+import { formatProductDisplayPrice } from '../utils/productPriceUtils';
 import {
   Store,
   Bell,
@@ -2336,7 +2337,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                                         {prod.nome}
                                       </h4>
                                       <span className="font-extrabold text-amber-600 text-xs shrink-0">
-                                        R$ {prod.preco.toFixed(2)}
+                                        {formatProductDisplayPrice(prod, ingredients, complementGroups)}
                                       </span>
                                     </div>
                                     {pdvViewMode === 'grid' && prod.descricao && (
@@ -2391,7 +2392,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                                       {prod.nome}
                                     </h4>
                                     <span className="font-extrabold text-amber-600 text-xs shrink-0">
-                                      R$ {prod.preco.toFixed(2)}
+                                      {formatProductDisplayPrice(prod, ingredients, complementGroups)}
                                     </span>
                                   </div>
                                   {pdvViewMode === 'grid' && prod.descricao && (

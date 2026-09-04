@@ -4,6 +4,7 @@ import { Product, OrderItem, SelectedComplement, PaymentMethod, Order } from '..
 import { printOrderReceipt } from '../utils/printer';
 import { getAvailableProductsForCurrentShift } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
+import { formatProductDisplayPrice } from '../utils/productPriceUtils';
 import {
   RotateCcw,
   ShoppingCart,
@@ -1918,6 +1919,7 @@ const TotemProductCard: React.FC<TotemProductCardProps> = ({
   categoryName,
   onCustomize,
 }) => {
+  const { ingredients, complementGroups } = useStore();
   return (
     <div
       onClick={onCustomize}
@@ -1969,7 +1971,7 @@ const TotemProductCard: React.FC<TotemProductCardProps> = ({
 
       <div className="p-4 pt-0 flex items-center justify-between gap-2 mt-2 border-t border-stone-100 pt-3">
         <span className="text-lg font-serif font-bold text-[#D94B2B]">
-          R$ {product.preco.toFixed(2).replace('.', ',')}
+          {formatProductDisplayPrice(product, ingredients, complementGroups)}
         </span>
         <button
           type="button"

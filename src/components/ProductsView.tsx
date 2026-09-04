@@ -7,6 +7,7 @@ import { IngredientsView } from './IngredientsView';
 import { ToggleSwitch } from './ToggleSwitch';
 import { ProductComplementsAccordion } from './ProductComplementsAccordion';
 import { ReorderModal } from './ReorderModal';
+import { formatProductDisplayPrice } from '../utils/productPriceUtils';
 import {
   Plus,
   Edit2,

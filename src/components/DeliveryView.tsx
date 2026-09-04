@@ -4,6 +4,7 @@ import { Product, OrderItem, SelectedComplement, PaymentMethod, Order, DeliveryR
 import { getAvailableProductsForCurrentShift, getAvailableScheduleSlots } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { parseAddressString, formatDeliveryAddress, extractValidCep, normalizeAddressForDistance, getDeliveryRadiusInfo } from '../utils/addressUtils';
+import { formatProductDisplayPrice } from '../utils/productPriceUtils';
 import {
   Bike,
   Store,
@@ -1171,7 +1172,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
                     <div className="flex items-center justify-between gap-2 mt-3 pt-1">
                       <div className="text-amber-800 font-serif font-bold text-base">
-                        R$ {prod.preco.toFixed(2).replace('.', ',')}
+                        {formatProductDisplayPrice(prod, ingredients, complementGroups)}
                       </div>
 
                       {prodQty > 0 && !hasRequiredComplements(prod) ? (
