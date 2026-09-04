@@ -13,7 +13,8 @@ import {
   Utensils, 
   Check, 
   ArrowUpDown,
-  Filter
+  Filter,
+  ArrowLeft
 } from 'lucide-react';
 
 interface ReorderModalProps {
@@ -36,6 +37,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
 
   const [activeTab, setActiveTab] = useState<'categorias' | 'produtos' | 'complementos' | 'ingredientes'>(initialTab);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('todas');
+  const [selectedGroupForItems, setSelectedGroupForItems] = useState<string | null>(null);
 
   // Local state for ordering lists
   const [categoryIds, setCategoryIds] = useState<string[]>([]);
@@ -55,9 +57,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
       const sortedGroups = [...complementGroups].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
       setGroupMovedIds(sortedGroups.map((g) => g.id));
 
-      // Ingredientes Padrão do Cardápio (Removíveis) -> sem grupoId
-      const defaultIngs = ingredients.filter((i) => !i.grupoId);
-      const sortedIngs = [...defaultIngs].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
+      const sortedIngs = [...ingredients].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
       setIngredientIds(sortedIngs.map((i) => i.id));
     }
   }, [isOpen, categories, products, complementGroups, ingredients]);
@@ -113,7 +113,20 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
     return true;
   });
 
+  // Filtered ingredients for reordering (either standard ingredients or items in a specific complement group)
+  const filteredIngredientIds = ingredientIds.filter((id) => {
+    const i = ingredients.find((ing) => ing.id === id);
+    if (!i) return false;
+    if (selectedGroupForItems) {
+      return i.grupoId === selectedGroupForItems;
+    } else {
+      return !i.grupoId; // Default removable ingredients
+    }
+  });
+
   const categoryMap = new Map<string, Category>(categories.map((c) => [c.id, c]));
+  const groupMap = new Map<string, ComplementGroup>(complementGroups.map((g) => [g.id, g]));
+  const activeGroup = selectedGroupForItems ? groupMap.get(selectedGroupForItems) : null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -127,7 +140,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
               <span>Reordenar Cardápio e Elementos</span>
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              Utilize as setas para reordenar os itens de forma rápida e fluida.
+              Utilize as setas para reordenar os itens. Clique em Categorias ou Grupos de Complementos para gerenciar seus itens internos.
             </p>
           </div>
           <button
@@ -141,7 +154,11 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
         {/* Tabs Bar */}
         <div className="flex border-b border-stone-200 bg-stone-100/60 px-6 pt-3 gap-2 overflow-x-auto">
           <button
-            onClick={() => setActiveTab('categorias')}
+            onClick={() => {
+              setSelectedGroupForItems(null);
+              setSelectedCategoryFilter('todas');
+              setActiveTab('categorias');
+            }}
             className={`px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2 cursor-pointer border-b-2 ${
               activeTab === 'categorias'
                 ? 'bg-white text-[#D94B2B] border-[#D94B2B] shadow-2xs'
@@ -153,7 +170,10 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
           </button>
 
           <button
-            onClick={() => setActiveTab('produtos')}
+            onClick={() => {
+              setSelectedGroupForItems(null);
+              setActiveTab('produtos');
+            }}
             className={`px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2 cursor-pointer border-b-2 ${
               activeTab === 'produtos'
                 ? 'bg-white text-[#D94B2B] border-[#D94B2B] shadow-2xs'
@@ -165,7 +185,10 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
           </button>
 
           <button
-            onClick={() => setActiveTab('complementos')}
+            onClick={() => {
+              setSelectedGroupForItems(null);
+              setActiveTab('complementos');
+            }}
             className={`px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2 cursor-pointer border-b-2 ${
               activeTab === 'complementos'
                 ? 'bg-white text-[#D94B2B] border-[#D94B2B] shadow-2xs'
@@ -177,7 +200,10 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
           </button>
 
           <button
-            onClick={() => setActiveTab('ingredientes')}
+            onClick={() => {
+              setSelectedGroupForItems(null);
+              setActiveTab('ingredientes');
+            }}
             className={`px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2 cursor-pointer border-b-2 ${
               activeTab === 'ingredientes'
                 ? 'bg-white text-[#D94B2B] border-[#D94B2B] shadow-2xs'
@@ -185,7 +211,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
             }`}
           >
             <Utensils size={15} />
-            <span>Ingredientes Padrão / Removíveis ({ingredientIds.length})</span>
+            <span>Ingredientes Padrão / Removíveis</span>
           </button>
         </div>
 
@@ -208,6 +234,30 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
             </select>
             <span className="text-[11px] text-stone-500 ml-auto">
               Mostrando {filteredProductIds.length} itens
+            </span>
+          </div>
+        )}
+
+        {/* Header bar when viewing items of a specific complement group */}
+        {activeTab === 'complementos' && selectedGroupForItems && activeGroup && (
+          <div className="px-6 py-3 bg-amber-50/80 border-b border-amber-200 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setSelectedGroupForItems(null)}
+                className="p-1.5 rounded-lg bg-white hover:bg-amber-100 text-amber-800 transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold border border-amber-300 shadow-2xs"
+              >
+                <ArrowLeft size={14} />
+                <span>Voltar aos Grupos</span>
+              </button>
+              <div>
+                <h3 className="text-xs font-bold text-amber-900">
+                  Opcionais do Grupo: <span className="underline">{activeGroup.nome}</span>
+                </h3>
+                <p className="text-[11px] text-amber-700">Reordene os itens que aparecem dentro deste grupo</p>
+              </div>
+            </div>
+            <span className="text-xs font-bold text-amber-800 bg-white px-2.5 py-1 rounded-lg border border-amber-300">
+              {filteredIngredientIds.length} opcionais
             </span>
           </div>
         )}
@@ -349,7 +399,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
           )}
 
           {/* GRUPOS DE COMPLEMENTOS TAB */}
-          {activeTab === 'complementos' && (
+          {activeTab === 'complementos' && !selectedGroupForItems && (
             groupMovedIds.length === 0 ? (
               <p className="text-center text-xs text-stone-500 py-8">Nenhum grupo de complementos cadastrado.</p>
             ) : (
@@ -361,7 +411,8 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                 return (
                   <div 
                     key={grp.id}
-                    className="bg-white rounded-xl p-3.5 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-4 hover:border-amber-500 hover:shadow-md transition-all"
+                    onClick={() => setSelectedGroupForItems(grp.id)}
+                    className="bg-white rounded-xl p-3.5 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-4 hover:border-amber-500 hover:shadow-md transition-all cursor-pointer group"
                   >
                     <div className="flex items-center gap-3">
                       <span className="w-7 h-7 rounded-lg bg-stone-100 text-stone-700 font-mono font-bold text-xs flex items-center justify-center border border-stone-200">
@@ -372,18 +423,23 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <h4 className="text-xs font-bold text-stone-900">{grp.nome}</h4>
+                          <h4 className="text-xs font-bold text-stone-900 group-hover:text-amber-700 transition-colors flex items-center gap-1.5">
+                            <span>{grp.nome}</span>
+                            <span className="text-[10px] text-amber-600 font-semibold opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
+                              Ver opcionais <ChevronRight size={12} />
+                            </span>
+                          </h4>
                           {grp.obrigatorio && (
                             <span className="text-[10px] bg-red-50 text-red-700 px-2 py-0.5 rounded-md font-semibold border border-red-200">
                               Obrigatório
                             </span>
                           )}
                         </div>
-                        <span className="text-[11px] text-stone-500">{itemsCount} opcionais vinculados</span>
+                        <span className="text-[11px] text-stone-500">{itemsCount} opcionais vinculados (Clique para reordenar)</span>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => moveItem('grp', index, 'up')}
                         disabled={index === 0}
@@ -410,14 +466,77 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
             )
           )}
 
-          {/* INGREDIENTES PADRÃO / REMOVÍVEIS TAB */}
-          {activeTab === 'ingredientes' && (
-            ingredientIds.length === 0 ? (
-              <p className="text-center text-xs text-stone-500 py-8">Nenhum ingrediente padrão ou removível cadastrado.</p>
+          {/* ITENS DO GRUPO DE COMPLEMENTOS SELECIONADO */}
+          {activeTab === 'complementos' && selectedGroupForItems && (
+            filteredIngredientIds.length === 0 ? (
+              <p className="text-center text-xs text-stone-500 py-8">Nenhum opcional cadastrado neste grupo.</p>
             ) : (
-              ingredientIds.map((id, index) => {
+              filteredIngredientIds.map((id, index) => {
                 const ing = ingredients.find((i) => i.id === id);
                 if (!ing) return null;
+                const globalIndex = ingredientIds.indexOf(id);
+
+                return (
+                  <div 
+                    key={ing.id}
+                    className="bg-white rounded-xl p-3.5 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-4 hover:border-amber-400 transition-all"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="w-7 h-7 rounded-lg bg-amber-50 text-amber-800 font-mono font-bold text-xs flex items-center justify-center border border-amber-200">
+                        {index + 1}
+                      </span>
+                      <div className="w-10 h-10 rounded-lg bg-stone-100 text-stone-600 flex items-center justify-center border border-stone-200">
+                        <Utensils size={18} />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="text-xs font-bold text-stone-900">{ing.nome}</h4>
+                          {ing.precoAdicional > 0 && (
+                            <span className="text-[10px] bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-md font-semibold">
+                              + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-stone-500">Opcional do grupo {activeGroup?.nome}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => moveItem('ing', globalIndex, 'up')}
+                        disabled={globalIndex === 0 || ingredientIds.indexOf(ingredientIds[ingredientIds.indexOf(id) - 1]) < 0}
+                        className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                        title="Mover para Cima"
+                      >
+                        <ChevronUp size={16} />
+                      </button>
+                      <button
+                        onClick={() => moveItem('ing', globalIndex, 'down')}
+                        disabled={globalIndex === ingredientIds.length - 1}
+                        className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                        title="Mover para Baixo"
+                      >
+                        <ChevronDown size={16} />
+                      </button>
+                      <div className="p-1.5 text-stone-400 cursor-grab">
+                        <GripVertical size={16} />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )
+          )}
+
+          {/* INGREDIENTES PADRÃO / REMOVÍVEIS TAB */}
+          {activeTab === 'ingredientes' && (
+            filteredIngredientIds.length === 0 ? (
+              <p className="text-center text-xs text-stone-500 py-8">Nenhum ingrediente padrão ou removível cadastrado.</p>
+            ) : (
+              filteredIngredientIds.map((id, index) => {
+                const ing = ingredients.find((i) => i.id === id);
+                if (!ing) return null;
+                const globalIndex = ingredientIds.indexOf(id);
 
                 return (
                   <div 
@@ -446,16 +565,16 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
 
                     <div className="flex items-center gap-1">
                       <button
-                        onClick={() => moveItem('ing', index, 'up')}
-                        disabled={index === 0}
+                        onClick={() => moveItem('ing', globalIndex, 'up')}
+                        disabled={globalIndex === 0}
                         className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                         title="Mover para Cima"
                       >
                         <ChevronUp size={16} />
                       </button>
                       <button
-                        onClick={() => moveItem('ing', index, 'down')}
-                        disabled={index === ingredientIds.length - 1}
+                        onClick={() => moveItem('ing', globalIndex, 'down')}
+                        disabled={globalIndex === ingredientIds.length - 1}
                         className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                         title="Mover para Baixo"
                       >
