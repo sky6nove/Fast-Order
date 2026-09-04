@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Category, Product, ComplementGroup, Ingredient } from '../types';
 import { 
@@ -11,7 +11,6 @@ import {
   Package, 
   Layers, 
   Utensils, 
-  Check, 
   ArrowUpDown,
   Filter,
   ArrowLeft
@@ -35,8 +34,8 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
     reorderIngredients 
   } = useStore();
 
-  const [activeTab, setActiveTab] = useState<'categorias' | 'produtos' | 'complementos' | 'ingredientes'>(initialTab);
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('todas');
+  const [activeTab, setActiveTab] = useState<'categorias' | 'produtos' | 'complementos' | 'ingredientes'>('categorias');
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('');
   const [selectedGroupForItems, setSelectedGroupForItems] = useState<string | null>(null);
 
   // Local state for ordering lists
@@ -45,11 +44,29 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
   const [groupMovedIds, setGroupMovedIds] = useState<string[]>([]);
   const [ingredientIds, setIngredientIds] = useState<string[]>([]);
 
-  // Initialize local lists when modal opens
-  React.useEffect(() => {
+  const prevIsOpenRef = useRef(isOpen);
+
+  // Reset tab/filter only when modal transitions from closed to open
+  useEffect(() => {
+    if (isOpen && !prevIsOpenRef.current) {
+      setActiveTab('categorias');
+      setSelectedGroupForItems(null);
+      const sortedCats = [...categories].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
+      if (sortedCats.length > 0) {
+        setSelectedCategoryFilter(sortedCats[0].id);
+      }
+    }
+    prevIsOpenRef.current = isOpen;
+  }, [isOpen, categories]);
+
+  // Synchronize local lists when data changes
+  useEffect(() => {
     if (isOpen) {
       const sortedCats = [...categories].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
       setCategoryIds(sortedCats.map((c) => c.id));
+      if (!selectedCategoryFilter && sortedCats.length > 0) {
+        setSelectedCategoryFilter(sortedCats[0].id);
+      }
 
       const sortedProds = [...products].sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
       setProductIds(sortedProds.map((p) => p.id));
@@ -66,6 +83,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
 
   const moveItem = (listType: 'cat' | 'prod' | 'grp' | 'ing', index: number, direction: 'up' | 'down') => {
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
+
     if (listType === 'cat') {
       const arr = [...categoryIds];
       if (targetIndex < 0 || targetIndex >= arr.length) return;
@@ -73,13 +91,21 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
       arr[index] = arr[targetIndex];
       arr[targetIndex] = temp;
       setCategoryIds(arr);
+      reorderCategories(arr);
     } else if (listType === 'prod') {
+      if (targetIndex < 0 || targetIndex >= filteredProductIds.length) return;
+      const currentId = filteredProductIds[index];
+      const targetId = filteredProductIds[targetIndex];
+
+      const masterIdx1 = productIds.indexOf(currentId);
+      const masterIdx2 = productIds.indexOf(targetId);
+      if (masterIdx1 === -1 || masterIdx2 === -1) return;
+
       const arr = [...productIds];
-      if (targetIndex < 0 || targetIndex >= arr.length) return;
-      const temp = arr[index];
-      arr[index] = arr[targetIndex];
-      arr[targetIndex] = temp;
+      arr[masterIdx1] = targetId;
+      arr[masterIdx2] = currentId;
       setProductIds(arr);
+      reorderProducts(arr);
     } else if (listType === 'grp') {
       const arr = [...groupMovedIds];
       if (targetIndex < 0 || targetIndex >= arr.length) return;
@@ -87,29 +113,29 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
       arr[index] = arr[targetIndex];
       arr[targetIndex] = temp;
       setGroupMovedIds(arr);
+      reorderComplementGroups(arr);
     } else if (listType === 'ing') {
-      const arr = [...ingredientIds];
-      if (targetIndex < 0 || targetIndex >= arr.length) return;
-      const temp = arr[index];
-      arr[index] = arr[targetIndex];
-      arr[targetIndex] = temp;
-      setIngredientIds(arr);
-    }
-  };
+      if (targetIndex < 0 || targetIndex >= filteredIngredientIds.length) return;
+      const currentId = filteredIngredientIds[index];
+      const targetId = filteredIngredientIds[targetIndex];
 
-  const handleSave = () => {
-    reorderCategories(categoryIds);
-    reorderProducts(productIds);
-    reorderComplementGroups(groupMovedIds);
-    reorderIngredients(ingredientIds);
-    onClose();
+      const masterIdx1 = ingredientIds.indexOf(currentId);
+      const masterIdx2 = ingredientIds.indexOf(targetId);
+      if (masterIdx1 === -1 || masterIdx2 === -1) return;
+
+      const arr = [...ingredientIds];
+      arr[masterIdx1] = targetId;
+      arr[masterIdx2] = currentId;
+      setIngredientIds(arr);
+      reorderIngredients(arr);
+    }
   };
 
   // Filtered products for reordering
   const filteredProductIds = productIds.filter((id) => {
     const p = products.find((prod) => prod.id === id);
     if (!p) return false;
-    if (selectedCategoryFilter !== 'todas' && p.categoriaId !== selectedCategoryFilter) return false;
+    if (selectedCategoryFilter && p.categoriaId !== selectedCategoryFilter) return false;
     return true;
   });
 
@@ -140,7 +166,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
               <span>Reordenar Cardápio e Elementos</span>
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              Utilize as setas para reordenar os itens. Clique em Categorias ou Grupos de Complementos para gerenciar seus itens internos.
+              Alterações são salvas automaticamente em tempo real ao clicar nas setas.
             </p>
           </div>
           <button
@@ -156,7 +182,6 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
           <button
             onClick={() => {
               setSelectedGroupForItems(null);
-              setSelectedCategoryFilter('todas');
               setActiveTab('categorias');
             }}
             className={`px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2 cursor-pointer border-b-2 ${
@@ -173,6 +198,9 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
             onClick={() => {
               setSelectedGroupForItems(null);
               setActiveTab('produtos');
+              if (!selectedCategoryFilter && categories.length > 0) {
+                setSelectedCategoryFilter(categories[0].id);
+              }
             }}
             className={`px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all flex items-center gap-2 cursor-pointer border-b-2 ${
               activeTab === 'produtos'
@@ -219,13 +247,12 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
         {activeTab === 'produtos' && (
           <div className="px-6 py-3 bg-stone-50 border-b border-stone-200 flex items-center gap-3">
             <Filter size={15} className="text-stone-400" />
-            <span className="text-xs font-semibold text-stone-600">Filtrar Categoria:</span>
+            <span className="text-xs font-semibold text-stone-600">Categoria:</span>
             <select
               value={selectedCategoryFilter}
               onChange={(e) => setSelectedCategoryFilter(e.target.value)}
               className="text-xs font-medium bg-white border border-stone-300 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-[#D94B2B]/30"
             >
-              <option value="todas">Todas as Categorias ({products.length} produtos)</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.nome} ({products.filter((p) => p.categoriaId === c.id).length})
@@ -253,7 +280,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                 <h3 className="text-xs font-bold text-amber-900">
                   Opcionais do Grupo: <span className="underline">{activeGroup.nome}</span>
                 </h3>
-                <p className="text-[11px] text-amber-700">Reordene os itens que aparecem dentro deste grupo</p>
+                <p className="text-[11px] text-amber-700">Reordene os itens que aparecem dentro deste grupo (salvamento automático)</p>
               </div>
             </div>
             <span className="text-xs font-bold text-amber-800 bg-white px-2.5 py-1 rounded-lg border border-amber-300">
@@ -342,7 +369,6 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                 const prod = products.find((p) => p.id === id);
                 if (!prod) return null;
                 const cat = categoryMap.get(prod.categoriaId);
-                const globalIndex = productIds.indexOf(id);
 
                 return (
                   <div 
@@ -351,7 +377,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                   >
                     <div className="flex items-center gap-3">
                       <span className="w-7 h-7 rounded-lg bg-stone-100 text-stone-700 font-mono font-bold text-xs flex items-center justify-center border border-stone-200">
-                        {globalIndex + 1}
+                        {index + 1}
                       </span>
                       {prod.imagem ? (
                         <img src={prod.imagem} alt={prod.nome} className="w-10 h-10 rounded-lg object-cover border border-stone-200" />
@@ -373,16 +399,16 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
 
                     <div className="flex items-center gap-1">
                       <button
-                        onClick={() => moveItem('prod', globalIndex, 'up')}
-                        disabled={globalIndex === 0}
+                        onClick={() => moveItem('prod', index, 'up')}
+                        disabled={index === 0}
                         className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                         title="Mover para Cima"
                       >
                         <ChevronUp size={16} />
                       </button>
                       <button
-                        onClick={() => moveItem('prod', globalIndex, 'down')}
-                        disabled={globalIndex === productIds.length - 1}
+                        onClick={() => moveItem('prod', index, 'down')}
+                        disabled={index === filteredProductIds.length - 1}
                         className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                         title="Mover para Baixo"
                       >
@@ -474,7 +500,6 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
               filteredIngredientIds.map((id, index) => {
                 const ing = ingredients.find((i) => i.id === id);
                 if (!ing) return null;
-                const globalIndex = ingredientIds.indexOf(id);
 
                 return (
                   <div 
@@ -503,16 +528,16 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
 
                     <div className="flex items-center gap-1">
                       <button
-                        onClick={() => moveItem('ing', globalIndex, 'up')}
-                        disabled={globalIndex === 0 || ingredientIds.indexOf(ingredientIds[ingredientIds.indexOf(id) - 1]) < 0}
+                        onClick={() => moveItem('ing', index, 'up')}
+                        disabled={index === 0}
                         className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                         title="Mover para Cima"
                       >
                         <ChevronUp size={16} />
                       </button>
                       <button
-                        onClick={() => moveItem('ing', globalIndex, 'down')}
-                        disabled={globalIndex === ingredientIds.length - 1}
+                        onClick={() => moveItem('ing', index, 'down')}
+                        disabled={index === filteredIngredientIds.length - 1}
                         className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                         title="Mover para Baixo"
                       >
@@ -536,7 +561,6 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
               filteredIngredientIds.map((id, index) => {
                 const ing = ingredients.find((i) => i.id === id);
                 if (!ing) return null;
-                const globalIndex = ingredientIds.indexOf(id);
 
                 return (
                   <div 
@@ -565,23 +589,23 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
 
                     <div className="flex items-center gap-1">
                       <button
-                        onClick={() => moveItem('ing', globalIndex, 'up')}
-                        disabled={globalIndex === 0}
+                        onClick={() => moveItem('ing', index, 'up')}
+                        disabled={index === 0}
                         className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                         title="Mover para Cima"
                       >
                         <ChevronUp size={16} />
                       </button>
                       <button
-                        onClick={() => moveItem('ing', globalIndex, 'down')}
-                        disabled={globalIndex === ingredientIds.length - 1}
+                        onClick={() => moveItem('ing', index, 'down')}
+                        disabled={index === filteredIngredientIds.length - 1}
                         className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                         title="Mover para Baixo"
                       >
                         <ChevronDown size={16} />
                       </button>
                       <div className="p-1.5 text-stone-400 cursor-grab">
-                        <GripVertical size={16} />
+                        <GripVertical size5={16} />
                       </div>
                     </div>
                   </div>
@@ -590,23 +614,6 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
             )
           )}
 
-        </div>
-
-        {/* Modal Footer */}
-        <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-stone-200 bg-white">
-          <button
-            onClick={onClose}
-            className="px-5 py-2.5 rounded-xl border border-stone-300 hover:bg-stone-100 text-stone-700 text-xs font-bold transition-all cursor-pointer"
-          >
-            Cancelar
-          </button>
-          <button
-            onClick={handleSave}
-            className="px-6 py-2.5 rounded-xl bg-[#D94B2B] hover:bg-[#B83214] text-white text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
-          >
-            <Check size={16} />
-            <span>Salvar Ordem</span>
-          </button>
         </div>
 
       </div>
