@@ -225,11 +225,14 @@ export function getAvailableProductsForCurrentShift(
   });
   const shiftStatus = getCurrentShiftStatus(shiftSettings, referenceDate);
 
+  const sortByDisplayOrder = (list: Product[]) => {
+    return [...list].sort((a, b) => ((a.display_order ?? 0) - (b.display_order ?? 0)));
+  };
+
   // Se o módulo de turnos estiver inativo ou estiver no modo 'normal', exibe todos os produtos ativos
-  // (Ou produtos vinculados ao turno normal, se houver restrição específica)
   if (!shiftSettings?.ativo || shiftStatus.mode === 'normal') {
     return {
-      availableProducts: activeProducts,
+      availableProducts: sortByDisplayOrder(activeProducts),
       shiftStatus,
     };
   }
@@ -254,14 +257,14 @@ export function getAvailableProductsForCurrentShift(
     });
 
     return {
-      availableProducts: filtered,
+      availableProducts: sortByDisplayOrder(filtered),
       shiftStatus,
     };
   }
 
   // Fora do turno ou pausado: se desejado, retorna lista vazia ou produtos normais para visualização
   return {
-    availableProducts: activeProducts,
+    availableProducts: sortByDisplayOrder(activeProducts),
     shiftStatus,
   };
 }

@@ -17,6 +17,7 @@ export interface Ingredient {
   ativo: boolean;
   grupoId?: string; // If null/undefined, it's a standard default removable ingredient
   precoAdicional: number;
+  display_order?: number;
 }
 
 export interface ComplementGroup {
@@ -28,6 +29,7 @@ export interface ComplementGroup {
   obrigatorio: boolean;
   ativo: boolean;
   finalPedido?: boolean; // Se true, este grupo é oferecido na sacola / finalização do pedido (ex: Deseja talher? Deseja sachê?)
+  display_order?: number;
 }
 
 export type ItemAlertaEsquecimentoIcone = 'bebida' | 'talher' | 'sobremesa' | 'molho' | 'gelo' | 'aviso';
@@ -49,6 +51,7 @@ export interface Product {
   categoriaMeiaMeiaId?: string; // ID da categoria onde buscar sabores da outra metade (opcional)
   alertaEsquecimento?: boolean; // Item com atenção especial / passível de esquecimento (bebida, talher, sobremesa...)
   iconeEsquecimento?: ItemAlertaEsquecimentoIcone; // Ícone P&B para impressão e alerta visual
+  display_order?: number;
 }
 
 export interface SelectedComplement {

@@ -6,6 +6,7 @@ import { ComplementGroupsView } from './ComplementGroupsView';
 import { IngredientsView } from './IngredientsView';
 import { ToggleSwitch } from './ToggleSwitch';
 import { ProductComplementsAccordion } from './ProductComplementsAccordion';
+import { ReorderModal } from './ReorderModal';
 import {
   Plus,
   Edit2,
@@ -33,6 +34,7 @@ import {
   ChevronsUpDown,
   Maximize2,
   Minimize2,
+  ArrowUpDown,
 } from 'lucide-react';
 
 interface ProductsViewProps {
@@ -71,6 +73,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
 
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [isReorderModalOpen, setIsReorderModalOpen] = useState(false);
 
   // Product Form State
   const [nome, setNome] = useState('');
@@ -314,6 +317,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setIsReorderModalOpen(true)}
+            className="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-xs px-4 py-2.5 rounded-lg transition-all border border-stone-300 flex items-center gap-2 cursor-pointer"
+          >
+            <ArrowUpDown size={16} className="text-stone-700" />
+            <span>Reordenar</span>
+          </button>
           <button
             onClick={() => handleOpenCategoryModal()}
             className="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-xs px-4 py-2.5 rounded-lg transition-all border border-stone-300 flex items-center gap-2 cursor-pointer"
@@ -1980,6 +1990,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
           </div>
         </div>
       )}
+
+      <ReorderModal
+        isOpen={isReorderModalOpen}
+        onClose={() => setIsReorderModalOpen(false)}
+        initialTab={activeTab === 'categorias' ? 'categorias' : activeTab === 'complementos' ? 'complementos' : activeTab === 'ingredientes' ? 'ingredientes' : 'produtos'}
+      />
     </div>
   );
 };

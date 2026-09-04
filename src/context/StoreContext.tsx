@@ -28,16 +28,19 @@ interface StoreContextType {
   addCategory: (category: Omit<Category, 'id'>) => void;
   updateCategory: (category: Category) => void;
   deleteCategory: (id: string) => void;
+  reorderCategories: (orderedIds: string[]) => void;
 
   ingredients: Ingredient[];
   addIngredient: (ingredient: Omit<Ingredient, 'id'>) => void;
   updateIngredient: (ingredient: Ingredient) => void;
   deleteIngredient: (id: string) => void;
+  reorderIngredients: (orderedIds: string[]) => void;
 
   complementGroups: ComplementGroup[];
   addComplementGroup: (group: Omit<ComplementGroup, 'id'>) => void;
   updateComplementGroup: (group: ComplementGroup) => void;
   deleteComplementGroup: (id: string) => void;
+  reorderComplementGroups: (orderedIds: string[]) => void;
   saveComplementGroupWithItems: (
     groupData: { id?: string; nome: string; descricao?: string; minimo: number; maximo: number; obrigatorio: boolean; ativo: boolean; finalPedido?: boolean },
     items: Array<{ id?: string; nome: string; precoAdicional: number; ativo: boolean }>
@@ -47,6 +50,7 @@ interface StoreContextType {
   addProduct: (product: Omit<Product, 'id'>) => void;
   updateProduct: (product: Product) => void;
   deleteProduct: (id: string) => void;
+  reorderProducts: (orderedIds: string[]) => void;
 
   orders: Order[];
   createOrder: (
@@ -621,6 +625,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCategories((prev) => prev.filter((c) => c.id !== id));
   };
 
+  const reorderCategories = (orderedIds: string[]) => {
+    isLocalDirtyRef.current = true;
+    setCategories((prev) => {
+      const map = new Map<string, Category>(prev.map((c) => [c.id, c]));
+      const ordered: Category[] = [];
+      orderedIds.forEach((id, idx) => {
+        const cat = map.get(id);
+        if (cat) {
+          ordered.push({ ...cat, display_order: idx + 1 });
+          map.delete(id);
+        }
+      });
+      map.forEach((cat) => {
+        ordered.push({ ...cat, display_order: ordered.length + 1 });
+      });
+      return ordered;
+    });
+  };
+
   // Ingredient Actions
   const addIngredient = (data: Omit<Ingredient, 'id'>) => {
     isLocalDirtyRef.current = true;
@@ -639,6 +662,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const deleteIngredient = (id: string) => {
     isLocalDirtyRef.current = true;
     setIngredients((prev) => prev.filter((i) => i.id !== id));
+  };
+
+  const reorderIngredients = (orderedIds: string[]) => {
+    isLocalDirtyRef.current = true;
+    setIngredients((prev) => {
+      const map = new Map<string, Ingredient>(prev.map((i) => [i.id, i]));
+      const ordered: Ingredient[] = [];
+      orderedIds.forEach((id, idx) => {
+        const ing = map.get(id);
+        if (ing) {
+          ordered.push({ ...ing, display_order: idx + 1 });
+          map.delete(id);
+        }
+      });
+      map.forEach((ing) => {
+        ordered.push({ ...ing, display_order: ordered.length + 1 });
+      });
+      return ordered;
+    });
   };
 
   // Complement Group Actions
@@ -666,6 +708,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         gruposComplementosIds: (p.gruposComplementosIds || []).filter((gId) => gId !== id),
       }))
     );
+  };
+
+  const reorderComplementGroups = (orderedIds: string[]) => {
+    isLocalDirtyRef.current = true;
+    setComplementGroups((prev) => {
+      const map = new Map<string, ComplementGroup>(prev.map((g) => [g.id, g]));
+      const ordered: ComplementGroup[] = [];
+      orderedIds.forEach((id, idx) => {
+        const grp = map.get(id);
+        if (grp) {
+          ordered.push({ ...grp, display_order: idx + 1 });
+          map.delete(id);
+        }
+      });
+      map.forEach((grp) => {
+        ordered.push({ ...grp, display_order: ordered.length + 1 });
+      });
+      return ordered;
+    });
   };
 
   const saveComplementGroupWithItems = (
@@ -737,6 +798,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const deleteProduct = (id: string) => {
     isLocalDirtyRef.current = true;
     setProducts((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const reorderProducts = (orderedIds: string[]) => {
+    isLocalDirtyRef.current = true;
+    setProducts((prev) => {
+      const map = new Map<string, Product>(prev.map((p) => [p.id, p]));
+      const ordered: Product[] = [];
+      orderedIds.forEach((id, idx) => {
+        const prod = map.get(id);
+        if (prod) {
+          ordered.push({ ...prod, display_order: idx + 1 });
+          map.delete(id);
+        }
+      });
+      map.forEach((prod) => {
+        ordered.push({ ...prod, display_order: ordered.length + 1 });
+      });
+      return ordered;
+    });
   };
 
   // Order Actions
@@ -1283,19 +1363,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addCategory,
         updateCategory,
         deleteCategory,
+        reorderCategories,
         ingredients,
         addIngredient,
         updateIngredient,
         deleteIngredient,
+        reorderIngredients,
         complementGroups,
         addComplementGroup,
         updateComplementGroup,
         deleteComplementGroup,
+        reorderComplementGroups,
         saveComplementGroupWithItems,
         products,
         addProduct,
         updateProduct,
         deleteProduct,
+        reorderProducts,
         orders,
         createOrder,
         updateOrderStatus,
