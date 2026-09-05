@@ -12,6 +12,7 @@ import {
   AppUser,
   SystemPermission,
   SelectedComplement,
+  DeliveryDriver,
 } from '../types';
 import {
   INITIAL_CATEGORIES,
@@ -96,6 +97,9 @@ interface StoreContextType {
     orderId: string,
     enderecoEntrega: NonNullable<Order['enderecoEntrega']>
   ) => void;
+  assignOrderDriver: (orderId: string, driverId?: string) => void;
+  updateOrderRouteOrder: (orderId: string, routeOrder: number) => void;
+  confirmOrderDelivery: (orderId: string) => void;
   deleteOrder: (orderId: string) => void;
 
   settings: StoreSettings;
@@ -906,7 +910,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // Automatic WhatsApp notification for new order if enabled
     if (settings.whatsappAtivo && whatsapp && settings.whatsappMsgNovoPedido !== false) {
       const trackingUrl = `${window.location.origin}/#acompanhar/${trackingToken}`;
-      const msg = `Olá ${cliente.trim() || 'Cliente'}! Seu pedido *#${ticketSenha}* foi recebido com sucesso em *${settings.nomeLoja}*! 🚀\nTotal: R$ ${total.toFixed(2).replace('.', ',')}\n\nAcompanhe seu pedido em tempo real pelo link:\n${trackingUrl}`;
+      const defaultTpl = 'Olá {cliente}! Seu pedido *#{senha}* foi recebido com sucesso em *{loja}*! 🚀\nTotal: R$ {total}\n\nAcompanhe seu pedido em tempo real pelo link:\n{link}';
+      const tpl = settings.whatsappTextoNovoPedido || defaultTpl;
+      const formatWp = (template: string, vars: Record<string, string>) => {
+        let res = template;
+        for (const [k, v] of Object.entries(vars)) {
+          res = res.replace(new RegExp(`\\{${k}\\}`, 'g'), v);
+        }
+        return res;
+      };
+      const msg = formatWp(tpl, {
+        cliente: cliente.trim() || 'Cliente',
+        senha: ticketSenha.toString(),
+        loja: settings.nomeLoja,
+        total: total.toFixed(2).replace('.', ','),
+        link: trackingUrl,
+      });
       fetch('/api/whatsapp/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -947,20 +966,45 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       let msg = '';
       let shouldSend = false;
 
+      const formatWp = (template: string, vars: Record<string, string>) => {
+        let res = template;
+        for (const [k, v] of Object.entries(vars)) {
+          res = res.replace(new RegExp(`\\{${k}\\}`, 'g'), v);
+        }
+        return res;
+      };
+
+      const wpVars = {
+        cliente: targetOrder.cliente,
+        senha: targetOrder.senha.toString(),
+        loja: settings.nomeLoja,
+        link: trackingUrl,
+      };
+
       if (status === 'Preparando' && settings.whatsappMsgPreparo !== false) {
-        msg = `Olá ${targetOrder.cliente}! Seu pedido *#${targetOrder.senha}* já está *sendo preparado* com todo capricho em *${settings.nomeLoja}*! 👨‍🍳🔥${trackingUrl ? `\n\nAcompanhe em tempo real:\n${trackingUrl}` : ''}`;
+        const defaultTpl = 'Olá {cliente}! Seu pedido *#{senha}* já está *sendo preparado* com todo capricho em *{loja}*! 👨‍🍳🔥\n\nAcompanhe em tempo real:\n{link}';
+        const tpl = settings.whatsappTextoPreparo || defaultTpl;
+        msg = formatWp(tpl, wpVars);
         shouldSend = true;
       } else if (status === 'Pronto' && settings.whatsappMsgPronto !== false) {
-        msg = `Olá ${targetOrder.cliente}! Seu pedido *#${targetOrder.senha}* já está *pronto para retirada* no balcão! 🎉${trackingUrl ? `\n\nAcompanhe em tempo real:\n${trackingUrl}` : ''}`;
+        const defaultTpl = 'Olá {cliente}! Seu pedido *#{senha}* já está *pronto para retirada* no balcão! 🎉\n\nAcompanhe em tempo real:\n{link}';
+        const tpl = settings.whatsappTextoPronto || defaultTpl;
+        msg = formatWp(tpl, wpVars);
         shouldSend = true;
       } else if (extraProps?.saiuParaEntrega && settings.whatsappMsgSaiuEntrega !== false) {
-        msg = `Oba, ${targetOrder.cliente}! Seu pedido *#${targetOrder.senha}* *saiu para entrega*! 🛵💨\nO entregador está a caminho do seu endereço.${trackingUrl ? `\n\nAcompanhe em tempo real:\n${trackingUrl}` : ''}`;
+        const defaultTpl = 'Oba, {cliente}! Seu pedido *#{senha}* *saiu para entrega*! 🛵💨\nO entregador está a caminho do seu endereço.\n\nAcompanhe em tempo real:\n{link}';
+        const tpl = settings.whatsappTextoSaiuEntrega || defaultTpl;
+        msg = formatWp(tpl, wpVars);
         shouldSend = true;
       } else if (status === 'Entregue' && settings.whatsappMsgConcluido !== false) {
-        msg = `Olá ${targetOrder.cliente}! Seu pedido *#${targetOrder.senha}* foi *concluído* com sucesso. Agradecemos muito a preferência e esperamos vê-lo em breve! ⭐`;
+        const defaultTpl = 'Olá {cliente}! Seu pedido *#{senha}* foi *concluído* com sucesso. Agradecemos muito a preferência e esperamos vê-lo em breve! ⭐';
+        const tpl = settings.whatsappTextoConcluido || defaultTpl;
+        msg = formatWp(tpl, wpVars);
         shouldSend = true;
       } else if (status === 'Cancelado' && settings.whatsappMsgCancelado !== false) {
-        msg = `Olá ${targetOrder.cliente}, informamos que o seu pedido *#${targetOrder.senha}* foi *cancelado*. Em caso de dúvidas, entre em contato conosco.`;
+        const defaultTpl = 'Olá {cliente}, informamos que o seu pedido *#{senha}* foi *cancelado*. Em caso de dúvidas, entre em contato conosco.';
+        const tpl = settings.whatsappTextoCancelado || defaultTpl;
+        msg = formatWp(tpl, wpVars);
         shouldSend = true;
       }
 
@@ -1046,6 +1090,42 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return ord;
       })
     );
+  };
+
+  const assignOrderDriver = (orderId: string, driverId?: string) => {
+    isLocalDirtyRef.current = true;
+    setOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.id === orderId) {
+          return {
+            ...ord,
+            deliveryDriverId: driverId,
+            dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+          };
+        }
+        return ord;
+      })
+    );
+  };
+
+  const updateOrderRouteOrder = (orderId: string, routeOrder: number) => {
+    isLocalDirtyRef.current = true;
+    setOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.id === orderId) {
+          return {
+            ...ord,
+            deliveryRouteOrder: routeOrder,
+            dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+          };
+        }
+        return ord;
+      })
+    );
+  };
+
+  const confirmOrderDelivery = (orderId: string) => {
+    updateOrderStatus(orderId, 'Entregue', { saiuParaEntrega: true });
   };
 
   const updateOrderPaymentMethod = (
@@ -1389,6 +1469,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         markOutForDelivery,
         updateOrderPaymentMethod,
         updateOrderAddress,
+        assignOrderDriver,
+        updateOrderRouteOrder,
+        confirmOrderDelivery,
         deleteOrder,
         users,
         currentUser,

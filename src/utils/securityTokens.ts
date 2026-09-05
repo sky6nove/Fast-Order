@@ -1,12 +1,12 @@
 import { StoreSettings } from '../types';
 
-export type OperationalModule = 'totem' | 'cozinha' | 'painel' | 'delivery';
+export type OperationalModule = 'totem' | 'cozinha' | 'painel' | 'delivery' | 'entregador';
 
 /**
  * Generate a cryptographically strong, non-guessable token for operational views.
  * Format: prefix_randomHex (e.g. ttm_9f83a8b2c4e1f7a0b3c6d9e2f5a8c1)
  */
-export function generateSecureToken(prefix: 'ttm' | 'kds' | 'pnl' | 'dlv'): string {
+export function generateSecureToken(prefix: 'ttm' | 'kds' | 'pnl' | 'dlv' | 'ent'): string {
   if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
     const array = new Uint8Array(16);
     window.crypto.getRandomValues(array);
@@ -46,7 +46,7 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
     if (window.location.hash) {
       const hashStr = window.location.hash.replace(/^#\/?/, '');
       const [pathPart, queryPart] = hashStr.split('?');
-      if (['totem', 'cozinha', 'painel', 'delivery'].includes(pathPart.toLowerCase())) {
+      if (['totem', 'cozinha', 'painel', 'delivery', 'entregador'].includes(pathPart.toLowerCase())) {
         hashView = pathPart.toLowerCase();
       }
       if (queryPart) {
@@ -54,7 +54,7 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
         hashToken = hashParams.get('token') || hashParams.get('key') || hashParams.get('auth') || hashParams.get('t');
         if (!hashView) {
           const v = hashParams.get('view') || hashParams.get('modulo') || hashParams.get('v');
-          if (v && ['totem', 'cozinha', 'painel', 'delivery'].includes(v.toLowerCase())) {
+          if (v && ['totem', 'cozinha', 'painel', 'delivery', 'entregador'].includes(v.toLowerCase())) {
             hashView = v.toLowerCase();
           }
         }
@@ -75,7 +75,7 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
     let targetModule: OperationalModule | null = null;
     let tokenFromParam: string | null = queryToken;
 
-    if (queryView && ['totem', 'cozinha', 'painel', 'delivery'].includes(queryView.toLowerCase())) {
+    if (queryView && ['totem', 'cozinha', 'painel', 'delivery', 'entregador'].includes(queryView.toLowerCase())) {
       targetModule = queryView.toLowerCase() as OperationalModule;
     } else if (searchParams.has('totem')) {
       targetModule = 'totem';
@@ -89,6 +89,9 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
     } else if (searchParams.has('delivery')) {
       targetModule = 'delivery';
       tokenFromParam = searchParams.get('delivery') || queryToken;
+    } else if (searchParams.has('entregador')) {
+      targetModule = 'entregador';
+      tokenFromParam = searchParams.get('entregador') || queryToken;
     }
 
     if (!targetModule) {
@@ -101,6 +104,7 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
     if (targetModule === 'cozinha') expectedToken = settings.cozinhaToken || 'kds_7e1b4c9a2f6d8b0c5e3f1a7b9c2';
     if (targetModule === 'painel') expectedToken = settings.painelToken || 'pnl_3a9f2b8c7d1e5a0f4b6c9d2e5a7';
     if (targetModule === 'delivery') expectedToken = settings.deliveryToken || 'dlv_6b4c8e2a0f1d9e5b7c3a1f4e5b8';
+    if (targetModule === 'entregador') expectedToken = settings.entregadoresToken || 'ent_5b8c3a1f4e2d7f9a0c6b3e1f4d8';
 
     const cleanProvided = (tokenFromParam || '').trim();
     const cleanExpected = (expectedToken || '').trim();

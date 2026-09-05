@@ -13,6 +13,8 @@ import { CozinhaView } from './components/CozinhaView';
 import { CallPanelView } from './components/CallPanelView';
 import { DeliveryView } from './components/DeliveryView';
 import { PdvPanelView } from './components/PdvPanelView';
+import { EntregadoresView } from './components/EntregadoresView';
+import { EntregadorPortalView } from './components/EntregadorPortalView';
 import { LoginView } from './components/LoginView';
 import { CustomerTrackingView } from './components/CustomerTrackingView';
 import { SystemPermission } from './types';
@@ -153,6 +155,9 @@ const MainAppContent: React.FC = () => {
       if (tokenAccess.module === 'delivery') {
         return <DeliveryView onBackToAdmin={() => setForceAdminLoginMode(true)} />;
       }
+      if (tokenAccess.module === 'entregador') {
+        return <EntregadorPortalView onBackToAdmin={() => setForceAdminLoginMode(true)} />;
+      }
     } else {
       // Direct token access attempted, but token is missing, invalid or expired
       const moduleTitles: Record<string, string> = {
@@ -160,6 +165,7 @@ const MainAppContent: React.FC = () => {
         cozinha: 'Painel da Cozinha (KDS)',
         painel: 'Painel de Chamada de Senhas',
         delivery: 'Cardápio Delivery para Clientes',
+        entregador: 'Área do Entregador',
       };
       return (
         <InvalidOperationalTokenView
@@ -210,6 +216,7 @@ const MainAppContent: React.FC = () => {
       return hasPermission('products');
     }
     if (['orders', 'pedidos'].includes(tab)) return hasPermission('orders');
+    if (tab === 'entregador') return hasPermission('entregador');
     if (['settings', 'configuracoes'].includes(tab)) return hasPermission('settings');
     if (['users', 'usuarios'].includes(tab)) return hasPermission('users');
     if (tab === 'manual') return hasPermission('manual');
@@ -247,6 +254,7 @@ const MainAppContent: React.FC = () => {
             {(activeTab === 'complements' || activeTab === 'complementos') && <ProductsView initialTab="complementos" />}
             {(activeTab === 'ingredients' || activeTab === 'ingredientes') && <ProductsView initialTab="ingredientes" />}
             {(activeTab === 'orders' || activeTab === 'pedidos') && <OrdersView />}
+            {activeTab === 'entregador' && <EntregadoresView />}
             {(activeTab === 'settings' || activeTab === 'configuracoes') && <SettingsView />}
             {(activeTab === 'users' || activeTab === 'usuarios') && <UsersView />}
             {activeTab === 'manual' && <ManualView />}

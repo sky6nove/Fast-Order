@@ -1,7 +1,8 @@
+import QRCode from 'qrcode';
 import { Order, StoreSettings, Product } from '../types';
 import { getOrderAttentionItems, getOrderUniqueAlertIcons } from './alertIcons';
 
-export function printOrderReceipt(
+export async function printOrderReceipt(
   order: Order,
   settings: StoreSettings,
   section: 'totem' | 'pedidos' | 'cozinha',
@@ -19,9 +20,19 @@ export function printOrderReceipt(
 
   const printWindow = window.open('', '_blank', 'width=380,height=600');
   if (!printWindow) {
-    // If popups are blocked fallback to browser print on main window or notify
     window.print();
     return;
+  }
+
+  const trackingUrl = order.trackingToken
+    ? `${window.location.origin}/#acompanhar/${order.trackingToken}`
+    : `${window.location.origin}/#pedido/${order.id}`;
+
+  let qrCodeDataUrl = '';
+  try {
+    qrCodeDataUrl = await QRCode.toDataURL(trackingUrl, { width: 140, margin: 1 });
+  } catch (e) {
+    console.error('QR code generation error', e);
   }
 
   const sectionLabel =
@@ -295,6 +306,15 @@ export function printOrderReceipt(
             : ''
         }
         ${paymentBoxHtml}
+        ${
+          qrCodeDataUrl
+            ? `
+          <div style="text-align: center; margin: 12px 0; border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 8px 0;">
+            <img src="${qrCodeDataUrl}" alt="QR Code Acompanhamento" style="width: 110px; height: 110px; display: block; margin: 0 auto;" />
+            <div style="font-size: 10px; font-weight: 900; margin-top: 4px;">📱 ESCANEIE PARA ENTREGA / ACOMPANHAR</div>
+          </div>`
+            : ''
+        }
         <div class="footer">
           <div>Impressora: ${printerConfig.impressora || 'Padrão'}</div>
           <div>Sistema de Gestão FastOrder</div>

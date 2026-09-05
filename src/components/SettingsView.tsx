@@ -106,6 +106,12 @@ export const SettingsView: React.FC = () => {
   const [whatsappMsgPronto, setWhatsappMsgPronto] = useState(settings.whatsappMsgPronto ?? true);
   const [whatsappMsgConcluido, setWhatsappMsgConcluido] = useState(settings.whatsappMsgConcluido ?? true);
   const [whatsappMsgCancelado, setWhatsappMsgCancelado] = useState(settings.whatsappMsgCancelado ?? true);
+  const [whatsappTextoNovoPedido, setWhatsappTextoNovoPedido] = useState(settings.whatsappTextoNovoPedido ?? 'Olá {cliente}! Seu pedido *#{senha}* foi recebido com sucesso em *{loja}*! 🚀\nTotal: R$ {total}\n\nAcompanhe seu pedido em tempo real pelo link:\n{link}');
+  const [whatsappTextoPreparo, setWhatsappTextoPreparo] = useState(settings.whatsappTextoPreparo ?? 'Olá {cliente}! Seu pedido *#{senha}* já está *sendo preparado* com todo capricho em *{loja}*! 👨‍🍳🔥\n\nAcompanhe em tempo real:\n{link}');
+  const [whatsappTextoSaiuEntrega, setWhatsappTextoSaiuEntrega] = useState(settings.whatsappTextoSaiuEntrega ?? 'Oba, {cliente}! Seu pedido *#{senha}* *saiu para entrega*! 🛵💨\nO entregador está a caminho do seu endereço.\n\nAcompanhe em tempo real:\n{link}');
+  const [whatsappTextoPronto, setWhatsappTextoPronto] = useState(settings.whatsappTextoPronto ?? 'Olá {cliente}! Seu pedido *#{senha}* já está *pronto para retirada* no balcão! 🎉\n\nAcompanhe em tempo real:\n{link}');
+  const [whatsappTextoConcluido, setWhatsappTextoConcluido] = useState(settings.whatsappTextoConcluido ?? 'Olá {cliente}! Seu pedido *#{senha}* foi *concluído* com sucesso. Agradecemos muito a preferência e esperamos vê-lo em breve! ⭐');
+  const [whatsappTextoCancelado, setWhatsappTextoCancelado] = useState(settings.whatsappTextoCancelado ?? 'Olá {cliente}, informamos que o seu pedido *#{senha}* foi *cancelado*. Em caso de dúvidas, entre em contato conosco.');
   const [evolutionApiUrl, setEvolutionApiUrl] = useState(settings.evolutionApiUrl);
   const [evolutionApiKey, setEvolutionApiKey] = useState(settings.evolutionApiKey);
   const [evolutionInstance, setEvolutionInstance] = useState(settings.evolutionInstance);
@@ -627,17 +633,19 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleRegenerateOperationalToken = (moduleKey: OperationalModule) => {
-    const prefixMap: Record<OperationalModule, 'ttm' | 'kds' | 'pnl' | 'dlv'> = {
+    const prefixMap: Record<OperationalModule, 'ttm' | 'kds' | 'pnl' | 'dlv' | 'ent'> = {
       totem: 'ttm',
       cozinha: 'kds',
       painel: 'pnl',
       delivery: 'dlv',
+      entregador: 'ent',
     };
     const labelMap: Record<OperationalModule, string> = {
       totem: 'Totem de Autoatendimento',
       cozinha: 'Display da Cozinha (KDS)',
       painel: 'Painel de Chamada de Senhas',
       delivery: 'Cardápio Delivery para Clientes',
+      entregador: 'Área do Entregador',
     };
 
     if (
@@ -651,8 +659,9 @@ export const SettingsView: React.FC = () => {
       if (moduleKey === 'painel') setPainelToken(newToken);
       if (moduleKey === 'delivery') setDeliveryToken(newToken);
 
+      const tokenKey = moduleKey === 'entregador' ? 'entregadoresToken' : `${moduleKey}Token`;
       updateSettings({
-        [`${moduleKey}Token`]: newToken,
+        [tokenKey]: newToken,
       });
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 2000);
@@ -683,6 +692,12 @@ export const SettingsView: React.FC = () => {
     if (settings.whatsappMsgPronto !== undefined) setWhatsappMsgPronto(settings.whatsappMsgPronto);
     if (settings.whatsappMsgConcluido !== undefined) setWhatsappMsgConcluido(settings.whatsappMsgConcluido);
     if (settings.whatsappMsgCancelado !== undefined) setWhatsappMsgCancelado(settings.whatsappMsgCancelado);
+    if (settings.whatsappTextoNovoPedido !== undefined) setWhatsappTextoNovoPedido(settings.whatsappTextoNovoPedido);
+    if (settings.whatsappTextoPreparo !== undefined) setWhatsappTextoPreparo(settings.whatsappTextoPreparo);
+    if (settings.whatsappTextoSaiuEntrega !== undefined) setWhatsappTextoSaiuEntrega(settings.whatsappTextoSaiuEntrega);
+    if (settings.whatsappTextoPronto !== undefined) setWhatsappTextoPronto(settings.whatsappTextoPronto);
+    if (settings.whatsappTextoConcluido !== undefined) setWhatsappTextoConcluido(settings.whatsappTextoConcluido);
+    if (settings.whatsappTextoCancelado !== undefined) setWhatsappTextoCancelado(settings.whatsappTextoCancelado);
     if (settings.evolutionApiUrl !== undefined) setEvolutionApiUrl(settings.evolutionApiUrl);
     if (settings.evolutionApiKey !== undefined) setEvolutionApiKey(settings.evolutionApiKey);
     if (settings.evolutionInstance !== undefined) setEvolutionInstance(settings.evolutionInstance);
@@ -835,6 +850,12 @@ export const SettingsView: React.FC = () => {
       whatsappMsgPronto,
       whatsappMsgConcluido,
       whatsappMsgCancelado,
+      whatsappTextoNovoPedido,
+      whatsappTextoPreparo,
+      whatsappTextoSaiuEntrega,
+      whatsappTextoPronto,
+      whatsappTextoConcluido,
+      whatsappTextoCancelado,
       evolutionApiUrl,
       evolutionApiKey,
       evolutionInstance,
@@ -2967,66 +2988,162 @@ export const SettingsView: React.FC = () => {
                       Selecione quais mensagens automáticas com link dinâmico de acompanhamento devem ser disparadas para o WhatsApp do cliente:
                     </p>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                      <label className="flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer p-2.5 bg-white rounded-lg border border-stone-200 hover:border-stone-300 transition-all shadow-2xs">
-                        <input
-                          type="checkbox"
-                          checked={whatsappMsgNovoPedido}
-                          onChange={(e) => setWhatsappMsgNovoPedido(e.target.checked)}
-                          className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
-                        />
-                        <span>🚀 Confirmação de Novo Pedido</span>
-                      </label>
+                    <div className="space-y-3 pt-1">
+                      {/* 1. Novo Pedido */}
+                      <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-2xs space-y-2">
+                        <label className="flex items-center gap-2.5 text-xs font-bold text-stone-900 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={whatsappMsgNovoPedido}
+                            onChange={(e) => setWhatsappMsgNovoPedido(e.target.checked)}
+                            className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
+                          />
+                          <span>🚀 Confirmação de Novo Pedido</span>
+                        </label>
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-[11px] font-medium text-stone-600">Mensagem Padrão (Personalizável):</span>
+                            <span className="text-[10px] text-stone-400">Variáveis: {'{cliente}, {senha}, {loja}, {total}, {link}'}</span>
+                          </div>
+                          <textarea
+                            rows={3}
+                            value={whatsappTextoNovoPedido}
+                            onChange={(e) => setWhatsappTextoNovoPedido(e.target.value)}
+                            disabled={!whatsappMsgNovoPedido}
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 text-stone-900 bg-stone-50 focus:bg-white focus:outline-hidden focus:border-[#D94B2B] disabled:opacity-50"
+                          />
+                        </div>
+                      </div>
 
-                      <label className="flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer p-2.5 bg-white rounded-lg border border-stone-200 hover:border-stone-300 transition-all shadow-2xs">
-                        <input
-                          type="checkbox"
-                          checked={whatsappMsgPreparo}
-                          onChange={(e) => setWhatsappMsgPreparo(e.target.checked)}
-                          className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
-                        />
-                        <span>👨‍🍳 Pedido em Preparo</span>
-                      </label>
+                      {/* 2. Preparo */}
+                      <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-2xs space-y-2">
+                        <label className="flex items-center gap-2.5 text-xs font-bold text-stone-900 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={whatsappMsgPreparo}
+                            onChange={(e) => setWhatsappMsgPreparo(e.target.checked)}
+                            className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
+                          />
+                          <span>👨‍🍳 Pedido em Preparo</span>
+                        </label>
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-[11px] font-medium text-stone-600">Mensagem Padrão (Personalizável):</span>
+                            <span className="text-[10px] text-stone-400">Variáveis: {'{cliente}, {senha}, {loja}, {link}'}</span>
+                          </div>
+                          <textarea
+                            rows={3}
+                            value={whatsappTextoPreparo}
+                            onChange={(e) => setWhatsappTextoPreparo(e.target.value)}
+                            disabled={!whatsappMsgPreparo}
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 text-stone-900 bg-stone-50 focus:bg-white focus:outline-hidden focus:border-[#D94B2B] disabled:opacity-50"
+                          />
+                        </div>
+                      </div>
 
-                      <label className="flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer p-2.5 bg-white rounded-lg border border-stone-200 hover:border-stone-300 transition-all shadow-2xs">
-                        <input
-                          type="checkbox"
-                          checked={whatsappMsgSaiuEntrega}
-                          onChange={(e) => setWhatsappMsgSaiuEntrega(e.target.checked)}
-                          className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
-                        />
-                        <span>🛵 Pedido Saiu para Entrega</span>
-                      </label>
+                      {/* 3. Saiu para Entrega */}
+                      <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-2xs space-y-2">
+                        <label className="flex items-center gap-2.5 text-xs font-bold text-stone-900 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={whatsappMsgSaiuEntrega}
+                            onChange={(e) => setWhatsappMsgSaiuEntrega(e.target.checked)}
+                            className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
+                          />
+                          <span>🛵 Pedido Saiu para Entrega</span>
+                        </label>
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-[11px] font-medium text-stone-600">Mensagem Padrão (Personalizável):</span>
+                            <span className="text-[10px] text-stone-400">Variáveis: {'{cliente}, {senha}, {loja}, {link}'}</span>
+                          </div>
+                          <textarea
+                            rows={3}
+                            value={whatsappTextoSaiuEntrega}
+                            onChange={(e) => setWhatsappTextoSaiuEntrega(e.target.value)}
+                            disabled={!whatsappMsgSaiuEntrega}
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 text-stone-900 bg-stone-50 focus:bg-white focus:outline-hidden focus:border-[#D94B2B] disabled:opacity-50"
+                          />
+                        </div>
+                      </div>
 
-                      <label className="flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer p-2.5 bg-white rounded-lg border border-stone-200 hover:border-stone-300 transition-all shadow-2xs">
-                        <input
-                          type="checkbox"
-                          checked={whatsappMsgPronto}
-                          onChange={(e) => setWhatsappMsgPronto(e.target.checked)}
-                          className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
-                        />
-                        <span>🎉 Pedido Pronto para Retirada</span>
-                      </label>
+                      {/* 4. Pronto para Retirada */}
+                      <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-2xs space-y-2">
+                        <label className="flex items-center gap-2.5 text-xs font-bold text-stone-900 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={whatsappMsgPronto}
+                            onChange={(e) => setWhatsappMsgPronto(e.target.checked)}
+                            className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
+                          />
+                          <span>🎉 Pedido Pronto para Retirada</span>
+                        </label>
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-[11px] font-medium text-stone-600">Mensagem Padrão (Personalizável):</span>
+                            <span className="text-[10px] text-stone-400">Variáveis: {'{cliente}, {senha}, {loja}, {link}'}</span>
+                          </div>
+                          <textarea
+                            rows={3}
+                            value={whatsappTextoPronto}
+                            onChange={(e) => setWhatsappTextoPronto(e.target.value)}
+                            disabled={!whatsappMsgPronto}
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 text-stone-900 bg-stone-50 focus:bg-white focus:outline-hidden focus:border-[#D94B2B] disabled:opacity-50"
+                          />
+                        </div>
+                      </div>
 
-                      <label className="flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer p-2.5 bg-white rounded-lg border border-stone-200 hover:border-stone-300 transition-all shadow-2xs">
-                        <input
-                          type="checkbox"
-                          checked={whatsappMsgConcluido}
-                          onChange={(e) => setWhatsappMsgConcluido(e.target.checked)}
-                          className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
-                        />
-                        <span>⭐ Pedido Concluído (Entregue)</span>
-                      </label>
+                      {/* 5. Concluído */}
+                      <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-2xs space-y-2">
+                        <label className="flex items-center gap-2.5 text-xs font-bold text-stone-900 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={whatsappMsgConcluido}
+                            onChange={(e) => setWhatsappMsgConcluido(e.target.checked)}
+                            className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
+                          />
+                          <span>⭐ Pedido Concluído (Entregue)</span>
+                        </label>
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-[11px] font-medium text-stone-600">Mensagem Padrão (Personalizável):</span>
+                            <span className="text-[10px] text-stone-400">Variáveis: {'{cliente}, {senha}, {loja}, {link}'}</span>
+                          </div>
+                          <textarea
+                            rows={3}
+                            value={whatsappTextoConcluido}
+                            onChange={(e) => setWhatsappTextoConcluido(e.target.value)}
+                            disabled={!whatsappMsgConcluido}
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 text-stone-900 bg-stone-50 focus:bg-white focus:outline-hidden focus:border-[#D94B2B] disabled:opacity-50"
+                          />
+                        </div>
+                      </div>
 
-                      <label className="flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer p-2.5 bg-white rounded-lg border border-stone-200 hover:border-stone-300 transition-all shadow-2xs">
-                        <input
-                          type="checkbox"
-                          checked={whatsappMsgCancelado}
-                          onChange={(e) => setWhatsappMsgCancelado(e.target.checked)}
-                          className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
-                        />
-                        <span>❌ Pedido Cancelado</span>
-                      </label>
+                      {/* 6. Cancelado */}
+                      <div className="bg-white p-3.5 rounded-xl border border-stone-200 shadow-2xs space-y-2">
+                        <label className="flex items-center gap-2.5 text-xs font-bold text-stone-900 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={whatsappMsgCancelado}
+                            onChange={(e) => setWhatsappMsgCancelado(e.target.checked)}
+                            className="w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B]"
+                          />
+                          <span>❌ Pedido Cancelado</span>
+                        </label>
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-[11px] font-medium text-stone-600">Mensagem Padrão (Personalizável):</span>
+                            <span className="text-[10px] text-stone-400">Variáveis: {'{cliente}, {senha}, {loja}'}</span>
+                          </div>
+                          <textarea
+                            rows={3}
+                            value={whatsappTextoCancelado}
+                            onChange={(e) => setWhatsappTextoCancelado(e.target.value)}
+                            disabled={!whatsappMsgCancelado}
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 text-stone-900 bg-stone-50 focus:bg-white focus:outline-hidden focus:border-[#D94B2B] disabled:opacity-50"
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
 

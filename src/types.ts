@@ -116,8 +116,18 @@ export interface Order {
   trocoPara?: string;
   isAgendado?: boolean;
   agendadoPara?: string; // e.g. "19:30" or "Hoje às 19:30"
+  deliveryDriverId?: string;
+  deliveryRouteOrder?: number;
   dataCriacao: string;
   dataAtualizacao: string;
+}
+
+export interface DeliveryDriver {
+  id: string;
+  nome: string;
+  telefone: string;
+  token: string;
+  ativo: boolean;
 }
 
 export interface ShiftItem {
@@ -203,6 +213,7 @@ export type SystemPermission =
   | 'totem'
   | 'cozinha'
   | 'painel'
+  | 'entregador'
   | 'delivery'
   | 'pdv';
 
@@ -239,6 +250,12 @@ export interface StoreSettings {
   whatsappMsgPronto?: boolean;
   whatsappMsgConcluido?: boolean;
   whatsappMsgCancelado?: boolean;
+  whatsappTextoNovoPedido?: string;
+  whatsappTextoPreparo?: string;
+  whatsappTextoSaiuEntrega?: string;
+  whatsappTextoPronto?: string;
+  whatsappTextoConcluido?: string;
+  whatsappTextoCancelado?: string;
   evolutionApiUrl: string;
   evolutionApiKey: string;
   evolutionInstance: string;
@@ -254,7 +271,9 @@ export interface StoreSettings {
   totemToken?: string;
   cozinhaToken?: string;
   painelToken?: string;
+  entregadoresToken?: string;
   deliveryToken?: string;
+  deliveryDrivers?: DeliveryDriver[];
   deliveryAceitaPix?: boolean;
   deliveryAceitaDinheiro?: boolean;
   deliveryAceitaCredito?: boolean;

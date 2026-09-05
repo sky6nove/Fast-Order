@@ -44,6 +44,10 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
   const [groupMovedIds, setGroupMovedIds] = useState<string[]>([]);
   const [ingredientIds, setIngredientIds] = useState<string[]>([]);
 
+  // Drag and drop state
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+
   const prevIsOpenRef = useRef(isOpen);
 
   // Reset tab/filter only when modal transitions from closed to open
@@ -131,6 +135,56 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
     }
   };
 
+  const reorderToIndex = (listType: 'cat' | 'prod' | 'grp' | 'ing', fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return;
+
+    if (listType === 'cat') {
+      const arr = [...categoryIds];
+      if (toIndex >= arr.length) return;
+      const [moved] = arr.splice(fromIndex, 1);
+      arr.splice(toIndex, 0, moved);
+      setCategoryIds(arr);
+      reorderCategories(arr);
+    } else if (listType === 'prod') {
+      if (fromIndex >= filteredProductIds.length || toIndex >= filteredProductIds.length) return;
+      const currentId = filteredProductIds[fromIndex];
+      const targetId = filteredProductIds[toIndex];
+
+      const masterIdx1 = productIds.indexOf(currentId);
+      const masterIdx2 = productIds.indexOf(targetId);
+      if (masterIdx1 === -1 || masterIdx2 === -1) return;
+
+      const arr = [...productIds];
+      const [moved] = arr.splice(masterIdx1, 1);
+      const newMasterTargetIdx = arr.indexOf(targetId);
+      arr.splice(masterIdx1 < masterIdx2 ? newMasterTargetIdx + 1 : newMasterTargetIdx, 0, moved);
+      setProductIds(arr);
+      reorderProducts(arr);
+    } else if (listType === 'grp') {
+      const arr = [...groupMovedIds];
+      if (toIndex >= arr.length) return;
+      const [moved] = arr.splice(fromIndex, 1);
+      arr.splice(toIndex, 0, moved);
+      setGroupMovedIds(arr);
+      reorderComplementGroups(arr);
+    } else if (listType === 'ing') {
+      if (fromIndex >= filteredIngredientIds.length || toIndex >= filteredIngredientIds.length) return;
+      const currentId = filteredIngredientIds[fromIndex];
+      const targetId = filteredIngredientIds[toIndex];
+
+      const masterIdx1 = ingredientIds.indexOf(currentId);
+      const masterIdx2 = ingredientIds.indexOf(targetId);
+      if (masterIdx1 === -1 || masterIdx2 === -1) return;
+
+      const arr = [...ingredientIds];
+      const [moved] = arr.splice(masterIdx1, 1);
+      const newMasterTargetIdx = arr.indexOf(targetId);
+      arr.splice(masterIdx1 < masterIdx2 ? newMasterTargetIdx + 1 : newMasterTargetIdx, 0, moved);
+      setIngredientIds(arr);
+      reorderIngredients(arr);
+    }
+  };
+
   // Filtered products for reordering
   const filteredProductIds = productIds.filter((id) => {
     const p = products.find((prod) => prod.id === id);
@@ -166,7 +220,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
               <span>Reordenar Cardápio e Elementos</span>
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              Alterações são salvas automaticamente em tempo real ao clicar nas setas.
+              Arraste pelos botões de alça ou use as setas. Alterações são salvas instantaneamente.
             </p>
           </div>
           <button
@@ -280,7 +334,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                 <h3 className="text-xs font-bold text-amber-900">
                   Opcionais do Grupo: <span className="underline">{activeGroup.nome}</span>
                 </h3>
-                <p className="text-[11px] text-amber-700">Reordene os itens que aparecem dentro deste grupo (salvamento automático)</p>
+                <p className="text-[11px] text-amber-700">Reordene os itens arrastando ou usando as setas</p>
               </div>
             </div>
             <span className="text-xs font-bold text-amber-800 bg-white px-2.5 py-1 rounded-lg border border-amber-300">
@@ -301,15 +355,42 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                 const cat = categories.find((c) => c.id === id);
                 if (!cat) return null;
                 const prodCount = products.filter((p) => p.categoriaId === cat.id).length;
+                const isDragging = draggedIndex === index;
+                const isDragOver = dragOverIndex === index;
 
                 return (
                   <div 
                     key={cat.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move';
+                      setDraggedIndex(index);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverIndex(index);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (draggedIndex !== null) {
+                        reorderToIndex('cat', draggedIndex, index);
+                        setDraggedIndex(null);
+                        setDragOverIndex(null);
+                      }
+                    }}
+                    onDragEnd={() => {
+                      setDraggedIndex(null);
+                      setDragOverIndex(null);
+                    }}
                     onClick={() => {
                       setSelectedCategoryFilter(cat.id);
                       setActiveTab('produtos');
                     }}
-                    className="bg-white rounded-xl p-3.5 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-4 hover:border-[#D94B2B] hover:shadow-md transition-all cursor-pointer group"
+                    className={`bg-white rounded-xl p-3.5 border transition-all cursor-pointer group shadow-2xs flex items-center justify-between gap-4 ${
+                      isDragging ? 'opacity-40 border-dashed border-stone-400' :
+                      isDragOver ? 'border-[#D94B2B] bg-orange-50/30 shadow-md scale-[1.01]' :
+                      'border-stone-200/80 hover:border-[#D94B2B] hover:shadow-md'
+                    }`}
                   >
                     <div className="flex items-center gap-3">
                       <span className="w-7 h-7 rounded-lg bg-stone-100 text-stone-700 font-mono font-bold text-xs flex items-center justify-center border border-stone-200">
@@ -350,7 +431,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                       >
                         <ChevronDown size={16} />
                       </button>
-                      <div className="p-1.5 text-stone-400 cursor-grab">
+                      <div className="p-1.5 text-stone-400 cursor-grab active:cursor-grabbing hover:text-stone-700 transition-colors" title="Arraste para reordenar">
                         <GripVertical size={16} />
                       </div>
                     </div>
@@ -369,11 +450,38 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                 const prod = products.find((p) => p.id === id);
                 if (!prod) return null;
                 const cat = categoryMap.get(prod.categoriaId);
+                const isDragging = draggedIndex === index;
+                const isDragOver = dragOverIndex === index;
 
                 return (
                   <div 
                     key={prod.id}
-                    className="bg-white rounded-xl p-3 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-4 hover:border-stone-300 transition-all"
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move';
+                      setDraggedIndex(index);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverIndex(index);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (draggedIndex !== null) {
+                        reorderToIndex('prod', draggedIndex, index);
+                        setDraggedIndex(null);
+                        setDragOverIndex(null);
+                      }
+                    }}
+                    onDragEnd={() => {
+                      setDraggedIndex(null);
+                      setDragOverIndex(null);
+                    }}
+                    className={`bg-white rounded-xl p-3 border transition-all shadow-2xs flex items-center justify-between gap-4 ${
+                      isDragging ? 'opacity-40 border-dashed border-stone-400' :
+                      isDragOver ? 'border-[#D94B2B] bg-orange-50/30 shadow-md scale-[1.01]' :
+                      'border-stone-200/80 hover:border-stone-300'
+                    }`}
                   >
                     <div className="flex items-center gap-3">
                       <span className="w-7 h-7 rounded-lg bg-stone-100 text-stone-700 font-mono font-bold text-xs flex items-center justify-center border border-stone-200">
@@ -414,7 +522,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                       >
                         <ChevronDown size={16} />
                       </button>
-                      <div className="p-1.5 text-stone-400 cursor-grab">
+                      <div className="p-1.5 text-stone-400 cursor-grab active:cursor-grabbing hover:text-stone-700 transition-colors" title="Arraste para reordenar">
                         <GripVertical size={16} />
                       </div>
                     </div>
@@ -433,12 +541,39 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                 const grp = complementGroups.find((g) => g.id === id);
                 if (!grp) return null;
                 const itemsCount = ingredients.filter((i) => i.grupoId === grp.id).length;
+                const isDragging = draggedIndex === index;
+                const isDragOver = dragOverIndex === index;
 
                 return (
                   <div 
                     key={grp.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move';
+                      setDraggedIndex(index);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverIndex(index);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (draggedIndex !== null) {
+                        reorderToIndex('grp', draggedIndex, index);
+                        setDraggedIndex(null);
+                        setDragOverIndex(null);
+                      }
+                    }}
+                    onDragEnd={() => {
+                      setDraggedIndex(null);
+                      setDragOverIndex(null);
+                    }}
                     onClick={() => setSelectedGroupForItems(grp.id)}
-                    className="bg-white rounded-xl p-3.5 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-4 hover:border-amber-500 hover:shadow-md transition-all cursor-pointer group"
+                    className={`bg-white rounded-xl p-3.5 border transition-all cursor-pointer group shadow-2xs flex items-center justify-between gap-4 ${
+                      isDragging ? 'opacity-40 border-dashed border-stone-400' :
+                      isDragOver ? 'border-amber-500 bg-amber-50/30 shadow-md scale-[1.01]' :
+                      'border-stone-200/80 hover:border-amber-500 hover:shadow-md'
+                    }`}
                   >
                     <div className="flex items-center gap-3">
                       <span className="w-7 h-7 rounded-lg bg-stone-100 text-stone-700 font-mono font-bold text-xs flex items-center justify-center border border-stone-200">
@@ -482,7 +617,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                       >
                         <ChevronDown size={16} />
                       </button>
-                      <div className="p-1.5 text-stone-400 cursor-grab">
+                      <div className="p-1.5 text-stone-400 cursor-grab active:cursor-grabbing hover:text-stone-700 transition-colors" title="Arraste para reordenar">
                         <GripVertical size={16} />
                       </div>
                     </div>
@@ -500,11 +635,38 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
               filteredIngredientIds.map((id, index) => {
                 const ing = ingredients.find((i) => i.id === id);
                 if (!ing) return null;
+                const isDragging = draggedIndex === index;
+                const isDragOver = dragOverIndex === index;
 
                 return (
                   <div 
                     key={ing.id}
-                    className="bg-white rounded-xl p-3.5 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-4 hover:border-amber-400 transition-all"
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move';
+                      setDraggedIndex(index);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverIndex(index);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (draggedIndex !== null) {
+                        reorderToIndex('ing', draggedIndex, index);
+                        setDraggedIndex(null);
+                        setDragOverIndex(null);
+                      }
+                    }}
+                    onDragEnd={() => {
+                      setDraggedIndex(null);
+                      setDragOverIndex(null);
+                    }}
+                    className={`bg-white rounded-xl p-3.5 border transition-all shadow-2xs flex items-center justify-between gap-4 ${
+                      isDragging ? 'opacity-40 border-dashed border-stone-400' :
+                      isDragOver ? 'border-amber-400 bg-amber-50/30 shadow-md scale-[1.01]' :
+                      'border-stone-200/80 hover:border-amber-400'
+                    }`}
                   >
                     <div className="flex items-center gap-3">
                       <span className="w-7 h-7 rounded-lg bg-amber-50 text-amber-800 font-mono font-bold text-xs flex items-center justify-center border border-amber-200">
@@ -543,7 +705,7 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                       >
                         <ChevronDown size={16} />
                       </button>
-                      <div className="p-1.5 text-stone-400 cursor-grab">
+                      <div className="p-1.5 text-stone-400 cursor-grab active:cursor-grabbing hover:text-stone-700 transition-colors" title="Arraste para reordenar">
                         <GripVertical size={16} />
                       </div>
                     </div>
@@ -561,11 +723,38 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
               filteredIngredientIds.map((id, index) => {
                 const ing = ingredients.find((i) => i.id === id);
                 if (!ing) return null;
+                const isDragging = draggedIndex === index;
+                const isDragOver = dragOverIndex === index;
 
                 return (
                   <div 
                     key={ing.id}
-                    className="bg-white rounded-xl p-3.5 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-4 hover:border-stone-300 transition-all"
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move';
+                      setDraggedIndex(index);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverIndex(index);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (draggedIndex !== null) {
+                        reorderToIndex('ing', draggedIndex, index);
+                        setDraggedIndex(null);
+                        setDragOverIndex(null);
+                      }
+                    }}
+                    onDragEnd={() => {
+                      setDraggedIndex(null);
+                      setDragOverIndex(null);
+                    }}
+                    className={`bg-white rounded-xl p-3.5 border transition-all shadow-2xs flex items-center justify-between gap-4 ${
+                      isDragging ? 'opacity-40 border-dashed border-stone-400' :
+                      isDragOver ? 'border-stone-400 bg-stone-100/50 shadow-md scale-[1.01]' :
+                      'border-stone-200/80 hover:border-stone-300'
+                    }`}
                   >
                     <div className="flex items-center gap-3">
                       <span className="w-7 h-7 rounded-lg bg-stone-100 text-stone-700 font-mono font-bold text-xs flex items-center justify-center border border-stone-200">
@@ -604,8 +793,8 @@ export const ReorderModal: React.FC<ReorderModalProps> = ({ isOpen, onClose, ini
                       >
                         <ChevronDown size={16} />
                       </button>
-                      <div className="p-1.5 text-stone-400 cursor-grab">
-                        <GripVertical size5={16} />
+                      <div className="p-1.5 text-stone-400 cursor-grab active:cursor-grabbing hover:text-stone-700 transition-colors" title="Arraste para reordenar">
+                        <GripVertical size={16} />
                       </div>
                     </div>
                   </div>

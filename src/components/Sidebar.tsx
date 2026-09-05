@@ -94,11 +94,12 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
   const canAccessTotem = hasPermission('totem');
   const canAccessCozinha = hasPermission('cozinha');
   const canAccessPainel = hasPermission('painel');
+  const canAccessEntregador = hasPermission('entregador');
   const canAccessDelivery = hasPermission('delivery');
   const canAccessPdv = hasPermission('pdv');
 
   const hasAnyOperationalView =
-    canAccessTotem || canAccessCozinha || canAccessPainel || canAccessDelivery || canAccessPdv;
+    canAccessTotem || canAccessCozinha || canAccessPainel || canAccessEntregador || canAccessDelivery || canAccessPdv;
 
   const handleOpenOperationalLink = (module: OperationalModule | 'pdv', e?: React.MouseEvent) => {
     if (e) {
@@ -118,6 +119,7 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
       cozinha: store.settings.cozinhaToken || 'kds_7e1b4c9a2f6d8b0c5e3f1a7b9c2',
       painel: store.settings.painelToken || 'pnl_3a9f2b8c7d1e5a0f4b6c9d2e5a7',
       delivery: store.settings.deliveryToken || 'dlv_6b4c8e2a0f1d9e5b7c3a1f4e5b8',
+      entregador: store.settings.entregadoresToken || 'ent_5b8c3a1f4e2d7f9a0c6b3e1f4d8',
     };
 
     const token = tokenMap[module];
@@ -314,6 +316,39 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                     >
                       Abrir
                       <ExternalLink size={10} />
+                    </a>
+                  </div>
+                )
+              )}
+
+              {canAccessEntregador && (
+                isCollapsed ? (
+                  <button
+                    id="nav-view-entregador"
+                    onClick={() => handleSelectTab('entregador')}
+                    className={`w-full flex items-center justify-center p-2.5 rounded-xl transition-colors group cursor-pointer ${currentTab === 'entregador' ? 'bg-[#D94B2B] text-white' : 'text-stone-300 hover:bg-stone-800 hover:text-white'}`}
+                    title="Área do Entregador & Roteirização"
+                  >
+                    <Bike size={18} className={currentTab === 'entregador' ? 'text-white' : 'text-stone-400 group-hover:text-[#D94B2B]'} />
+                  </button>
+                ) : (
+                  <div className={`flex items-center justify-between px-3 py-2 rounded-lg transition-colors ${currentTab === 'entregador' ? 'bg-[#D94B2B] text-white font-semibold' : 'text-stone-300 hover:bg-stone-800/50 group'}`}>
+                    <button
+                      onClick={() => handleSelectTab('entregador')}
+                      className="flex items-center gap-2 text-xs font-medium text-left flex-1 cursor-pointer"
+                    >
+                      <Bike size={15} className={currentTab === 'entregador' ? 'text-white' : 'text-stone-400 group-hover:text-[#D94B2B]'} />
+                      <span>Área do Entregador</span>
+                    </button>
+                    <a
+                      href={getOperationalUrl('entregador', store.settings.entregadoresToken || 'ent_5b8c3a1f4e2d7f9a0c6b3e1f4d8')}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2 py-0.5 text-[10px] font-semibold bg-stone-800 text-stone-200 rounded border border-stone-700/60 hover:bg-[#D94B2B] hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
+                      title="Abrir Portal do Entregador em nova aba"
+                    >
+                      Portal
+                      <ExternalLink size={9} />
                     </a>
                   </div>
                 )
