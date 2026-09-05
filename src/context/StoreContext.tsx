@@ -199,7 +199,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const saved = localStorage.getItem(STORAGE_KEYS.USERS);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((u: AppUser) => {
+            if (u.role === 'admin') {
+              const allPerms: SystemPermission[] = [
+                'dashboard', 'desempenho', 'products', 'orders', 'settings',
+                'users', 'manual', 'totem', 'cozinha', 'painel', 'entregador', 'delivery', 'pdv'
+              ];
+              return {
+                ...u,
+                permissoes: Array.from(new Set([...(u.permissoes || []), ...allPerms]))
+              };
+            }
+            return u;
+          });
+        }
       }
     } catch (e) {
       console.warn('Erro ao carregar usuários:', e);

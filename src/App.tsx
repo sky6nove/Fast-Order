@@ -137,10 +137,10 @@ const MainAppContent: React.FC = () => {
     return <CustomerTrackingView token={customerTrackingToken} />;
   }
 
-  // 1. Check if the current URL contains a direct operational token route (Totem, Cozinha, Painel, Delivery)
+  // 1. Check if the current URL contains a direct operational token route (Totem, Cozinha, Painel, Delivery, Entregador)
   const tokenAccess = checkOperationalTokenAccess(settings);
 
-  if (tokenAccess.isOperationalRoute && !forceAdminLoginMode) {
+  if (tokenAccess.isOperationalRoute && !forceAdminLoginMode && !currentUser) {
     if (tokenAccess.isValid && tokenAccess.module) {
       // Valid complex token provided! Render operational view directly with NO user/password requirement
       if (tokenAccess.module === 'totem') {
