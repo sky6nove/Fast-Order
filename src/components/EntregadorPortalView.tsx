@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Order } from '../types';
 import { getOrderAttentionItems, getOrderUniqueAlertIcons } from '../utils/alertIcons';
-import { Bike, Camera, QrCode, Search, Check, AlertTriangle, ArrowUp, ArrowDown, MapPin, Phone, User, ExternalLink, ShieldCheck, X, CheckCircle2, ChevronRight, Package } from 'lucide-react';
+import { Bike, Camera, QrCode, Search, Check, AlertTriangle, ArrowUp, ArrowDown, MapPin, Phone, User, ExternalLink, ShieldCheck, X, CheckCircle2, ChevronRight, Package, PlusCircle } from 'lucide-react';
 
 export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({ onBackToAdmin }) => {
   const { orders, settings, assignOrderDriver, updateOrderRouteOrder, confirmOrderDelivery } = useStore();
@@ -18,10 +18,37 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
 
   const drivers = settings.deliveryDrivers || [];
 
+  // Auto-detect driverToken from URL search params or hash on load
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      let dToken = url.searchParams.get('driverToken') || url.searchParams.get('driver') || url.searchParams.get('d');
+      if (!dToken && window.location.hash) {
+        const hashStr = window.location.hash.replace(/^#\/?/, '');
+        const [, queryPart] = hashStr.split('?');
+        if (queryPart) {
+          const p = new URLSearchParams(queryPart);
+          dToken = p.get('driverToken') || p.get('driver') || p.get('d');
+        }
+      }
+      if (dToken && drivers.length > 0) {
+        const found = drivers.find((d) => d.token === dToken);
+        if (found) {
+          setSelectedDriverId(found.id);
+        }
+      }
+    } catch (e) {
+      console.warn('Erro ao detectar driverToken:', e);
+    }
+  }, [drivers]);
+
+  const activeDriver = drivers.find((d) => d.id === selectedDriverId);
+
   // Filter delivery orders
   const deliveryOrders = orders.filter((ord) => ord.tipoPedido === 'delivery' && ord.status !== 'Cancelado');
 
-  // Filter based on search term (order number or customer name) or scanned result
+  // Filter based on search term or scanned result
   const filteredOrders = deliveryOrders.filter((ord) => {
     if (scanResult) {
       const cleanScan = scanResult.toLowerCase();
@@ -40,7 +67,8 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
       if (!matchSenha && !matchCliente && !matchRua) return false;
     }
     if (selectedDriverId !== 'all') {
-      if (ord.deliveryDriverId !== selectedDriverId) return false;
+      // Show orders assigned to this driver OR unassigned orders available for collection
+      if (ord.deliveryDriverId && ord.deliveryDriverId !== selectedDriverId) return false;
     }
     return true;
   });
@@ -116,8 +144,10 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
             <Bike size={20} />
           </div>
           <div>
-            <h1 className="text-base font-serif font-bold tracking-tight">Portal do Entregador - {settings.nomeLoja || 'FastOrder'}</h1>
-            <p className="text-[11px] text-stone-400">Acesso Direto Seguro (Sem Senha) • Roteirização e Alerta de Esquecimento</p>
+            <h1 className="text-base font-serif font-bold tracking-tight">
+              {activeDriver ? `Portal de Entregas - ${activeDriver.nome}` : `Portal do Entregador - ${settings.nomeLoja || 'FastOrder'}`}
+            </h1>
+            <p className="text-[11px] text-stone-400">Coleta de Pedidos • Itinerário de Entregas • Alerta de Esquecimento</p>
           </div>
         </div>
 
@@ -135,6 +165,26 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
 
       {/* Main Container */}
       <main className="flex-1 max-w-5xl w-full mx-auto p-4 md:p-6 space-y-6">
+        {activeDriver && (
+          <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-center justify-between shadow-2xs">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-500 text-white font-bold flex items-center justify-center">
+                {activeDriver.nome.charAt(0)}
+              </div>
+              <div>
+                <h3 className="text-xs font-bold text-amber-900">Entregador Autenticado: {activeDriver.nome}</h3>
+                <p className="text-[11px] text-amber-700">Seu link pessoal está ativo. Colete seus pedidos e organize seu itinerário abaixo.</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setSelectedDriverId('all')}
+              className="text-xs font-semibold text-amber-800 underline hover:text-amber-950 cursor-pointer"
+            >
+              Ver todos os entregadores
+            </button>
+          </div>
+        )}
+
         {/* Controls Bar */}
         <div className="bg-white p-4 md:p-5 rounded-2xl border border-stone-200/80 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3 flex-1">
@@ -190,7 +240,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-stone-800 flex items-center gap-2">
               <Package size={16} className="text-[#D94B2B]" />
-              <span>Entregas Atribuídas e Disponíveis ({sortedOrders.length})</span>
+              <span>Itinerário de Entregas & Coleta ({sortedOrders.length})</span>
             </h2>
             <span className="text-[11px] text-stone-400">Ordene a rota usando as setas ↑↓</span>
           </div>
@@ -199,19 +249,22 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
             <div className="bg-white p-12 rounded-2xl border border-stone-200 text-center">
               <Bike size={44} className="mx-auto text-stone-300 mb-3" />
               <p className="text-sm font-semibold text-stone-700">Nenhum pedido de delivery encontrado</p>
-              <p className="text-xs text-stone-400 mt-1">Os pedidos de entrega realizados no delivery ou PDV aparecerão aqui automaticamente.</p>
+              <p className="text-xs text-stone-400 mt-1">Os pedidos de entrega realizados no delivery ou PDV aparecerão aqui automaticamente para coleta.</p>
             </div>
           ) : (
             <div className="space-y-3">
               {sortedOrders.map((order, idx) => {
                 const attentionItems = getOrderAttentionItems(order);
-                const uniqueAlertIcons = getOrderUniqueAlertIcons(order);
                 const assignedDriver = drivers.find((d) => d.id === order.deliveryDriverId);
+                const isMyOrder = selectedDriverId !== 'all' && order.deliveryDriverId === selectedDriverId;
+                const isUnassigned = !order.deliveryDriverId;
 
                 return (
                   <div
                     key={order.id}
-                    className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs p-5 flex flex-col md:flex-row gap-5 items-start md:items-center justify-between hover:border-stone-300 transition-all"
+                    className={`bg-white rounded-2xl border transition-all p-5 flex flex-col md:flex-row gap-5 items-start md:items-center justify-between ${
+                      isMyOrder ? 'border-amber-400 shadow-sm bg-amber-50/10' : 'border-stone-200/90 shadow-2xs hover:border-stone-300'
+                    }`}
                   >
                     {/* Left: Route Order & Order Info */}
                     <div className="flex items-start gap-4 flex-1">
@@ -246,6 +299,11 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                           <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${order.status === 'Pronto' ? 'bg-emerald-100 text-emerald-800' : order.status === 'Preparando' ? 'bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-700'}`}>
                             {order.saiuParaEntrega ? '🛵 Saiu para Entrega' : order.status}
                           </span>
+                          {assignedDriver && (
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
+                              Entregador: {assignedDriver.nome}
+                            </span>
+                          )}
                           <span className="text-xs text-stone-400">{order.dataCriacao}</span>
                         </div>
 
@@ -297,20 +355,32 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
 
                     {/* Right: Actions & Driver Allocation */}
                     <div className="flex flex-col gap-2.5 shrink-0 w-full md:w-auto pt-3 md:pt-0 border-t md:border-t-0 border-stone-100">
-                      {/* Driver select */}
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-bold text-stone-500">Entregador:</span>
-                        <select
-                          value={order.deliveryDriverId || ''}
-                          onChange={(e) => assignOrderDriver(order.id, e.target.value || undefined)}
-                          className="px-2.5 py-1.5 text-xs rounded-lg border border-stone-300 bg-stone-50 font-semibold text-stone-800 focus:outline-hidden focus:border-[#D94B2B]"
-                        >
-                          <option value="">Não atribuído</option>
-                          {drivers.map((d) => (
-                            <option key={d.id} value={d.id}>{d.nome}</option>
-                          ))}
-                        </select>
-                      </div>
+                      {/* Driver assignment */}
+                      {selectedDriverId === 'all' ? (
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-bold text-stone-500">Entregador:</span>
+                          <select
+                            value={order.deliveryDriverId || ''}
+                            onChange={(e) => assignOrderDriver(order.id, e.target.value || undefined)}
+                            className="px-2.5 py-1.5 text-xs rounded-lg border border-stone-300 bg-stone-50 font-semibold text-stone-800 focus:outline-hidden focus:border-[#D94B2B]"
+                          >
+                            <option value="">Não atribuído</option>
+                            {drivers.map((d) => (
+                              <option key={d.id} value={d.id}>{d.nome}</option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : (
+                        isUnassigned && (
+                          <button
+                            onClick={() => assignOrderDriver(order.id, selectedDriverId)}
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                          >
+                            <PlusCircle size={14} />
+                            <span>Coletar / Aceitar Pedido</span>
+                          </button>
+                        )
+                      )}
 
                       <div className="flex flex-wrap items-center gap-2">
                         {order.enderecoEntrega && (

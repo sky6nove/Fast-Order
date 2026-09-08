@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
-import { DeliveryDriver } from '../types';
+import { DeliveryDriver, Order } from '../types';
 import { getOperationalUrl } from '../utils/securityTokens';
-import { Bike, Plus, Copy, Check, MessageSquare, Trash2, Edit2, Shield, Phone, User, QrCode, ExternalLink, RefreshCw } from 'lucide-react';
+import { Bike, Plus, Copy, Check, MessageSquare, Trash2, Edit2, Shield, Phone, User, ExternalLink, RefreshCw, DollarSign, CheckCircle2 } from 'lucide-react';
 
 export const EntregadoresView: React.FC = () => {
-  const { settings, updateSettings } = useStore();
+  const { settings, updateSettings, orders, markDriverDeliveriesPaid } = useStore();
   const drivers = settings.deliveryDrivers || [];
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -13,6 +13,9 @@ export const EntregadoresView: React.FC = () => {
   const [nome, setNome] = useState('');
   const [telefone, setTelefone] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Settlement modal state
+  const [settlementDriver, setSettlementDriver] = useState<DeliveryDriver | null>(null);
 
   const globalEntregadorUrl = getOperationalUrl(
     'entregador',
@@ -79,10 +82,10 @@ export const EntregadoresView: React.FC = () => {
   };
 
   const handleSendWhatsApp = (driver: DeliveryDriver) => {
-    const link = getOperationalUrl('entregador', settings.entregadoresToken || 'ent_5b8c3a1f4e2d7f9a0c6b3e1f4d8');
+    const link = `${globalEntregadorUrl}&driverToken=${driver.token}`;
     const cleanPhone = driver.telefone.replace(/\D/g, '');
     const message = encodeURIComponent(
-      `Olá ${driver.nome}! 🛵💨\nAqui está o seu link seguro de acesso direto (sem senha) para o Portal de Entregas da ${settings.nomeLoja || 'Loja'}:\n\n${link}\n\nAbra este link no celular para gerenciar suas entregas, escanear QR codes e conferir rotas.`
+      `Olá ${driver.nome}! 🛵💨\nAqui está o seu link seguro de acesso direto e exclusivo (sem senha) para coletar e realizar entregas na ${settings.nomeLoja || 'Loja'}:\n\n${link}\n\nAbra este link no celular para gerenciar seu itinerário e ver suas entregas!`
     );
     const waUrl = cleanPhone
       ? `https://api.whatsapp.com/send?phone=55${cleanPhone}&text=${message}`
@@ -102,11 +105,11 @@ export const EntregadoresView: React.FC = () => {
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 text-amber-700 text-xs font-bold mb-2 border border-amber-200">
             <Bike size={14} />
-            <span>Módulo Operacional de Entregas</span>
+            <span>Módulo Operacional de Entregas & Acerto</span>
           </div>
           <h1 className="text-2xl font-serif font-bold text-stone-900 tracking-tight">Área do Entregador</h1>
           <p className="text-xs text-stone-500 mt-1 max-w-2xl">
-            Cadastre os entregadores da loja, gere links seguros de acesso direto sem senha, envie o acesso para o WhatsApp e acompanhe a roteirização e confirmação de entregas em tempo real.
+            Cada entregador possui seu link de coleta próprio. Acompanhe o itinerário, verifique entregas realizadas e faça o fechamento financeiro de pagamentos por entregas.
           </p>
         </div>
         <div className="flex items-center gap-3 shrink-0">
@@ -138,7 +141,7 @@ export const EntregadoresView: React.FC = () => {
             </div>
             <div>
               <h3 className="text-sm font-bold text-white">Link Seguro Global do Portal de Entregadores</h3>
-              <p className="text-xs text-stone-400">Qualquer entregador autenticado com este link pode acessar o portal de entregas.</p>
+              <p className="text-xs text-stone-400">Pode ser usado por qualquer entregador com autenticação por token pessoal.</p>
             </div>
           </div>
           <button
@@ -172,7 +175,7 @@ export const EntregadoresView: React.FC = () => {
         <div className="p-5 border-b border-stone-200 flex items-center justify-between">
           <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
             <User size={16} className="text-[#D94B2B]" />
-            <span>Entregadores Cadastrados ({drivers.length})</span>
+            <span>Entregadores Cadastrados com Link Próprio ({drivers.length})</span>
           </h2>
         </div>
 
@@ -180,7 +183,7 @@ export const EntregadoresView: React.FC = () => {
           <div className="p-12 text-center">
             <Bike size={40} className="mx-auto text-stone-300 mb-3" />
             <p className="text-sm font-semibold text-stone-700">Nenhum entregador cadastrado</p>
-            <p className="text-xs text-stone-400 mt-1 mb-4">Cadastre o primeiro entregador para gerar links diretos para o WhatsApp.</p>
+            <p className="text-xs text-stone-400 mt-1 mb-4">Cadastre o primeiro entregador para gerar links diretos e exclusivos para o WhatsApp.</p>
             <button
               onClick={handleOpenAddModal}
               className="inline-flex items-center gap-2 px-4 py-2 bg-stone-900 text-white rounded-xl text-xs font-bold hover:bg-stone-800 transition-colors cursor-pointer"
@@ -192,7 +195,12 @@ export const EntregadoresView: React.FC = () => {
         ) : (
           <div className="divide-y divide-stone-100">
             {drivers.map((driver) => {
-              const driverLink = getOperationalUrl('entregador', settings.entregadoresToken || 'ent_5b8c3a1f4e2d7f9a0c6b3e1f4d8');
+              const driverLink = `${globalEntregadorUrl}&driverToken=${driver.token}`;
+              const driverOrders = orders.filter((o) => o.tipoPedido === 'delivery' && o.deliveryDriverId === driver.id && o.status === 'Entregue');
+              const pendingEarnings = driverOrders
+                .filter((o) => !o.deliveryPaidToDriver)
+                .reduce((acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0), 0);
+
               return (
                 <div key={driver.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-stone-50/60 transition-colors">
                   <div className="flex items-start gap-3.5">
@@ -208,26 +216,42 @@ export const EntregadoresView: React.FC = () => {
                       </div>
                       <p className="text-xs text-stone-500 flex items-center gap-1.5 mt-1">
                         <Phone size={12} className="text-stone-400" />
-                        <span>{driver.telefone || 'Sem telefone cadastrado'}</span>
+                        <span>{driver.telefone || 'Sem telefone'}</span>
+                        <span className="text-stone-300">•</span>
+                        <span className="text-stone-600 font-semibold">{driverOrders.length} entregas realizadas</span>
+                        {pendingEarnings > 0 && (
+                          <span className="text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 ml-1">
+                            Acerto Pendente: R$ {pendingEarnings.toFixed(2)}
+                          </span>
+                        )}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     <button
+                      onClick={() => setSettlementDriver(driver)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                      title="Ver acerto e fechamento de pagamentos"
+                    >
+                      <DollarSign size={14} />
+                      <span>Fechamento ({driverOrders.length})</span>
+                    </button>
+                    <button
                       onClick={() => handleSendWhatsApp(driver)}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
-                      title="Enviar link seguro via WhatsApp"
+                      title="Enviar link exclusivo via WhatsApp"
                     >
                       <MessageSquare size={14} />
-                      <span>WhatsApp</span>
+                      <span>WhatsApp Link</span>
                     </button>
                     <button
                       onClick={() => handleCopyLink(driverLink, driver.id)}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold transition-colors border border-stone-300 cursor-pointer"
+                      title="Copiar link próprio do entregador"
                     >
                       {copiedKey === driver.id ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
-                      <span>{copiedKey === driver.id ? 'Copiado!' : 'Copiar Link'}</span>
+                      <span>{copiedKey === driver.id ? 'Copiado!' : 'Copiar Link Próprio'}</span>
                     </button>
                     <button
                       onClick={() => handleToggleActive(driver)}
@@ -257,6 +281,112 @@ export const EntregadoresView: React.FC = () => {
         )}
       </div>
 
+      {/* Settlement & Payment Modal */}
+      {settlementDriver && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-stone-200 space-y-6 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-4 border-b border-stone-200">
+              <div>
+                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-bold mb-1 border border-amber-200">
+                  <Bike size={13} />
+                  <span>Fechamento Financeiro</span>
+                </div>
+                <h3 className="text-lg font-serif font-bold text-stone-900">Acerto de Entregas: {settlementDriver.nome}</h3>
+                <p className="text-xs text-stone-500">Telefone: {settlementDriver.telefone || 'Não informado'}</p>
+              </div>
+              <button
+                onClick={() => setSettlementDriver(null)}
+                className="p-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-stone-700 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {(() => {
+              const driverOrders = orders.filter((o) => o.tipoPedido === 'delivery' && o.deliveryDriverId === settlementDriver.id && o.status === 'Entregue');
+              const totalEarnings = driverOrders.reduce((acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0), 0);
+              const pendingOrders = driverOrders.filter((o) => !o.deliveryPaidToDriver);
+              const pendingEarnings = pendingOrders.reduce((acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0), 0);
+
+              return (
+                <div className="space-y-6">
+                  {/* Summary Cards */}
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="bg-stone-50 p-4 rounded-xl border border-stone-200">
+                      <span className="text-xs text-stone-500 block font-semibold">Total de Entregas Realizadas</span>
+                      <span className="text-2xl font-bold text-stone-900 mt-1 block">{driverOrders.length}</span>
+                    </div>
+                    <div className="bg-amber-50 p-4 rounded-xl border border-amber-200">
+                      <span className="text-xs text-amber-800 block font-semibold">Valor Pendente de Acerto</span>
+                      <span className="text-2xl font-bold text-amber-900 mt-1 block">R$ {pendingEarnings.toFixed(2)}</span>
+                    </div>
+                  </div>
+
+                  {/* Orders List */}
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500">Histórico de Entregas Concluídas</h4>
+                    {driverOrders.length === 0 ? (
+                      <div className="p-8 text-center bg-stone-50 rounded-xl border border-stone-200 text-stone-500 text-xs">
+                        Nenhuma entrega concluída por este entregador ainda.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                        {driverOrders.map((ord) => (
+                          <div key={ord.id} className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex items-center justify-between text-xs">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-stone-900">Pedido #{ord.senha}</span>
+                                <span className="text-stone-500">{ord.cliente}</span>
+                                <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${ord.deliveryPaidToDriver ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                                  {ord.deliveryPaidToDriver ? 'Pago' : 'Pendente'}
+                                </span>
+                              </div>
+                              <p className="text-stone-400 mt-0.5">
+                                {ord.enderecoEntrega ? `${ord.enderecoEntrega.rua}, ${ord.enderecoEntrega.numero} - ${ord.enderecoEntrega.bairro}` : 'Retirada'}
+                              </p>
+                            </div>
+                            <div className="text-right font-bold text-stone-900">
+                              R$ {(ord.enderecoEntrega?.taxaEntrega || 0).toFixed(2)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Actions */}
+                  <div className="flex items-center justify-between pt-4 border-t border-stone-200">
+                    <span className="text-xs text-stone-500">
+                      Total Acumulado Histórico: <strong>R$ {totalEarnings.toFixed(2)}</strong>
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => setSettlementDriver(null)}
+                        className="px-4 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        Fechar
+                      </button>
+                      {pendingEarnings > 0 && (
+                        <button
+                          onClick={() => {
+                            markDriverDeliveriesPaid(settlementDriver.id);
+                            alert(`Acerto realizado com sucesso para ${settlementDriver.nome}! R$ ${pendingEarnings.toFixed(2)} marcados como pagos.`);
+                          }}
+                          className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-colors shadow-md cursor-pointer"
+                        >
+                          <CheckCircle2 size={16} />
+                          <span>Realizar Acerto (Pagar R$ {pendingEarnings.toFixed(2)})</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
       {/* Modal Add / Edit Driver */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -265,7 +395,7 @@ export const EntregadoresView: React.FC = () => {
               {editingDriver ? 'Editar Entregador' : 'Cadastrar Novo Entregador'}
             </h3>
             <p className="text-xs text-stone-500 mb-5">
-              Insira o nome e número de WhatsApp do entregador para gerar o link de acesso direto.
+              Insira o nome e número de WhatsApp do entregador para gerar o link de coleta próprio.
             </p>
 
             <form onSubmit={handleSaveDriver} className="space-y-4">

@@ -100,6 +100,7 @@ interface StoreContextType {
   assignOrderDriver: (orderId: string, driverId?: string) => void;
   updateOrderRouteOrder: (orderId: string, routeOrder: number) => void;
   confirmOrderDelivery: (orderId: string) => void;
+  markDriverDeliveriesPaid: (driverId: string) => void;
   deleteOrder: (orderId: string) => void;
 
   settings: StoreSettings;
@@ -1143,6 +1144,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     updateOrderStatus(orderId, 'Entregue', { saiuParaEntrega: true });
   };
 
+  const markDriverDeliveriesPaid = (driverId: string) => {
+    isLocalDirtyRef.current = true;
+    setOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.deliveryDriverId === driverId && ord.status === 'Entregue') {
+          return { ...ord, deliveryPaidToDriver: true };
+        }
+        return ord;
+      })
+    );
+  };
+
   const updateOrderPaymentMethod = (
     orderId: string,
     metodoPagamento: PaymentMethod,
@@ -1487,6 +1500,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         assignOrderDriver,
         updateOrderRouteOrder,
         confirmOrderDelivery,
+        markDriverDeliveriesPaid,
         deleteOrder,
         users,
         currentUser,

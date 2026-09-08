@@ -118,6 +118,7 @@ export interface Order {
   agendadoPara?: string; // e.g. "19:30" or "Hoje às 19:30"
   deliveryDriverId?: string;
   deliveryRouteOrder?: number;
+  deliveryPaidToDriver?: boolean;
   dataCriacao: string;
   dataAtualizacao: string;
 }

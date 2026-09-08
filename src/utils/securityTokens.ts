@@ -46,10 +46,10 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
     if (window.location.hash) {
       const hashStr = window.location.hash.replace(/^#\/?/, '');
       const [pathPart, queryPart] = hashStr.split('?');
-      if (['totem', 'cozinha', 'painel', 'delivery', 'entregador'].includes(pathPart.toLowerCase())) {
-        hashView = pathPart.toLowerCase();
-      }
       if (queryPart) {
+        if (['totem', 'cozinha', 'painel', 'delivery', 'entregador'].includes(pathPart.toLowerCase())) {
+          hashView = pathPart.toLowerCase();
+        }
         const hashParams = new URLSearchParams(queryPart);
         hashToken = hashParams.get('token') || hashParams.get('key') || hashParams.get('auth') || hashParams.get('t');
         if (!hashView) {
@@ -76,7 +76,10 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
     let tokenFromParam: string | null = queryToken;
 
     if (queryView && ['totem', 'cozinha', 'painel', 'delivery', 'entregador'].includes(queryView.toLowerCase())) {
-      targetModule = queryView.toLowerCase() as OperationalModule;
+      // Only treat as operational route if queryToken or view param with token is present
+      if (queryToken || searchParams.has('totem') || searchParams.has('cozinha') || searchParams.has('painel') || searchParams.has('delivery') || (searchParams.has('entregador') && searchParams.get('entregador'))) {
+        targetModule = queryView.toLowerCase() as OperationalModule;
+      }
     } else if (searchParams.has('totem')) {
       targetModule = 'totem';
       tokenFromParam = searchParams.get('totem') || queryToken;
@@ -89,12 +92,12 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
     } else if (searchParams.has('delivery')) {
       targetModule = 'delivery';
       tokenFromParam = searchParams.get('delivery') || queryToken;
-    } else if (searchParams.has('entregador')) {
+    } else if (searchParams.has('entregador') && searchParams.get('entregador')) {
       targetModule = 'entregador';
       tokenFromParam = searchParams.get('entregador') || queryToken;
     }
 
-    if (!targetModule) {
+    if (!targetModule || !tokenFromParam) {
       return { isOperationalRoute: false, module: null, isValid: false, providedToken: null, expectedToken: null };
     }
 
