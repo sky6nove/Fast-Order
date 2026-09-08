@@ -191,6 +191,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!parsed.cozinhaToken) parsed.cozinhaToken = INITIAL_SETTINGS.cozinhaToken || 'kds_7e1b4c9a2f6d8b0c5e3f1a7b9c2';
     if (!parsed.painelToken) parsed.painelToken = INITIAL_SETTINGS.painelToken || 'pnl_3a9f2b8c7d1e5a0f4b6c9d2e5a7';
     if (!parsed.deliveryToken) parsed.deliveryToken = INITIAL_SETTINGS.deliveryToken || 'dlv_6b4c8e2a0f1d9e5b7c3a1f4e5b8';
+    if (!parsed.entregadoresToken) parsed.entregadoresToken = INITIAL_SETTINGS.entregadoresToken || 'ent_5b8c3a1f4e2d7f9a0c6b3e1f4d8';
     return parsed;
   });
 
