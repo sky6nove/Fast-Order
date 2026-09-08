@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Order } from '../types';
-import { getOrderAttentionItems, getOrderUniqueAlertIcons } from '../utils/alertIcons';
-import { Bike, Camera, QrCode, Search, Check, AlertTriangle, ArrowUp, ArrowDown, MapPin, Phone, User, ExternalLink, ShieldCheck, X, CheckCircle2, ChevronRight, Package, PlusCircle } from 'lucide-react';
+import { getOrderAttentionItems } from '../utils/alertIcons';
+import { Bike, Camera, Search, Check, AlertTriangle, ArrowUp, ArrowDown, MapPin, User, X, CheckCircle2, Package, PlusCircle, ShieldAlert } from 'lucide-react';
 
 export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({ onBackToAdmin }) => {
   const { orders, settings, assignOrderDriver, updateOrderRouteOrder, confirmOrderDelivery } = useStore();
@@ -11,6 +11,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
   const [isCameraScannerOpen, setIsCameraScannerOpen] = useState(false);
   const [scanResult, setScanResult] = useState<string | null>(null);
   const [selectedDriverId, setSelectedDriverId] = useState<string>('all');
+  const [isLockedByToken, setIsLockedByToken] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -36,6 +37,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
         const found = drivers.find((d) => d.token === dToken);
         if (found) {
           setSelectedDriverId(found.id);
+          setIsLockedByToken(true);
         }
       }
     } catch (e) {
@@ -67,7 +69,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
       if (!matchSenha && !matchCliente && !matchRua) return false;
     }
     if (selectedDriverId !== 'all') {
-      // Show orders assigned to this driver OR unassigned orders available for collection
+      // Entregador com link exclusivo ou selecionado: vê apenas as suas entregas atribuídas OU entregas não atribuídas (disponíveis para coleta)
       if (ord.deliveryDriverId && ord.deliveryDriverId !== selectedDriverId) return false;
     }
     return true;
@@ -147,7 +149,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
             <h1 className="text-base font-serif font-bold tracking-tight">
               {activeDriver ? `Portal de Entregas - ${activeDriver.nome}` : `Portal do Entregador - ${settings.nomeLoja || 'FastOrder'}`}
             </h1>
-            <p className="text-[11px] text-stone-400">Coleta de Pedidos • Itinerário de Entregas • Alerta de Esquecimento</p>
+            <p className="text-[11px] text-stone-400">Coleta de Pedidos • Itinerário de Entregas Exclusivo</p>
           </div>
         </div>
 
@@ -165,23 +167,50 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
 
       {/* Main Container */}
       <main className="flex-1 max-w-5xl w-full mx-auto p-4 md:p-6 space-y-6">
+        {/* If accessed via exclusive link, show secure badge */}
         {activeDriver && (
-          <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-center justify-between shadow-2xs">
+          <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-2xl flex items-center justify-between shadow-2xs">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-amber-500 text-white font-bold flex items-center justify-center">
+              <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center">
                 {activeDriver.nome.charAt(0)}
               </div>
               <div>
-                <h3 className="text-xs font-bold text-amber-900">Entregador Autenticado: {activeDriver.nome}</h3>
-                <p className="text-[11px] text-amber-700">Seu link pessoal está ativo. Colete seus pedidos e organize seu itinerário abaixo.</p>
+                <h3 className="text-xs font-bold text-emerald-900">Entregador Exclusivo: {activeDriver.nome}</h3>
+                <p className="text-[11px] text-emerald-700">Link seguro autenticado. Você visualiza apenas as suas entregas e pedidos disponíveis para coleta.</p>
               </div>
             </div>
-            <button
-              onClick={() => setSelectedDriverId('all')}
-              className="text-xs font-semibold text-amber-800 underline hover:text-amber-950 cursor-pointer"
-            >
-              Ver todos os entregadores
-            </button>
+            {!isLockedByToken && (
+              <button
+                onClick={() => setSelectedDriverId('all')}
+                className="text-xs font-semibold text-emerald-800 underline hover:text-emerald-950 cursor-pointer"
+              >
+                Trocar seleção
+              </button>
+            )}
+          </div>
+        )}
+
+        {!activeDriver && (
+          <div className="bg-amber-50 border border-amber-200 p-5 rounded-2xl space-y-3 shadow-2xs">
+            <div className="flex items-center gap-2 text-amber-900 font-bold text-sm">
+              <ShieldAlert size={18} className="text-amber-600" />
+              <span>Identificação do Entregador Necessária</span>
+            </div>
+            <p className="text-xs text-amber-800 leading-relaxed">
+              Você acessou o portal geral. Para visualizar seu itinerário e coletar pedidos, selecione seu nome abaixo ou utilize o seu <strong>link exclusivo</strong> enviado pelo WhatsApp.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <select
+                value={selectedDriverId}
+                onChange={(e) => setSelectedDriverId(e.target.value)}
+                className="px-3.5 py-2 text-xs rounded-xl border border-amber-300 bg-white font-bold text-stone-900 focus:outline-hidden"
+              >
+                <option value="all">-- Selecione seu nome de entregador --</option>
+                {drivers.map((d) => (
+                  <option key={d.id} value={d.id}>{d.nome}</option>
+                ))}
+              </select>
+            </div>
           </div>
         )}
 
@@ -205,17 +234,19 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
               )}
             </div>
 
-            {/* Filter by Driver */}
-            <select
-              value={selectedDriverId}
-              onChange={(e) => setSelectedDriverId(e.target.value)}
-              className="px-3.5 py-2.5 text-xs rounded-xl border border-stone-300 bg-stone-50 text-stone-900 focus:outline-hidden focus:border-[#D94B2B]"
-            >
-              <option value="all">Todos os Entregadores</option>
-              {drivers.map((d) => (
-                <option key={d.id} value={d.id}>Entregador: {d.nome}</option>
-              ))}
-            </select>
+            {/* Driver Selector: ONLY visible if NOT locked by token and user is operator or selecting */}
+            {!isLockedByToken && (
+              <select
+                value={selectedDriverId}
+                onChange={(e) => setSelectedDriverId(e.target.value)}
+                className="px-3.5 py-2.5 text-xs rounded-xl border border-stone-300 bg-stone-50 text-stone-900 focus:outline-hidden focus:border-[#D94B2B]"
+              >
+                <option value="all">Todos os Entregadores (Visão Geral)</option>
+                {drivers.map((d) => (
+                  <option key={d.id} value={d.id}>Entregador: {d.nome}</option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
@@ -245,25 +276,31 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
             <span className="text-[11px] text-stone-400">Ordene a rota usando as setas ↑↓</span>
           </div>
 
-          {sortedOrders.length === 0 ? (
+          {!activeDriver ? (
+            <div className="bg-white p-12 rounded-2xl border border-stone-200 text-center">
+              <User size={44} className="mx-auto text-stone-300 mb-3" />
+              <p className="text-sm font-semibold text-stone-700">Selecione seu nome de entregador acima para ver seu itinerário</p>
+              <p className="text-xs text-stone-400 mt-1">Cada entregador possui seu link seguro próprio com acesso restrito às suas entregas.</p>
+            </div>
+          ) : sortedOrders.length === 0 ? (
             <div className="bg-white p-12 rounded-2xl border border-stone-200 text-center">
               <Bike size={44} className="mx-auto text-stone-300 mb-3" />
-              <p className="text-sm font-semibold text-stone-700">Nenhum pedido de delivery encontrado</p>
-              <p className="text-xs text-stone-400 mt-1">Os pedidos de entrega realizados no delivery ou PDV aparecerão aqui automaticamente para coleta.</p>
+              <p className="text-sm font-semibold text-stone-700">Nenhum pedido atribuído ou disponível para coleta</p>
+              <p className="text-xs text-stone-400 mt-1">Assim que novos pedidos de delivery forem gerados, você poderá coletá-los aqui.</p>
             </div>
           ) : (
             <div className="space-y-3">
               {sortedOrders.map((order, idx) => {
                 const attentionItems = getOrderAttentionItems(order);
                 const assignedDriver = drivers.find((d) => d.id === order.deliveryDriverId);
-                const isMyOrder = selectedDriverId !== 'all' && order.deliveryDriverId === selectedDriverId;
+                const isMyOrder = order.deliveryDriverId === selectedDriverId;
                 const isUnassigned = !order.deliveryDriverId;
 
                 return (
                   <div
                     key={order.id}
                     className={`bg-white rounded-2xl border transition-all p-5 flex flex-col md:flex-row gap-5 items-start md:items-center justify-between ${
-                      isMyOrder ? 'border-amber-400 shadow-sm bg-amber-50/10' : 'border-stone-200/90 shadow-2xs hover:border-stone-300'
+                      isMyOrder ? 'border-emerald-400 shadow-sm bg-emerald-50/10' : 'border-stone-200/90 shadow-2xs hover:border-stone-300'
                     }`}
                   >
                     {/* Left: Route Order & Order Info */}
@@ -301,7 +338,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                           </span>
                           {assignedDriver && (
                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
-                              Entregador: {assignedDriver.nome}
+                              Atribuído a: {assignedDriver.nome}
                             </span>
                           )}
                           <span className="text-xs text-stone-400">{order.dataCriacao}</span>
@@ -355,31 +392,15 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
 
                     {/* Right: Actions & Driver Allocation */}
                     <div className="flex flex-col gap-2.5 shrink-0 w-full md:w-auto pt-3 md:pt-0 border-t md:border-t-0 border-stone-100">
-                      {/* Driver assignment */}
-                      {selectedDriverId === 'all' ? (
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-bold text-stone-500">Entregador:</span>
-                          <select
-                            value={order.deliveryDriverId || ''}
-                            onChange={(e) => assignOrderDriver(order.id, e.target.value || undefined)}
-                            className="px-2.5 py-1.5 text-xs rounded-lg border border-stone-300 bg-stone-50 font-semibold text-stone-800 focus:outline-hidden focus:border-[#D94B2B]"
-                          >
-                            <option value="">Não atribuído</option>
-                            {drivers.map((d) => (
-                              <option key={d.id} value={d.id}>{d.nome}</option>
-                            ))}
-                          </select>
-                        </div>
-                      ) : (
-                        isUnassigned && (
-                          <button
-                            onClick={() => assignOrderDriver(order.id, selectedDriverId)}
-                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
-                          >
-                            <PlusCircle size={14} />
-                            <span>Coletar / Aceitar Pedido</span>
-                          </button>
-                        )
+                      {/* Driver assignment / claim button */}
+                      {isUnassigned && activeDriver && (
+                        <button
+                          onClick={() => assignOrderDriver(order.id, activeDriver.id)}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                        >
+                          <PlusCircle size={14} />
+                          <span>Coletar / Aceitar Pedido</span>
+                        </button>
                       )}
 
                       <div className="flex flex-wrap items-center gap-2">
@@ -397,7 +418,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                           </a>
                         )}
 
-                        {order.status !== 'Entregue' && (
+                        {order.status !== 'Entregue' && isMyOrder && (
                           <button
                             onClick={() => confirmOrderDelivery(order.id)}
                             className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
