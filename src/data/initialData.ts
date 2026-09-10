@@ -357,30 +357,12 @@ export const INITIAL_ORDERS: Order[] = [];
 export const INITIAL_BRANCHES: BranchStore[] = [
   {
     id: 'branch-matriz',
-    nome: 'Matriz - Mongaguá',
-    endereco: 'Rua Niterói, 668 - Vila Seabra, Mongaguá - SP',
+    nome: 'Loja Principal (Matriz)',
+    endereco: 'Rua Niterói, 668 - Vila Vera Cruz, Mongaguá - SP',
     telefone: '(13) 99876-5432',
     lat: -24.093557,
     lon: -46.620615,
     ativa: true,
-  },
-  {
-    id: 'branch-macae',
-    nome: 'Filial Macaé (Centro)',
-    endereco: 'Av. Rui Barbosa, 1000 - Centro, Macaé - RJ',
-    telefone: '(22) 99876-1234',
-    lat: -22.3787,
-    lon: -41.7869,
-    ativa: true,
-  },
-  {
-    id: 'branch-santos',
-    nome: 'Filial Santos (Gonzaga)',
-    endereco: 'Av. Ana Costa, 450 - Gonzaga, Santos - SP',
-    telefone: '(13) 99777-5555',
-    lat: -23.9688,
-    lon: -46.3339,
-    ativa: false,
   },
 ];
 

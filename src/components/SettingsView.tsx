@@ -157,6 +157,51 @@ export const SettingsView: React.FC = () => {
     }
   };
 
+  // Synchronize store address with delivery map (Aros & Raios)
+  const [isGeocodingStoreAddress, setIsGeocodingStoreAddress] = useState(false);
+  const [geocodeFeedback, setGeocodeFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const handleSyncAddressWithMap = async () => {
+    if (!enderecoLoja.trim()) {
+      setGeocodeFeedback({ type: 'error', message: 'Por favor, digite o endereço da loja.' });
+      return;
+    }
+    setIsGeocodingStoreAddress(true);
+    setGeocodeFeedback(null);
+    try {
+      const res = await fetch('/api/geocode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: enderecoLoja.trim() }),
+      });
+      const data = await res.json();
+      if (data && data.success && typeof data.lat === 'number' && typeof data.lon === 'number') {
+        updateSettings({
+          enderecoLoja: enderecoLoja.trim(),
+          lojaLat: data.lat,
+          lojaLon: data.lon,
+        });
+        setGeocodeFeedback({
+          type: 'success',
+          message: `Coordenadas localizadas: (${data.lat.toFixed(5)}, ${data.lon.toFixed(5)}) e centralizadas no radar de Aros e Raios!`,
+        });
+      } else {
+        setGeocodeFeedback({
+          type: 'error',
+          message: 'Endereço não localizado com precisão pelo mapa. Tente incluir Rua, Número, Bairro, Cidade e Estado.',
+        });
+      }
+    } catch {
+      setGeocodeFeedback({
+        type: 'error',
+        message: 'Erro ao conectar ao motor de mapa.',
+      });
+    } finally {
+      setIsGeocodingStoreAddress(false);
+      setTimeout(() => setGeocodeFeedback(null), 6000);
+    }
+  };
+
   useEffect(() => {
     let timer: any = null;
     const checkWaStatus = async () => {
@@ -914,6 +959,24 @@ export const SettingsView: React.FC = () => {
       },
     });
 
+    if (enderecoLoja && enderecoLoja.trim()) {
+      fetch('/api/geocode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: enderecoLoja.trim() }),
+      })
+        .then((r) => r.json())
+        .then((geo) => {
+          if (geo && geo.success && typeof geo.lat === 'number' && typeof geo.lon === 'number') {
+            updateSettings({
+              lojaLat: geo.lat,
+              lojaLon: geo.lon,
+            });
+          }
+        })
+        .catch(() => {});
+    }
+
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 2500);
   };
@@ -1327,16 +1390,65 @@ export const SettingsView: React.FC = () => {
                 <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
                   Endereço da Loja
                 </label>
-                <input
-                  type="text"
-                  value={enderecoLoja}
-                  onChange={(e) => setEnderecoLoja(e.target.value)}
-                  placeholder="Ex: Av. Ana Costa, 123 - Gonzaga, Santos - SP"
-                  className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-medium text-stone-900 text-sm focus:outline-hidden focus:border-[#D94B2B] bg-white"
-                />
-                <p className="text-[11px] text-stone-500 mt-1">
-                  Exibido no botão "Sobre" do Cardápio Delivery para os clientes visualizarem a localização da loja.
-                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={enderecoLoja}
+                    onChange={(e) => setEnderecoLoja(e.target.value)}
+                    placeholder="Ex: Av. Ana Costa, 123 - Gonzaga, Santos - SP"
+                    className="flex-1 px-3.5 py-2 rounded-lg border border-stone-300 font-medium text-stone-900 text-sm focus:outline-hidden focus:border-[#D94B2B] bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSyncAddressWithMap}
+                    disabled={isGeocodingStoreAddress || !enderecoLoja.trim()}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-all cursor-pointer shrink-0 shadow-xs"
+                    title="Geocodificar este endereço e centralizar o mapa de Aros e Raios de Entrega"
+                  >
+                    {isGeocodingStoreAddress ? (
+                      <Loader2 size={14} className="animate-spin text-amber-400" />
+                    ) : (
+                      <Compass size={14} className="text-amber-400" />
+                    )}
+                    <span>{isGeocodingStoreAddress ? 'Localizando...' : 'Sincronizar com Mapa'}</span>
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5 text-[11px]">
+                  <p className="text-stone-500">
+                    Define o centro geográfico real para o radar de <strong className="text-stone-700 font-semibold">Aros & Raios de Entrega</strong> e para o Cardápio Delivery.
+                  </p>
+                  {settings.lojaLat && settings.lojaLon && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md font-mono text-[10px] font-medium flex items-center gap-1">
+                        <CheckCircle2 size={11} className="text-emerald-600" />
+                        Radar: {settings.lojaLat.toFixed(4)}, {settings.lojaLon.toFixed(4)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('raios')}
+                        className="text-blue-600 hover:text-blue-800 font-semibold underline underline-offset-2 transition-colors cursor-pointer"
+                      >
+                        Abrir Mapa de Aros
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {geocodeFeedback && (
+                  <div
+                    className={`mt-2 p-2.5 rounded-lg text-xs font-medium border flex items-center gap-2 ${
+                      geocodeFeedback.type === 'success'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-red-50 border-red-200 text-red-800'
+                    }`}
+                  >
+                    {geocodeFeedback.type === 'success' ? (
+                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                    ) : (
+                      <AlertCircle size={14} className="text-red-600 shrink-0" />
+                    )}
+                    <span>{geocodeFeedback.message}</span>
+                  </div>
+                )}
               </div>
 
               {/* Logo da Loja Upload */}

@@ -699,8 +699,8 @@ async function startServer() {
       street: street || rawClean.split(/[,-–—]/)[0]?.trim() || '',
       number,
       neighborhood,
-      city: city || 'Mongaguá',
-      state: state || 'SP',
+      city: city || '',
+      state: state || '',
       cep,
     };
   }
@@ -710,21 +710,32 @@ async function startServer() {
     const { street, number, neighborhood, city, state, cep, raw } = parsed;
     const queries: string[] = [];
 
+    // Highest priority: exact raw query as entered
+    if (raw && raw.trim().length > 3) {
+      queries.push(raw.trim());
+    }
+
     // Build candidates from highest specificity to broad
-    if (street && number && neighborhood) {
-      queries.push(`${street} ${number}, ${neighborhood}, ${city} - ${state}`);
+    if (street && number && neighborhood && city) {
+      queries.push(`${street} ${number}, ${neighborhood}, ${city} - ${state || 'Brasil'}`);
+    }
+    if (street && number && city) {
+      queries.push(`${street} ${number}, ${city} - ${state || 'Brasil'}`);
     }
     if (street && number) {
-      queries.push(`${street} ${number}, ${city} - ${state}`);
+      queries.push(`${street} ${number}, Brasil`);
     }
-    if (street && neighborhood) {
-      queries.push(`${street}, ${neighborhood}, ${city} - ${state}`);
+    if (street && neighborhood && city) {
+      queries.push(`${street}, ${neighborhood}, ${city} - ${state || 'Brasil'}`);
+    }
+    if (street && city) {
+      queries.push(`${street}, ${city} - ${state || 'Brasil'}`);
     }
     if (street) {
-      queries.push(`${street}, ${city} - ${state}`);
+      queries.push(`${street}, Brasil`);
     }
-    if (neighborhood) {
-      queries.push(`${neighborhood}, ${city} - ${state}`);
+    if (neighborhood && city) {
+      queries.push(`${neighborhood}, ${city} - ${state || 'Brasil'}`);
     }
     if (cep) {
       queries.push(`${cep}, Brasil`);

@@ -29,6 +29,7 @@ import {
   Minimize2,
   Eye,
   CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import L from 'leaflet';
 
@@ -65,30 +66,120 @@ const DEFAULT_RING_COLORS = [
 export const DeliveryRaiosView: React.FC = () => {
   const { settings, updateSettings, setActiveTab } = useStore();
 
+  // Real Store details from system settings ("Dados da Loja")
+  const realStoreAddress = (settings.enderecoLoja || '').trim();
+  const realStoreNome = settings.nomeLoja || 'Loja Principal';
+
   // Active Branch or Fallback to Store
   const filiais = useMemo(() => {
-    if (settings.filiais && settings.filiais.length > 0) {
-      return settings.filiais;
+    const rawBranches = Array.isArray(settings.filiais) && settings.filiais.length > 0 ? settings.filiais : [];
+    // Filter out mock test branches so they don't replace or confuse the user's real store
+    const validBranches = rawBranches.filter((b) => b.id !== 'branch-macae' && b.id !== 'branch-santos');
+
+    const matrizIdx = validBranches.findIndex((b) => b.id === 'branch-matriz');
+    if (matrizIdx >= 0) {
+      const matriz = validBranches[matrizIdx];
+      const isSameAddr = matriz.endereco === realStoreAddress;
+      validBranches[matrizIdx] = {
+        ...matriz,
+        nome: `${realStoreNome} (Matriz)`,
+        endereco: realStoreAddress || matriz.endereco,
+        telefone: settings.telefoneLoja || matriz.telefone,
+        lat: isSameAddr ? (matriz.lat ?? settings.lojaLat) : (settings.lojaLat ?? matriz.lat),
+        lon: isSameAddr ? (matriz.lon ?? settings.lojaLon) : (settings.lojaLon ?? matriz.lon),
+      };
+      return validBranches;
     }
+
     return [
       {
         id: 'branch-matriz',
-        nome: settings.nomeLoja || 'Matriz',
-        endereco: settings.enderecoLoja || 'Rua Niterói, 668 - Vila Seabra, Mongaguá - SP',
+        nome: `${realStoreNome} (Matriz)`,
+        endereco: realStoreAddress || 'Endereço da Loja',
         telefone: settings.telefoneLoja || '',
-        lat: settings.lojaLat ?? -24.093557,
-        lon: settings.lojaLon ?? -46.620615,
+        lat: settings.lojaLat,
+        lon: settings.lojaLon,
         ativa: true,
       },
+      ...validBranches,
     ];
-  }, [settings.filiais, settings.nomeLoja, settings.enderecoLoja, settings.telefoneLoja, settings.lojaLat, settings.lojaLon]);
+  }, [settings.filiais, realStoreAddress, realStoreNome, settings.telefoneLoja, settings.lojaLat, settings.lojaLon]);
 
   const activeBranchId = settings.filialAtivaId || filiais[0]?.id || 'branch-matriz';
   const currentBranch = filiais.find((f) => f.id === activeBranchId) || filiais[0];
 
-  // Active Store Coordinates
-  const storeLat = currentBranch.lat ?? (settings.lojaLat ?? -24.093557);
-  const storeLon = currentBranch.lon ?? (settings.lojaLon ?? -46.620615);
+  // Active Store Coordinates: prioritize real settings.lojaLat / currentBranch.lat
+  const storeLat = currentBranch.lat ?? (settings.lojaLat ?? -23.9688);
+  const storeLon = currentBranch.lon ?? (settings.lojaLon ?? -46.3339);
+
+  // Update Branch Coordinates helper
+  const handleUpdateBranchCoords = (lat: number, lon: number, branchId?: string) => {
+    const bId = branchId || currentBranch.id;
+    const updatedFiliais = filiais.map((f) => {
+      if (f.id === bId) {
+        return { ...f, lat, lon };
+      }
+      return f;
+    });
+
+    updateSettings({
+      filiais: updatedFiliais,
+      lojaLat: bId === 'branch-matriz' ? lat : settings.lojaLat,
+      lojaLon: bId === 'branch-matriz' ? lon : settings.lojaLon,
+    });
+
+    const targetBranch = filiais.find((f) => f.id === bId);
+    setSaveSuccessMsg(`Coordenadas de "${targetBranch?.nome || 'Loja'}" atualizadas!`);
+    setTimeout(() => setSaveSuccessMsg(null), 3000);
+  };
+
+  // Real store auto-geocoding and centralization
+  const [isGeocodingStore, setIsGeocodingStore] = useState(false);
+  const [geocodingStoreMsg, setGeocodingStoreMsg] = useState<string | null>(null);
+
+  const syncStoreWithRealAddress = async (force = false) => {
+    const targetAddr = (currentBranch.id === 'branch-matriz' ? realStoreAddress : currentBranch.endereco) || realStoreAddress;
+    if (!targetAddr || targetAddr.length < 3) return;
+
+    // Detect if current coordinates are old test coordinates (-24.093557, -46.620615) while address is not Mongaguá
+    const isMockCoords = Math.abs(storeLat - (-24.093557)) < 0.005 && Math.abs(storeLon - (-46.620615)) < 0.005 && !targetAddr.toLowerCase().includes('mongagua');
+    const needsGeocoding = force || !currentBranch.lat || !currentBranch.lon || (currentBranch.id === 'branch-matriz' && (!settings.lojaLat || !settings.lojaLon)) || isMockCoords;
+
+    if (!needsGeocoding) return;
+
+    setIsGeocodingStore(true);
+    setGeocodingStoreMsg('Centralizando mapa no endereço real da loja...');
+    try {
+      const res = await fetch('/api/geocode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: targetAddr }),
+      });
+      const data = await res.json();
+      if (data && data.success && typeof data.lat === 'number' && typeof data.lon === 'number') {
+        const { lat, lon } = data;
+        handleUpdateBranchCoords(lat, lon, currentBranch.id);
+        if (currentBranch.id === 'branch-matriz') {
+          updateSettings({ lojaLat: lat, lojaLon: lon });
+        }
+        if (leafletMapRef.current) {
+          leafletMapRef.current.flyTo([lat, lon], 14, { duration: 1.2 });
+        }
+        setGeocodingStoreMsg(`Localização centralizada: ${data.name || targetAddr}`);
+      } else {
+        setGeocodingStoreMsg('Aviso: Verifique o endereço em Dados da Loja');
+      }
+    } catch (e) {
+      console.warn('Erro ao sincronizar localização da loja:', e);
+    } finally {
+      setIsGeocodingStore(false);
+      setTimeout(() => setGeocodingStoreMsg(null), 4000);
+    }
+  };
+
+  useEffect(() => {
+    syncStoreWithRealAddress(false);
+  }, [currentBranch.id, realStoreAddress]);
 
   // Delivery Tiers
   const [tiers, setTiers] = useState<DeliveryRadiusTier[]>(() => {
@@ -492,13 +583,12 @@ export const DeliveryRaiosView: React.FC = () => {
 
     setIsGeocoding(true);
     try {
-      // 1. Call geocode endpoint with store city context
+      // 1. Call geocode endpoint with store address context
       const res = await fetch('/api/geocode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           address: searchAddress,
-          details: { cidade: currentBranch.endereco.includes('Macaé') ? 'Macaé' : undefined },
         }),
       });
 
@@ -526,9 +616,17 @@ export const DeliveryRaiosView: React.FC = () => {
     }
   };
 
-  // Center map on store pin
-  const handleCenterOnStore = () => {
+  // Center map on store pin or re-sync with real address
+  const handleCenterOnStore = async () => {
     const map = leafletMapRef.current;
+    const targetAddr = (currentBranch.id === 'branch-matriz' ? realStoreAddress : currentBranch.endereco) || realStoreAddress;
+    const isMockCoords = Math.abs(storeLat - (-24.093557)) < 0.005 && Math.abs(storeLon - (-46.620615)) < 0.005 && targetAddr && !targetAddr.toLowerCase().includes('mongagua');
+
+    if (targetAddr && (!storeLat || !storeLon || isMockCoords)) {
+      await syncStoreWithRealAddress(true);
+      return;
+    }
+
     if (map) {
       map.flyTo([storeLat, storeLon], 14, { duration: 1.2 });
     }
@@ -624,25 +722,6 @@ export const DeliveryRaiosView: React.FC = () => {
     }, 400);
   };
 
-  // Update Branch Coordinates
-  const handleUpdateBranchCoords = (lat: number, lon: number) => {
-    const updatedFiliais = filiais.map((f) => {
-      if (f.id === currentBranch.id) {
-        return { ...f, lat, lon };
-      }
-      return f;
-    });
-
-    updateSettings({
-      filiais: updatedFiliais,
-      lojaLat: currentBranch.id === 'branch-matriz' ? lat : settings.lojaLat,
-      lojaLon: currentBranch.id === 'branch-matriz' ? lon : settings.lojaLon,
-    });
-
-    setSaveSuccessMsg(`Coordenadas de "${currentBranch.nome}" atualizadas!`);
-    setTimeout(() => setSaveSuccessMsg(null), 3000);
-  };
-
   // Switch Active Branch
   const handleSelectBranch = (branchId: string) => {
     updateSettings({ filialAtivaId: branchId });
@@ -726,12 +805,24 @@ export const DeliveryRaiosView: React.FC = () => {
                 Motor Proprietário
               </span>
             </div>
-            <p className="text-xs text-stone-500 mt-0.5 flex items-center gap-1.5">
+            <p className="text-xs text-stone-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
               <span>Centralize sua loja e verifique o frete em aros concêntricos</span>
               <span className="text-stone-300">•</span>
-              <span className="text-stone-700 font-medium truncate max-w-sm">
-                📍 {currentBranch.endereco}
+              <span className="text-stone-800 font-semibold truncate max-w-sm flex items-center gap-1 bg-stone-100 px-2 py-0.5 rounded-md border border-stone-200">
+                <Store size={12} className="text-amber-600 shrink-0" />
+                <span className="truncate">{realStoreAddress || currentBranch.endereco}</span>
               </span>
+              {isGeocodingStore && (
+                <span className="text-xs text-amber-600 font-medium animate-pulse flex items-center gap-1">
+                  <RefreshCw size={11} className="animate-spin" />
+                  Sincronizando GPS...
+                </span>
+              )}
+              {geocodingStoreMsg && !isGeocodingStore && (
+                <span className="text-[11px] text-emerald-700 font-medium bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                  {geocodingStoreMsg}
+                </span>
+              )}
             </p>
           </div>
         </div>
@@ -810,10 +901,20 @@ export const DeliveryRaiosView: React.FC = () => {
           <button
             onClick={handleCenterOnStore}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-stone-50 text-stone-700 border border-stone-300 text-xs font-semibold transition-colors cursor-pointer shadow-xs"
-            title="Centralizar o mapa na loja"
+            title="Centralizar o mapa na localização da loja"
           >
             <Crosshair size={14} className="text-blue-600" />
             <span>Centralizar Loja</span>
+          </button>
+
+          <button
+            onClick={() => syncStoreWithRealAddress(true)}
+            disabled={isGeocodingStore || !realStoreAddress}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-semibold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+            title="Re-sincronizar coordenadas geográficas com os Dados da Loja"
+          >
+            <RefreshCw size={13} className={`text-amber-700 ${isGeocodingStore ? 'animate-spin' : ''}`} />
+            <span>Sincronizar Endereço</span>
           </button>
 
           <button
@@ -952,6 +1053,57 @@ export const DeliveryRaiosView: React.FC = () => {
             {/* TAB 1: SIMULADOR DE ENTREGA */}
             {activeSideTab === 'simulador' && (
               <div className="space-y-4 animate-fade-in">
+                {/* Real Store Origin Card */}
+                <div className="bg-stone-50 border border-stone-200/80 rounded-2xl p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-stone-700 uppercase tracking-wider flex items-center gap-1.5">
+                      <Store size={13} className="text-amber-600" />
+                      Origem da Loja (Dados Reais)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('settings')}
+                      className="text-[11px] text-amber-700 hover:text-amber-900 font-semibold underline underline-offset-2 transition-colors cursor-pointer"
+                    >
+                      Alterar Endereço
+                    </button>
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-stone-900 truncate">
+                      {currentBranch.nome}
+                    </div>
+                    <div className="text-[11px] text-stone-600 mt-0.5 leading-snug">
+                      📍 {realStoreAddress || currentBranch.endereco || 'Endereço da Loja'}
+                    </div>
+                    <div className="text-[10px] font-mono text-stone-500 mt-1 flex items-center gap-1.5">
+                      <span>Coordenadas: {storeLat.toFixed(4)}, {storeLon.toFixed(4)}</span>
+                      {isGeocodingStore && (
+                        <span className="text-amber-600 font-sans animate-pulse font-medium">• Buscando GPS...</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1 border-t border-stone-200">
+                    <button
+                      type="button"
+                      onClick={handleCenterOnStore}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 text-[11px] font-semibold transition-all cursor-pointer shadow-2xs"
+                    >
+                      <Crosshair size={12} className="text-blue-600" />
+                      <span>Ver Centro no Mapa</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => syncStoreWithRealAddress(true)}
+                      disabled={isGeocodingStore || !realStoreAddress}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold transition-all cursor-pointer shadow-2xs disabled:opacity-50"
+                      title="Sincronizar com endereço dos Dados da Loja"
+                    >
+                      <RefreshCw size={12} className={isGeocodingStore ? 'animate-spin' : ''} />
+                      <span>Sincronizar GPS</span>
+                    </button>
+                  </div>
+                </div>
+
                 <div>
                   <h3 className="text-sm font-bold text-stone-900 mb-1 flex items-center gap-1.5">
                     <MapPin size={16} className="text-red-500" />
@@ -967,7 +1119,7 @@ export const DeliveryRaiosView: React.FC = () => {
                   <div className="relative">
                     <input
                       type="text"
-                      placeholder="Ex: Av. Brasil, 1560, Mongaguá - SP"
+                      placeholder="Ex: Rua das Flores, 120, Bairro - Cidade"
                       value={searchAddress}
                       onChange={(e) => setSearchAddress(e.target.value)}
                       className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-stone-300 text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 shadow-2xs"
@@ -1287,7 +1439,9 @@ export const DeliveryRaiosView: React.FC = () => {
                       Ativa
                     </span>
                   </div>
-                  <p className="text-[11px] text-stone-600 leading-relaxed">{currentBranch.endereco}</p>
+                  <p className="text-[11px] text-stone-600 leading-relaxed">
+                    {currentBranch.id === 'branch-matriz' ? (realStoreAddress || currentBranch.endereco) : currentBranch.endereco}
+                  </p>
 
                   <div className="grid grid-cols-2 gap-2 text-[10px] text-stone-500 pt-1 border-t border-blue-200/50">
                     <div>
@@ -1299,6 +1453,24 @@ export const DeliveryRaiosView: React.FC = () => {
                       <strong className="block text-stone-800">{storeLon.toFixed(6)}</strong>
                     </div>
                   </div>
+
+                  {currentBranch.id === 'branch-matriz' && (
+                    <div className="pt-2 border-t border-blue-200/50 flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-blue-800 font-semibold flex items-center gap-1">
+                        <Store size={12} />
+                        Vinculado aos Dados da Loja
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => syncStoreWithRealAddress(true)}
+                        disabled={isGeocodingStore || !realStoreAddress}
+                        className="text-[10px] font-bold text-blue-700 bg-white hover:bg-blue-100 border border-blue-300 px-2 py-1 rounded-md transition-colors flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <RefreshCw size={10} className={isGeocodingStore ? 'animate-spin' : ''} />
+                        Sincronizar Coordenadas
+                      </button>
+                    </div>
+                  )}
 
                   <p className="text-[10px] text-blue-700 italic">
                     💡 Dica: Você pode arrastar o pino azul da loja diretamente no mapa para ajustar as coordenadas exatas!
