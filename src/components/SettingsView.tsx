@@ -91,6 +91,7 @@ export const SettingsView: React.FC = () => {
     resetEntireDatabase,
     exportDatabaseBackup,
     importDatabaseBackup,
+    setActiveTab,
   } = useStore();
 
   const [nomeLoja, setNomeLoja] = useState(settings.nomeLoja);
@@ -1606,14 +1607,23 @@ export const SettingsView: React.FC = () => {
                       O mapa ao lado centraliza automaticamente o endereço da loja. Clique no botão abaixo para ajustar a tabela de Raio (km), Tempo Estimado (min) e Taxa (R$).
                     </p>
 
-                    <div className="pt-2">
+                    <div className="pt-2 flex flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('raios')}
+                        className="w-full py-2.5 px-4 bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+                      >
+                        <Compass size={15} className="text-amber-400" />
+                        <span>Abrir Mapa de Aros & Raios (Perspectiva de Vidro)</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => setIsDeliveryConfigModalOpen(true)}
-                        className="w-full py-2.5 px-4 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-2xs transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+                        className="w-full py-2 px-4 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-2xs transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
                       >
                         <Sliders size={15} />
-                        <span>Configurar Raio, Tempo e Taxa ({deliveryTiers.length} faixas)</span>
+                        <span>Configurar Tabela de Faixas ({deliveryTiers.length} faixas)</span>
                       </button>
                     </div>
                   </div>

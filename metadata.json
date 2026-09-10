@@ -1,6 +1,6 @@
 {
   "name": "FastOrder Totem",
-  "description": "Sistema completo de autoatendimento (totem), gestão admin, painel de cozinha e painel de chamada de pedidos.",
+  "description": "Sistema completo de autoatendimento (totem), gestão admin, painel de cozinha, delivery com mapa de aros concêntricos e suporte a filiais.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

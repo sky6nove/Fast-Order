@@ -336,7 +336,7 @@ export const KNOWN_NEIGHBORHOOD_COORDS: Record<string, { lat: number; lon: numbe
   'cibratel': { lat: -24.1980, lon: -46.8200 },
 };
 
-function haversineDistanceCoords(lat1: number, lon1: number, lat2: number, lon2: number) {
+export function haversineDistanceCoords(lat1: number, lon1: number, lat2: number, lon2: number) {
   const R = 6371; // km
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
   const dLon = ((lon2 - lon1) * Math.PI) / 180;
@@ -442,22 +442,36 @@ export function getDeliveryRadiusInfo(
     }
   }
 
-  // Ring ceiling rounding (e.g. 2.8km falls into the 3km ring tier)
+  // Ring ceiling matching: find smallest ring whose radius covers this distance
   distanceKm = Math.round(distanceKm * 10) / 10;
-  const anelKm = Math.max(1, Math.ceil(distanceKm));
-  const matchedTier = tiersList.find((t) => t.distanciaKm >= anelKm) || tiersList.find((t) => t.distanciaKm >= distanceKm) || null;
-  const isOutOfZone = anelKm > maxTierKm || !matchedTier;
+  const matchedTier = tiersList.find((t) => t.distanciaKm >= distanceKm) || null;
+  const isOutOfZone = !matchedTier || distanceKm > maxTierKm;
   const fee = matchedTier ? matchedTier.taxa : (tiersList[tiersList.length - 1]?.taxa || 24.99);
   const tempoMin = matchedTier ? matchedTier.tempoMin : 90;
 
   return {
     distanceKm,
-    anelKm,
+    anelKm: matchedTier ? matchedTier.distanciaKm : Math.ceil(distanceKm),
     matchedTier,
     isOutOfZone,
     hasAddressInput: true,
     fee,
     tempoMin,
     maxTierKm,
+  };
+}
+
+export function findAroForDistance(distanceKm: number, tiers?: DeliveryRadiusTier[]) {
+  const tiersList = tiers && tiers.length > 0 ? [...tiers].sort((a, b) => a.distanciaKm - b.distanciaKm) : [];
+  const dist = Math.round(distanceKm * 10) / 10;
+  const matched = tiersList.find((t) => t.distanciaKm >= dist) || null;
+  const maxTier = tiersList[tiersList.length - 1];
+  return {
+    distanceKm: dist,
+    matchedTier: matched,
+    isOutOfZone: !matched,
+    fee: matched ? matched.taxa : (maxTier ? maxTier.taxa : 25),
+    tempoMin: matched ? matched.tempoMin : (maxTier ? maxTier.tempoMin : 60),
+    maxTierKm: maxTier ? maxTier.distanciaKm : 15,
   };
 }

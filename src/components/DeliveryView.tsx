@@ -119,11 +119,18 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     if (!dest || dest.length < 3) return null;
 
     try {
+      const activeBranch = settings.filiais?.find((f) => f.id === settings.filialAtivaId) || settings.filiais?.[0];
+      const storeCoords = activeBranch?.lat && activeBranch?.lon
+        ? { lat: activeBranch.lat, lon: activeBranch.lon }
+        : (settings.lojaLat && settings.lojaLon ? { lat: settings.lojaLat, lon: settings.lojaLon } : undefined);
+      const storeAddress = activeBranch?.endereco || settings.enderecoLoja || '';
+
       const res = await fetch('/api/delivery/calculate-distance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          storeAddress: settings.enderecoLoja || '',
+          storeAddress,
+          storeCoords,
           customerAddress: dest,
           customerDetails: {
             rua: addressRua,

@@ -14,6 +14,7 @@ import {
   ChefHat,
   Bell,
   Bike,
+  Compass,
   Store,
   ExternalLink,
   LogOut,
@@ -37,6 +38,8 @@ export type AdminTab =
   | 'users'
   | 'usuarios'
   | 'manual'
+  | 'raios'
+  | 'raios-entrega'
   | 'categorias'
   | 'produtos'
   | 'complementos'
@@ -83,6 +86,7 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
     { id: 'products', label: 'Produtos', icon: <Package size={18} /> },
     { id: 'orders', label: 'Pedidos', icon: <ClipboardList size={18} /> },
     { id: 'entregador', label: 'Entregadores', icon: <Bike size={18} /> },
+    { id: 'raios', label: 'Aros & Raios', icon: <Compass size={18} /> },
     { id: 'settings', label: 'Configurações', icon: <Settings size={18} /> },
     { id: 'users', label: 'Usuários', icon: <Users size={18} /> },
     { id: 'manual', label: 'Manual', icon: <BookOpen size={18} /> },

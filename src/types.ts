@@ -216,7 +216,8 @@ export type SystemPermission =
   | 'painel'
   | 'entregador'
   | 'delivery'
-  | 'pdv';
+  | 'pdv'
+  | 'raios';
 
 export interface AppUser {
   id: string;
@@ -234,6 +235,19 @@ export interface DeliveryRadiusTier {
   distanciaKm: number;
   tempoMin: number;
   taxa: number;
+  cor?: string; // Cor visual do aro no mapa (ex: #F59E0B, #10B981, #EF4444)
+  nome?: string; // Nome customizado do aro (ex: "Aro 1 (Até 1 km)")
+}
+
+export interface BranchStore {
+  id: string;
+  nome: string;
+  endereco: string;
+  telefone?: string;
+  lat: number;
+  lon: number;
+  ativa: boolean;
+  raios?: DeliveryRadiusTier[];
 }
 
 export interface StoreSettings {
@@ -286,6 +300,10 @@ export interface StoreSettings {
   deliveryMinutosAposAberto?: number;
   deliveryMinutosAntesFechar?: number;
   deliveryTiers?: DeliveryRadiusTier[];
+  lojaLat?: number;
+  lojaLon?: number;
+  filiais?: BranchStore[];
+  filialAtivaId?: string;
   autoPreencherEndereco?: boolean;
   pdvAdicionarSemVariacaoUmClique?: boolean;
   pdvBuscarClientePorNomeEmBranco?: boolean;

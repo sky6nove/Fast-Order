@@ -1,4 +1,4 @@
-import { Category, Ingredient, ComplementGroup, Product, Order, StoreSettings, DeliveryRadiusTier, AppUser, SystemPermission } from '../types';
+import { Category, Ingredient, ComplementGroup, Product, Order, StoreSettings, DeliveryRadiusTier, AppUser, SystemPermission, BranchStore } from '../types';
 
 export const INITIAL_CATEGORIES: Category[] = [
   {
@@ -354,37 +354,46 @@ export const INITIAL_PRODUCTS: Product[] = [
 
 export const INITIAL_ORDERS: Order[] = [];
 
+export const INITIAL_BRANCHES: BranchStore[] = [
+  {
+    id: 'branch-matriz',
+    nome: 'Matriz - Mongaguá',
+    endereco: 'Rua Niterói, 668 - Vila Seabra, Mongaguá - SP',
+    telefone: '(13) 99876-5432',
+    lat: -24.093557,
+    lon: -46.620615,
+    ativa: true,
+  },
+  {
+    id: 'branch-macae',
+    nome: 'Filial Macaé (Centro)',
+    endereco: 'Av. Rui Barbosa, 1000 - Centro, Macaé - RJ',
+    telefone: '(22) 99876-1234',
+    lat: -22.3787,
+    lon: -41.7869,
+    ativa: true,
+  },
+  {
+    id: 'branch-santos',
+    nome: 'Filial Santos (Gonzaga)',
+    endereco: 'Av. Ana Costa, 450 - Gonzaga, Santos - SP',
+    telefone: '(13) 99777-5555',
+    lat: -23.9688,
+    lon: -46.3339,
+    ativa: false,
+  },
+];
+
 export const DEFAULT_DELIVERY_TIERS: DeliveryRadiusTier[] = [
-  { distanciaKm: 0.5, tempoMin: 35, taxa: 3.99 },
-  { distanciaKm: 1.0, tempoMin: 39, taxa: 3.99 },
-  { distanciaKm: 1.5, tempoMin: 42, taxa: 5.99 },
-  { distanciaKm: 2.0, tempoMin: 44, taxa: 5.99 },
-  { distanciaKm: 2.5, tempoMin: 45, taxa: 6.99 },
-  { distanciaKm: 3.0, tempoMin: 47, taxa: 6.99 },
-  { distanciaKm: 3.5, tempoMin: 49, taxa: 7.99 },
-  { distanciaKm: 4.0, tempoMin: 52, taxa: 7.99 },
-  { distanciaKm: 4.5, tempoMin: 54, taxa: 9.99 },
-  { distanciaKm: 5.0, tempoMin: 55, taxa: 9.99 },
-  { distanciaKm: 5.5, tempoMin: 57, taxa: 10.99 },
-  { distanciaKm: 6.0, tempoMin: 58, taxa: 11.99 },
-  { distanciaKm: 6.5, tempoMin: 60, taxa: 12.99 },
-  { distanciaKm: 7.0, tempoMin: 60, taxa: 13.99 },
-  { distanciaKm: 7.5, tempoMin: 61, taxa: 14.99 },
-  { distanciaKm: 8.0, tempoMin: 62, taxa: 15.99 },
-  { distanciaKm: 8.5, tempoMin: 63, taxa: 16.99 },
-  { distanciaKm: 9.0, tempoMin: 64, taxa: 16.99 },
-  { distanciaKm: 9.5, tempoMin: 66, taxa: 17.99 },
-  { distanciaKm: 10.0, tempoMin: 67, taxa: 17.99 },
-  { distanciaKm: 10.5, tempoMin: 69, taxa: 18.99 },
-  { distanciaKm: 11.0, tempoMin: 70, taxa: 18.99 },
-  { distanciaKm: 11.5, tempoMin: 72, taxa: 19.99 },
-  { distanciaKm: 12.0, tempoMin: 74, taxa: 22.99 },
-  { distanciaKm: 12.5, tempoMin: 76, taxa: 22.99 },
-  { distanciaKm: 13.0, tempoMin: 78, taxa: 24.99 },
-  { distanciaKm: 13.5, tempoMin: 80, taxa: 24.99 },
-  { distanciaKm: 14.0, tempoMin: 82, taxa: 24.99 },
-  { distanciaKm: 14.5, tempoMin: 84, taxa: 24.99 },
-  { distanciaKm: 15.0, tempoMin: 85, taxa: 24.99 },
+  { distanciaKm: 1.0, tempoMin: 30, taxa: 5.0, cor: '#F59E0B', nome: 'Aro 1 (Até 1 km)' },
+  { distanciaKm: 2.0, tempoMin: 35, taxa: 6.0, cor: '#10B981', nome: 'Aro 2 (Até 2 km)' },
+  { distanciaKm: 3.0, tempoMin: 40, taxa: 8.0, cor: '#EF4444', nome: 'Aro 3 (Até 3 km)' },
+  { distanciaKm: 4.0, tempoMin: 45, taxa: 9.0, cor: '#06B6D4', nome: 'Aro 4 (Até 4 km)' },
+  { distanciaKm: 5.0, tempoMin: 50, taxa: 15.0, cor: '#8B5CF6', nome: 'Aro 5 (Até 5 km)' },
+  { distanciaKm: 6.0, tempoMin: 55, taxa: 18.0, cor: '#EC4899', nome: 'Aro 6 (Até 6 km)' },
+  { distanciaKm: 8.0, tempoMin: 60, taxa: 22.0, cor: '#6366F1', nome: 'Aro 7 (Até 8 km)' },
+  { distanciaKm: 10.0, tempoMin: 70, taxa: 26.0, cor: '#14B8A6', nome: 'Aro 8 (Até 10 km)' },
+  { distanciaKm: 15.0, tempoMin: 85, taxa: 32.0, cor: '#F97316', nome: 'Aro 9 (Até 15 km)' },
 ];
 
 export const INITIAL_SETTINGS: StoreSettings = {
@@ -441,6 +450,10 @@ export const INITIAL_SETTINGS: StoreSettings = {
   deliveryMinutosAposAberto: 30,
   deliveryMinutosAntesFechar: 30,
   deliveryTiers: DEFAULT_DELIVERY_TIERS,
+  lojaLat: -24.093557,
+  lojaLon: -46.620615,
+  filiais: INITIAL_BRANCHES,
+  filialAtivaId: 'branch-matriz',
   pdvAdicionarSemVariacaoUmClique: false,
   alertaSonoroCozinha: true,
   regraCalculoMeiaMeia: 'maior_valor',
@@ -541,6 +554,7 @@ export const ALL_SYSTEM_PERMISSIONS: { id: SystemPermission; label: string; area
   { id: 'entregador', label: 'Área do Entregador', area: 'operacional', descricao: 'Gestão de entregadores, links seguros e roteirização' },
   { id: 'delivery', label: 'Cardápio Delivery', area: 'operacional', descricao: 'Cardápio web para pedidos via WhatsApp / Delivery' },
   { id: 'pdv', label: 'Painel PDV / Balcão', area: 'operacional', descricao: 'Frente de caixa para pedidos rápidos no balcão e mesas' },
+  { id: 'raios', label: 'Aros & Raios de Entrega', area: 'operacional', descricao: 'Visualização de mapa com aros concêntricos e simulador de frete por distância' },
 ];
 
 export const INITIAL_USERS: AppUser[] = [
@@ -565,6 +579,7 @@ export const INITIAL_USERS: AppUser[] = [
       'entregador',
       'delivery',
       'pdv',
+      'raios',
     ],
     criadoEm: '2026-01-01 00:00',
   },

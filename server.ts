@@ -817,12 +817,30 @@ async function startServer() {
     return null;
   }
 
-  // API Endpoint to accurately calculate delivery distance & time
+  // Standalone Geocoding endpoint for store/branches and customer markers
+  app.post('/api/geocode', async (req, res) => {
+    try {
+      const { address, details } = req.body || {};
+      if (!address || typeof address !== 'string') {
+        return res.status(400).json({ error: 'Endereço não informado.' });
+      }
+      const parsed = parseLocationComponents(address, details);
+      const geo = await geocodeAddress(parsed);
+      if (geo) {
+        return res.json({ success: true, ...geo });
+      }
+      return res.status(404).json({ error: 'Endereço não localizado.' });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Erro ao geocodificar endereço.' });
+    }
+  });
+
+  // API Endpoint to accurately calculate delivery distance & time (with Glass/Ring Radial Perspective support)
   app.post('/api/delivery/calculate-distance', async (req, res) => {
     try {
-      const { storeAddress, customerAddress, customerDetails } = req.body || {};
+      const { storeAddress, customerAddress, customerDetails, storeCoords, customerCoords } = req.body || {};
 
-      if (!customerAddress || typeof customerAddress !== 'string' || !customerAddress.trim()) {
+      if (!customerCoords && (!customerAddress || typeof customerAddress !== 'string' || !customerAddress.trim())) {
         return res.status(400).json({ error: 'Endereço do cliente não informado.' });
       }
 
@@ -838,28 +856,28 @@ async function startServer() {
         parsedCustomer.state = parsedStore.state || 'SP';
       }
 
-      const cacheKey = `v3:${cleanDiacritics(parsedStore.street)}_${parsedStore.number}_${cleanDiacritics(parsedStore.neighborhood)}_${cleanDiacritics(parsedStore.city)}|${cleanDiacritics(parsedCustomer.street)}_${parsedCustomer.number}_${cleanDiacritics(parsedCustomer.neighborhood)}_${cleanDiacritics(parsedCustomer.city)}`;
+      // 1. Resolve coordinates (prioritize direct coordinates passed from map / branch)
+      let storeGeo = storeCoords && typeof storeCoords.lat === 'number' && typeof storeCoords.lon === 'number'
+        ? { lat: storeCoords.lat, lon: storeCoords.lon, name: storeAddress || 'Loja', source: 'coords' }
+        : null;
 
-      // Check cache (valid for 24h, skip stale fallback entries)
-      const cached = distanceCache.get(cacheKey);
-      if (cached && Date.now() - cached.timestamp < 24 * 60 * 60 * 1000) {
-        return res.json({
-          success: true,
-          distanceKm: cached.distanceKm,
-          durationMin: cached.durationMin,
-          source: 'cache',
-        });
+      let destGeo = customerCoords && typeof customerCoords.lat === 'number' && typeof customerCoords.lon === 'number'
+        ? { lat: customerCoords.lat, lon: customerCoords.lon, name: customerAddress || 'Cliente', source: 'coords' }
+        : null;
+
+      if (!storeGeo) {
+        storeGeo = await geocodeAddress(parsedStore);
       }
-
-      // Geocode both endpoints
-      const [storeGeo, destGeo] = await Promise.all([
-        geocodeAddress(parsedStore),
-        geocodeAddress(parsedCustomer),
-      ]);
+      if (!destGeo) {
+        destGeo = await geocodeAddress(parsedCustomer);
+      }
 
       if (storeGeo && destGeo) {
         const [lon1, lat1] = [storeGeo.lon, storeGeo.lat];
         const [lon2, lat2] = [destGeo.lon, destGeo.lat];
+
+        // Direct geodesic distance (radial straight-line matching the concentric rings on the glass overlay)
+        const radialDist = Math.round(haversineDistance(lat1, lon1, lat2, lon2) * 10) / 10;
 
         // Try OSRM route calculation with bounds check (max 50km for local delivery)
         try {
@@ -869,14 +887,15 @@ async function startServer() {
             const osrmData: any = await osrmRes.json();
             if (osrmData?.routes && osrmData.routes.length > 0) {
               const route = osrmData.routes[0];
-              const distKm = Math.round((route.distance / 1000) * 10) / 10;
+              const routeDistKm = Math.round((route.distance / 1000) * 10) / 10;
               const durMin = Math.round(route.duration / 60);
 
-              if (distKm <= 50) {
-                distanceCache.set(cacheKey, { distanceKm: distKm, durationMin: durMin, timestamp: Date.now() });
+              if (routeDistKm <= 50) {
                 return res.json({
                   success: true,
-                  distanceKm: distKm,
+                  distanceKm: radialDist, // Radial distance for concentric glass rings matching!
+                  radialDistanceKm: radialDist,
+                  roadDistanceKm: routeDistKm,
                   durationMin: durMin,
                   source: 'osrm',
                   storeGeo,
@@ -890,21 +909,19 @@ async function startServer() {
         }
 
         // Fallback: Haversine with 1.38x road curvature factor
-        const directDist = haversineDistance(lat1, lon1, lat2, lon2);
-        const roadDist = Math.min(50, Math.round(directDist * 1.38 * 10) / 10);
+        const roadDist = Math.min(50, Math.round(radialDist * 1.38 * 10) / 10);
         const roadDur = Math.max(15, Math.round(roadDist * 2.2 + 8));
 
-        if (roadDist <= 50) {
-          distanceCache.set(cacheKey, { distanceKm: roadDist, durationMin: roadDur, timestamp: Date.now() });
-          return res.json({
-            success: true,
-            distanceKm: roadDist,
-            durationMin: roadDur,
-            source: 'haversine_road',
-            storeGeo,
-            destGeo,
-          });
-        }
+        return res.json({
+          success: true,
+          distanceKm: radialDist,
+          radialDistanceKm: radialDist,
+          roadDistanceKm: roadDist,
+          durationMin: roadDur,
+          source: 'haversine_radial',
+          storeGeo,
+          destGeo,
+        });
       }
 
       // Geographical fallback based on known Baixada Santista neighborhoods or distance

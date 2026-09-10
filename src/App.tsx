@@ -15,6 +15,7 @@ import { DeliveryView } from './components/DeliveryView';
 import { PdvPanelView } from './components/PdvPanelView';
 import { EntregadoresView } from './components/EntregadoresView';
 import { EntregadorPortalView } from './components/EntregadorPortalView';
+import { DeliveryRaiosView } from './components/DeliveryRaiosView';
 import { LoginView } from './components/LoginView';
 import { CustomerTrackingView } from './components/CustomerTrackingView';
 import { SystemPermission } from './types';
@@ -217,6 +218,7 @@ const MainAppContent: React.FC = () => {
     }
     if (['orders', 'pedidos'].includes(tab)) return hasPermission('orders');
     if (tab === 'entregador') return hasPermission('entregador');
+    if (['raios', 'raios-entrega'].includes(tab)) return hasPermission('raios') || hasPermission('settings') || hasPermission('delivery');
     if (['settings', 'configuracoes'].includes(tab)) return hasPermission('settings');
     if (['users', 'usuarios'].includes(tab)) return hasPermission('users');
     if (tab === 'manual') return hasPermission('manual');
@@ -255,6 +257,7 @@ const MainAppContent: React.FC = () => {
             {(activeTab === 'ingredients' || activeTab === 'ingredientes') && <ProductsView initialTab="ingredientes" />}
             {(activeTab === 'orders' || activeTab === 'pedidos') && <OrdersView />}
             {activeTab === 'entregador' && <EntregadoresView />}
+            {(activeTab === 'raios' || activeTab === 'raios-entrega') && <DeliveryRaiosView />}
             {(activeTab === 'settings' || activeTab === 'configuracoes') && <SettingsView />}
             {(activeTab === 'users' || activeTab === 'usuarios') && <UsersView />}
             {activeTab === 'manual' && <ManualView />}
