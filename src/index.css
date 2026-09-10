@@ -61,3 +61,21 @@
   background: #D1D1D1;
 }
 
+/* Proprietary Delivery Map Tile Enhancements */
+.proprietario-tiles {
+  filter: contrast(102%) saturate(108%);
+}
+
+.dark-radar-tiles {
+  filter: invert(95%) hue-rotate(185deg) brightness(85%) contrast(120%);
+}
+
+.glass-radar-container {
+  background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+  background-image: 
+    radial-gradient(circle at center, rgba(245, 158, 11, 0.12) 0%, transparent 65%),
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 100% 100%, 40px 40px, 40px 40px;
+}
+

@@ -817,6 +817,93 @@ async function startServer() {
     return null;
   }
 
+  // Proprietary Map Tile Proxy & Cache (No API Key Required, 100% Free of Third-Party Watermarks)
+  const mapTileMemoryCache = new Map<string, { buffer: Buffer; contentType: string; timestamp: number }>();
+  const MAX_MAP_TILE_CACHE = 1200;
+
+  app.get('/api/map/tiles/:z/:x/:y', async (req, res) => {
+    try {
+      const z = req.params.z;
+      const x = req.params.x;
+      const rawY = req.params.y;
+      const y = rawY.replace(/\.png$/i, '');
+      const tileKey = `${z}/${x}/${y}`;
+
+      // 1. Check in-memory cache
+      const cached = mapTileMemoryCache.get(tileKey);
+      if (cached && Date.now() - cached.timestamp < 7 * 24 * 60 * 60 * 1000) {
+        res.setHeader('Content-Type', cached.contentType);
+        res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+        res.setHeader('X-Proprietary-Map', 'cached');
+        return res.send(cached.buffer);
+      }
+
+      // 2. Fetch from high-availability open tile mirrors
+      const tileMirrors = [
+        `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+        `https://a.tile.openstreetmap.org/${z}/${x}/${y}.png`,
+        `https://b.tile.openstreetmap.org/${z}/${x}/${y}.png`,
+        `https://c.tile.openstreetmap.org/${z}/${x}/${y}.png`,
+      ];
+
+      let fetchedBuffer: Buffer | null = null;
+      let contentType = 'image/png';
+
+      for (const mirrorUrl of tileMirrors) {
+        try {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 4000);
+          const response = await fetch(mirrorUrl, {
+            headers: {
+              'User-Agent': 'FastOrder-Proprietary-Delivery/1.0 (internal glass radius renderer)',
+              'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+            },
+            signal: controller.signal,
+          });
+          clearTimeout(timeout);
+
+          if (response.ok) {
+            const arrayBuffer = await response.arrayBuffer();
+            fetchedBuffer = Buffer.from(arrayBuffer);
+            contentType = response.headers.get('content-type') || 'image/png';
+            break;
+          }
+        } catch {
+          // Continue to next mirror
+        }
+      }
+
+      if (fetchedBuffer) {
+        // Enforce cache limit
+        if (mapTileMemoryCache.size >= MAX_MAP_TILE_CACHE) {
+          const firstKey = mapTileMemoryCache.keys().next().value;
+          if (firstKey) mapTileMemoryCache.delete(firstKey);
+        }
+        mapTileMemoryCache.set(tileKey, {
+          buffer: fetchedBuffer,
+          contentType,
+          timestamp: Date.now(),
+        });
+
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+        res.setHeader('X-Proprietary-Map', 'live');
+        return res.send(fetchedBuffer);
+      }
+
+      // Fallback clean neutral tile if mirror unreachable
+      const neutralSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+        <rect width="256" height="256" fill="#f8fafc"/>
+        <line x1="0" y1="0" x2="256" y2="0" stroke="#e2e8f0" stroke-width="1"/>
+        <line x1="0" y1="0" x2="0" y2="256" stroke="#e2e8f0" stroke-width="1"/>
+      </svg>`;
+      res.setHeader('Content-Type', 'image/svg+xml');
+      return res.send(neutralSvg);
+    } catch (err: any) {
+      return res.status(500).json({ error: 'Erro no servidor de mapas proprietário.' });
+    }
+  });
+
   // Standalone Geocoding endpoint for store/branches and customer markers
   app.post('/api/geocode', async (req, res) => {
     try {

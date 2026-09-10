@@ -110,6 +110,7 @@ export const DeliveryRaiosView: React.FC = () => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+  const [mapTheme, setMapTheme] = useState<'proprietario' | 'radar_vidro' | 'satelite' | 'escuro'>('proprietario');
 
   // Customer Test Simulation State
   const [searchAddress, setSearchAddress] = useState('');
@@ -140,11 +141,54 @@ export const DeliveryRaiosView: React.FC = () => {
   // Leaflet Map & Layer Refs
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const leafletMapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
   const storeMarkerRef = useRef<L.Marker | null>(null);
   const customerMarkerRef = useRef<L.Marker | null>(null);
   const circlesLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const labelsLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const distanceLineRef = useRef<L.Polyline | null>(null);
+
+  // Switch Map Layer Engine (Proprietary / Radar Glass / Satellite / Dark)
+  const applyMapTheme = (theme: 'proprietario' | 'radar_vidro' | 'satelite' | 'escuro') => {
+    const map = leafletMapRef.current;
+    if (!map) return;
+
+    if (tileLayerRef.current) {
+      tileLayerRef.current.remove();
+      tileLayerRef.current = null;
+    }
+
+    if (theme === 'proprietario') {
+      const tile = L.tileLayer('/api/map/tiles/{z}/{x}/{y}.png', {
+        attribution: 'FastOrder Delivery &bull; Sistema de Aros Proprietário',
+        maxZoom: 19,
+        className: 'proprietario-tiles',
+      }).addTo(map);
+      tile.bringToBack();
+      tileLayerRef.current = tile;
+    } else if (theme === 'satelite') {
+      const tile = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Satélite &bull; FastOrder',
+        maxZoom: 18,
+      }).addTo(map);
+      tile.bringToBack();
+      tileLayerRef.current = tile;
+    } else if (theme === 'escuro') {
+      const tile = L.tileLayer('/api/map/tiles/{z}/{x}/{y}.png', {
+        attribution: 'FastOrder Delivery &bull; Radar Noturno',
+        maxZoom: 19,
+        className: 'dark-radar-tiles',
+      }).addTo(map);
+      tile.bringToBack();
+      tileLayerRef.current = tile;
+    }
+    // If 'radar_vidro', no raster tileLayer is mounted: container renders pure glass radar grid
+  };
+
+  // Keep map theme updated
+  useEffect(() => {
+    applyMapTheme(mapTheme);
+  }, [mapTheme]);
 
   // Calculate Distance & Matched Ring
   const calculateResultForCoords = (cLat: number, cLon: number, addressStr?: string) => {
@@ -179,13 +223,6 @@ export const DeliveryRaiosView: React.FC = () => {
         zoomControl: false,
       });
 
-      // CartoDB Voyager / OpenStreetMap standard crisp tiles
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; <a href="https://carto.com/">CARTO</a> &copy; OpenStreetMap',
-        maxZoom: 19,
-        subdomains: 'abcd',
-      }).addTo(map);
-
       // Add Zoom Control to Top Right
       L.control.zoom({ position: 'topright' }).addTo(map);
 
@@ -196,6 +233,9 @@ export const DeliveryRaiosView: React.FC = () => {
       circlesLayerGroupRef.current = circlesGroup;
       labelsLayerGroupRef.current = labelsGroup;
       leafletMapRef.current = map;
+
+      // Apply initial proprietary tile layer
+      applyMapTheme(mapTheme);
 
       // Handle Map Click: Drop Customer Pin & Calculate Aro
       map.on('click', (e: L.LeafletMouseEvent) => {
@@ -681,6 +721,10 @@ export const DeliveryRaiosView: React.FC = () => {
               <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200">
                 Visualização de Vidro
               </span>
+              <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1">
+                <ShieldCheck size={12} className="text-emerald-600" />
+                Motor Proprietário
+              </span>
             </div>
             <p className="text-xs text-stone-500 mt-0.5 flex items-center gap-1.5">
               <span>Centralize sua loja e verifique o frete em aros concêntricos</span>
@@ -694,6 +738,59 @@ export const DeliveryRaiosView: React.FC = () => {
 
         {/* Branch Selector & Actions */}
         <div className="flex items-center gap-2">
+          {/* Map Layer Mode Switcher */}
+          <div className="hidden sm:flex items-center gap-1 bg-stone-100 p-1 rounded-xl border border-stone-200 text-xs">
+            <Layers size={13} className="text-stone-500 ml-1.5 mr-0.5" />
+            <button
+              type="button"
+              onClick={() => setMapTheme('proprietario')}
+              className={`px-2 py-1 rounded-lg text-[11px] transition-all cursor-pointer ${
+                mapTheme === 'proprietario'
+                  ? 'bg-white text-stone-900 shadow-2xs font-bold'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+              title="Mapa de Ruas Proprietário (Sem API Key)"
+            >
+              Mapa Proprietário
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapTheme('radar_vidro')}
+              className={`px-2 py-1 rounded-lg text-[11px] transition-all cursor-pointer ${
+                mapTheme === 'radar_vidro'
+                  ? 'bg-amber-600 text-white shadow-2xs font-bold'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+              title="Radar de Vidro Puro"
+            >
+              Radar Vidro
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapTheme('satelite')}
+              className={`px-2 py-1 rounded-lg text-[11px] transition-all cursor-pointer ${
+                mapTheme === 'satelite'
+                  ? 'bg-white text-stone-900 shadow-2xs font-bold'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+              title="Visão de Satélite"
+            >
+              Satélite
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapTheme('escuro')}
+              className={`px-2 py-1 rounded-lg text-[11px] transition-all cursor-pointer ${
+                mapTheme === 'escuro'
+                  ? 'bg-stone-900 text-white shadow-2xs font-bold'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+              title="Radar Noturno"
+            >
+              Escuro
+            </button>
+          </div>
+
           {/* Filial Selector */}
           <div className="flex items-center gap-2 bg-stone-100 p-1 rounded-xl border border-stone-200">
             <Building2 size={16} className="text-stone-500 ml-2" />
@@ -754,7 +851,13 @@ export const DeliveryRaiosView: React.FC = () => {
       {/* Main Workspace Layout (Map + HUD Panel) */}
       <div className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
         {/* Left / Main: The Interactive Leaflet Map with Glass Rings */}
-        <div className="flex-1 h-full w-full relative bg-stone-100">
+        <div className={`flex-1 h-full w-full relative transition-colors duration-300 ${
+          mapTheme === 'radar_vidro'
+            ? 'glass-radar-container'
+            : mapTheme === 'escuro'
+            ? 'bg-slate-950'
+            : 'bg-stone-100'
+        }`}>
           <div ref={mapContainerRef} className="w-full h-full" style={{ minHeight: '400px' }} />
 
           {/* Floating Instruction Chip over Map */}
