@@ -533,88 +533,294 @@ async function startServer() {
     return /^(?:rua|r\b|r\.|avenida|av\b|av\.|alameda|al\b|al\.|travessa|trav\b|trav\.|praca|praça|prc\b|rodovia|rod\b|rod\.|estrada|estr\b|estr\.|largo|lrg\b|est\b)/i.test(norm);
   }
 
-  // Comprehensive Brazilian Address parser to extract City, State, Neighborhood, Number & CEP dynamically
-  function parseLocationComponents(rawAddress: string) {
-    if (!rawAddress || typeof rawAddress !== 'string' || !rawAddress.trim()) {
-      return {
-        raw: '',
-        street: '',
-        number: 0,
-        neighborhood: '',
-        city: '',
-        state: '',
-        cep: '',
-      };
-    }
-
-    const clean = rawAddress.trim();
-
-    // 1. CEP match (\d{5}-\d{3} or \d{8})
-    const cepMatch = clean.match(/\b(\d{5})[-\s]?(\d{3})\b/);
-    const cep = cepMatch ? `${cepMatch[1]}-${cepMatch[2]}` : '';
-
-    // 2. State (UF) match (e.g. "- SP", ", RJ", "/ MG", " PR")
-    let state = '';
-    const validUFs = [
-      'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA',
-      'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN',
-      'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'
-    ];
-    const ufMatch = clean.match(/(?:[-–—,/]|\b)\s*([A-Za-z]{2})\s*(?:,\s*\d{5}|\s*-\s*\d{5}|$|\s*Brasil)/i);
-    if (ufMatch && validUFs.includes(ufMatch[1].toUpperCase())) {
-      state = ufMatch[1].toUpperCase();
-    }
-
-    // 3. Extract City directly from "..., <City> - <UF>" or "..., <City>/<UF>"
-    let city = '';
-    const cityUfMatch = clean.match(/[-–—,]\s*([^,-–—\d]+?)\s*[-–—/]\s*[A-Za-z]{2}\b/i);
-    if (cityUfMatch) {
-      const cand = cityUfMatch[1].trim();
-      if (cand && cand.length >= 2 && !isStreetPrefix(cand)) {
-        city = cand;
-      }
-    }
-
-    // Fallback: If no "City - UF", split by delimiters, but filter out street names & numbers
-    if (!city) {
-      const parts = clean.split(/[-–—,]/).map(p => p.trim()).filter(Boolean);
-      if (parts.length >= 2) {
-        for (let i = parts.length - 1; i >= 0; i--) {
-          const p = parts[i].replace(/\d{5}.*$/, '').replace(/^[A-Z]{2}$/i, '').trim();
-          if (p.length >= 3 && !/^\d+$/.test(p) && !/brasil/i.test(p) && !isStreetPrefix(p)) {
-            city = p;
-            break;
-          }
-        }
-      }
-    }
-
-    // 4. Street number
-    const numMatch = clean.match(/\b(\d{1,6})\b/);
-    const number = numMatch ? parseInt(numMatch[1], 10) : 0;
-
-    return {
-      raw: clean,
-      street: clean.split(/[,-–—]/)[0]?.trim() || '',
-      number,
-      neighborhood: '',
-      city: city || '',
-      state: state || '',
-      cep,
-    };
+  function isNeighborhoodOrPrefix(str: string) {
+    const norm = (str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+    if (isStreetPrefix(norm)) return true;
+    return /^(?:vila|v\b|v\.|jardim|jd\b|jd\.|bairro|b\b|centro|parque|pq\b|pq\.|balneario|baln\b|praia|morro|alto|altos|chacara|ch\b|fazenda|estancia|reserva|residencial|res\b|condominio|cond\b|setor|st\b|zona|gleba|loteamento|recanto|sitio|nucleo|distrito|est\b|florida|mirim)/i.test(norm);
   }
+
+  // Known neighborhood coordinate map for Baixada Santista (Mongaguá, Praia Grande, Itanhaém)
+  const KNOWN_NEIGHBORHOOD_COORDS: Record<string, { lat: number; lon: number }> = {
+    // Mongaguá (from North/East boundary to South/West boundary):
+    'solemar': { lat: -24.0850, lon: -46.6020 },
+    'pedreira': { lat: -24.0910, lon: -46.6180 },
+    'centro': { lat: -24.0935, lon: -46.6245 },
+    'vila oceanopolis': { lat: -24.0960, lon: -46.6320 },
+    'oceanopolis': { lat: -24.0960, lon: -46.6320 },
+    'vera cruz': { lat: -24.1020, lon: -46.6450 },
+    'vila seabra': { lat: -24.10495, lon: -46.65934 },
+    'jardim praia grande': { lat: -24.10495, lon: -46.65934 },
+    'vila sao paulo': { lat: -24.1060, lon: -46.6630 },
+    'vila atlantica': { lat: -24.1080, lon: -46.6670 },
+    'jussara': { lat: -24.1100, lon: -46.6700 },
+    'itaoca': { lat: -24.1130, lon: -46.6780 },
+    'santa eugenia': { lat: -24.1150, lon: -46.6810 },
+    'agenor de campos': { lat: -24.1180, lon: -46.6850 },
+    'balneario america': { lat: -24.1250, lon: -46.6950 },
+    'america': { lat: -24.1250, lon: -46.6950 },
+    'balneario itaguai': { lat: -24.1300, lon: -46.7020 },
+    'itaguai': { lat: -24.1300, lon: -46.7020 },
+    'florida mirim': { lat: -24.1330, lon: -46.7063 },
+    'balneario florida': { lat: -24.1350, lon: -46.7100 },
+    'regina maria': { lat: -24.1380, lon: -46.7150 },
+    'aguapeu': { lat: -24.1420, lon: -46.7250 },
+    'balneario mar azul': { lat: -24.1450, lon: -46.7300 },
+    'mar azul': { lat: -24.1450, lon: -46.7300 },
+    // Praia Grande
+    'canto do forte': { lat: -24.0150, lon: -46.4050 },
+    'boqueirao': { lat: -24.0100, lon: -46.4150 },
+    'guilhermina': { lat: -24.0180, lon: -46.4300 },
+    'aviacao': { lat: -24.0220, lon: -46.4450 },
+    'tupi': { lat: -24.0280, lon: -46.4600 },
+    'ocian': { lat: -24.0350, lon: -46.4800 },
+    'mirim': { lat: -24.0450, lon: -46.5100 },
+    'maracana': { lat: -24.0550, lon: -46.5350 },
+    'caicara': { lat: -24.0620, lon: -46.5550 },
+    'real': { lat: -24.0720, lon: -46.5750 },
+    // Itanhaém
+    'suarao': { lat: -24.1550, lon: -46.7550 },
+    'belas artes': { lat: -24.1900, lon: -46.8050 },
+    'cibratel': { lat: -24.1980, lon: -46.8200 },
+  };
 
   function cleanDiacritics(str: string) {
     return (str || '')
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
+      .toLowerCase()
+      .trim();
+  }
+
+  function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
+    const R = 6371; // km
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos((lat1 * Math.PI) / 180) *
+        Math.cos((lat2 * Math.PI) / 180) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+  }
+
+  function findKnownCoord(text: string) {
+    const norm = cleanDiacritics(text);
+    if (!norm) return null;
+    for (const [name, coord] of Object.entries(KNOWN_NEIGHBORHOOD_COORDS)) {
+      if (norm.includes(name)) return coord;
+    }
+    return null;
+  }
+
+  // Comprehensive Brazilian Address parser to extract City, State, Neighborhood, Number & CEP dynamically
+  function parseLocationComponents(
+    rawAddress: string,
+    details?: { rua?: string; numero?: string; bairro?: string; cidade?: string; cep?: string; uf?: string }
+  ) {
+    const d = details || {};
+    let street = (d.rua || '').trim();
+    let number = parseInt((d.numero || '').replace(/\D/g, ''), 10) || 0;
+    let neighborhood = (d.bairro || '').trim();
+    let city = (d.cidade || '').trim();
+    let state = (d.uf || '').trim().toUpperCase();
+    let cep = (d.cep || '').trim();
+
+    const rawClean = (rawAddress || '').trim();
+    const clean = rawClean
+      .replace(/\(.*?\)/g, '')
+      .replace(/[\/]/g, ' - ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!cep) {
+      const cepMatch = clean.match(/\b(\d{5})[-\s]?(\d{3})\b/);
+      if (cepMatch) cep = `${cepMatch[1]}-${cepMatch[2]}`;
+    }
+
+    if (!number) {
+      const numMatch = clean.match(/\b(\d{1,6})\b/);
+      if (numMatch) number = parseInt(numMatch[1], 10);
+    }
+
+    const cleanLower = clean.toLowerCase();
+    if (!city) {
+      if (cleanLower.includes('mongagua') || cleanLower.includes('mongaguá')) city = 'Mongaguá';
+      else if (cleanLower.includes('praia grande')) city = 'Praia Grande';
+      else if (cleanLower.includes('itanhaem') || cleanLower.includes('itanhaém')) city = 'Itanhaém';
+      else if (cleanLower.includes('santos')) city = 'Santos';
+      else if (cleanLower.includes('sao vicente') || cleanLower.includes('são vicente')) city = 'São Vicente';
+      else {
+        const cityUfMatch = clean.match(/[-–—,]\s*([^,-–—\d]+?)\s*[-–—/]\s*[A-Za-z]{2}\b/i);
+        if (cityUfMatch) {
+          const cand = cityUfMatch[1].trim();
+          if (cand && cand.length >= 2 && !isNeighborhoodOrPrefix(cand)) city = cand;
+        }
+      }
+    }
+
+    const validUFs = [
+      'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA',
+      'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN',
+      'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'
+    ];
+    if (!state) {
+      const ufMatch = clean.match(/(?:[-–—,/]|\b)\s*([A-Za-z]{2})\s*(?:,\s*\d{5}|\s*-\s*\d{5}|$|\s*Brasil)/i);
+      if (ufMatch && validUFs.includes(ufMatch[1].toUpperCase())) {
+        state = ufMatch[1].toUpperCase();
+      }
+    }
+
+    const segments = clean.split(/[-–—,]/).map((s) => s.trim()).filter(Boolean);
+    if (!street && segments.length > 0) {
+      street = segments[0].replace(/\b\d{1,6}\b/g, '').trim();
+    }
+
+    if (!neighborhood && segments.length > 1) {
+      for (let i = 1; i < segments.length; i++) {
+        const s = segments[i].toLowerCase();
+        if (
+          (city && (s === city.toLowerCase() || s.includes(city.toLowerCase()))) ||
+          (state && s === state.toLowerCase()) ||
+          s === 'brasil' ||
+          /^\d+$/.test(s) ||
+          /^\d{5}-?\d{3}$/.test(s)
+        ) {
+          continue;
+        }
+        neighborhood = segments[i];
+        break;
+      }
+    }
+
+    return {
+      raw: rawClean,
+      street: street || rawClean.split(/[,-–—]/)[0]?.trim() || '',
+      number,
+      neighborhood,
+      city: city || 'Mongaguá',
+      state: state || 'SP',
+      cep,
+    };
+  }
+
+  // Multi-tier geocoding candidate engine
+  async function geocodeAddress(parsed: ReturnType<typeof parseLocationComponents>) {
+    const { street, number, neighborhood, city, state, cep, raw } = parsed;
+    const queries: string[] = [];
+
+    // Build candidates from highest specificity to broad
+    if (street && number && neighborhood) {
+      queries.push(`${street} ${number}, ${neighborhood}, ${city} - ${state}`);
+    }
+    if (street && number) {
+      queries.push(`${street} ${number}, ${city} - ${state}`);
+    }
+    if (street && neighborhood) {
+      queries.push(`${street}, ${neighborhood}, ${city} - ${state}`);
+    }
+    if (street) {
+      queries.push(`${street}, ${city} - ${state}`);
+    }
+    if (neighborhood) {
+      queries.push(`${neighborhood}, ${city} - ${state}`);
+    }
+    if (cep) {
+      queries.push(`${cep}, Brasil`);
+    }
+
+    const streetNorm = cleanDiacritics(street);
+
+    // 1. If we have a street and number, Nominatim has exceptional accuracy for Brazilian house numbers
+    if (street && number) {
+      const nomCandidate = queries[0] || queries[1] || `${street} ${number}, ${city}, ${state}`;
+      try {
+        const nomUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(nomCandidate + ', Brasil')}&format=json&limit=1`;
+        const nomRes = await fetch(nomUrl, { headers: { 'User-Agent': 'FastOrderDeliveryMongagua/2.0' } });
+        if (nomRes.ok) {
+          const nomData: any = await nomRes.json();
+          if (nomData && nomData.length > 0 && nomData[0].lat && nomData[0].lon) {
+            return {
+              lon: parseFloat(nomData[0].lon),
+              lat: parseFloat(nomData[0].lat),
+              name: nomData[0].display_name || '',
+              source: 'nominatim',
+              matchedQuery: nomCandidate,
+            };
+          }
+        }
+      } catch {
+        // continue
+      }
+    }
+
+    // 2. Try Photon on candidates with intelligent street matching
+    for (const q of queries) {
+      try {
+        const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5`;
+        const res = await fetch(url, { headers: { 'User-Agent': 'FastOrderDelivery/2.0' } });
+        if (res.ok) {
+          const data: any = await res.json();
+          if (data?.features && data.features.length > 0) {
+            const features = data.features;
+            // Prioritize features that match the street name over generic townhalls/courthouses
+            const match = features.find((f: any) => {
+              const fName = cleanDiacritics(f.properties?.name || '');
+              const fStreet = cleanDiacritics(f.properties?.street || '');
+              return streetNorm && (fName.includes(streetNorm) || fStreet.includes(streetNorm));
+            }) || features.find((f: any) => {
+              const osmVal = f.properties?.osm_value;
+              return osmVal !== 'townhall' && osmVal !== 'courthouse' && osmVal !== 'social_facility';
+            }) || features[0];
+
+            const coords = match?.geometry?.coordinates as [number, number];
+            if (coords && coords.length === 2) {
+              return { lon: coords[0], lat: coords[1], name: match.properties?.name || '', source: 'photon', matchedQuery: q };
+            }
+          }
+        }
+      } catch {
+        // continue to next candidate
+      }
+    }
+
+    // 3. Try Nominatim on street or neighborhood
+    const fallbackCandidate = queries[2] || queries[3] || `${street || neighborhood}, ${city} - ${state}`;
+    if (fallbackCandidate) {
+      try {
+        const nomUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(fallbackCandidate + ', Brasil')}&format=json&limit=1`;
+        const nomRes = await fetch(nomUrl, { headers: { 'User-Agent': 'FastOrderDeliveryMongagua/2.0' } });
+        if (nomRes.ok) {
+          const nomData: any = await nomRes.json();
+          if (nomData && nomData.length > 0 && nomData[0].lat && nomData[0].lon) {
+            return {
+              lon: parseFloat(nomData[0].lon),
+              lat: parseFloat(nomData[0].lat),
+              name: nomData[0].display_name || '',
+              source: 'nominatim',
+              matchedQuery: fallbackCandidate,
+            };
+          }
+        }
+      } catch {
+        // continue
+      }
+    }
+
+    // 4. Fallback: Local known coordinates dictionary (Guarantees zero-failure for local neighborhoods)
+    const known = findKnownCoord(neighborhood) || findKnownCoord(street) || findKnownCoord(raw);
+    if (known) {
+      return { lon: known.lon, lat: known.lat, name: neighborhood || street, source: 'known_neighborhood', matchedQuery: raw };
+    }
+
+    return null;
   }
 
   // API Endpoint to accurately calculate delivery distance & time
   app.post('/api/delivery/calculate-distance', async (req, res) => {
     try {
-      const { storeAddress, customerAddress } = req.body || {};
+      const { storeAddress, customerAddress, customerDetails } = req.body || {};
 
       if (!customerAddress || typeof customerAddress !== 'string' || !customerAddress.trim()) {
         return res.status(400).json({ error: 'Endereço do cliente não informado.' });
@@ -622,20 +828,19 @@ async function startServer() {
 
       // Parse store location dynamically from operator registration in settings
       const parsedStore = parseLocationComponents(storeAddress);
-      const parsedCustomer = parseLocationComponents(customerAddress);
+      const parsedCustomer = parseLocationComponents(customerAddress, customerDetails);
 
-      const storeCity = parsedStore.city || 'Mongaguá';
-      const storeState = parsedStore.state || 'SP';
+      // Default customer city to store city if not provided
+      if (!parsedCustomer.city || parsedCustomer.city === 'Mongaguá') {
+        parsedCustomer.city = parsedStore.city || 'Mongaguá';
+      }
+      if (!parsedCustomer.state) {
+        parsedCustomer.state = parsedStore.state || 'SP';
+      }
 
-      const customerCity = parsedCustomer.city || storeCity;
-      const customerState = parsedCustomer.state || storeState;
+      const cacheKey = `v3:${cleanDiacritics(parsedStore.street)}_${parsedStore.number}_${cleanDiacritics(parsedStore.neighborhood)}_${cleanDiacritics(parsedStore.city)}|${cleanDiacritics(parsedCustomer.street)}_${parsedCustomer.number}_${cleanDiacritics(parsedCustomer.neighborhood)}_${cleanDiacritics(parsedCustomer.city)}`;
 
-      const cleanStore = parsedStore.raw || `${storeCity} - ${storeState}`;
-      const cleanDest = parsedCustomer.raw;
-
-      const cacheKey = `${cleanStore.toLowerCase()}|${cleanDest.toLowerCase()}`;
-
-      // Check cache (valid for 24h)
+      // Check cache (valid for 24h, skip stale fallback entries)
       const cached = distanceCache.get(cacheKey);
       if (cached && Date.now() - cached.timestamp < 24 * 60 * 60 * 1000) {
         return res.json({
@@ -646,63 +851,15 @@ async function startServer() {
         });
       }
 
-      // Geocoding helper with robust validation
-      async function geocode(query: string, cityContext: string, stateContext: string) {
-        try {
-          const cleanQuery = query.replace(/,\s*Brasil\b/i, '').trim();
-          const targetQ = cityContext && !cleanDiacritics(cleanQuery).includes(cleanDiacritics(cityContext))
-            ? `${cleanQuery}, ${cityContext} - ${stateContext}`
-            : cleanQuery;
-
-          const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(targetQ)}&limit=5`;
-          const fetchRes = await fetch(url, { headers: { 'User-Agent': 'FastOrderDelivery/1.0' } });
-          if (fetchRes.ok) {
-            const data: any = await fetchRes.json();
-            if (data?.features && data.features.length > 0) {
-              const features = data.features;
-              const match = features.find((f: any) => {
-                const fCity = cleanDiacritics(f.properties?.city || f.properties?.county || f.properties?.state || '');
-                const targetCity = cleanDiacritics(cityContext);
-                return targetCity ? fCity.includes(targetCity) : true;
-              }) || features[0];
-
-              if (match?.geometry?.coordinates) {
-                return {
-                  coords: match.geometry.coordinates as [number, number], // [lon, lat]
-                  name: match.properties?.name || match.properties?.street || '',
-                  city: match.properties?.city || match.properties?.county || '',
-                };
-              }
-            }
-          }
-        } catch (err: any) {
-          console.warn('Geocoding error for query:', query, err?.message);
-        }
-        return null;
-      }
-
+      // Geocode both endpoints
       const [storeGeo, destGeo] = await Promise.all([
-        geocode(cleanStore, storeCity, storeState),
-        geocode(cleanDest, customerCity, customerState),
+        geocodeAddress(parsedStore),
+        geocodeAddress(parsedCustomer),
       ]);
 
-      function haversineDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
-        const R = 6371; // km
-        const dLat = ((lat2 - lat1) * Math.PI) / 180;
-        const dLon = ((lon2 - lon1) * Math.PI) / 180;
-        const a =
-          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-          Math.cos((lat1 * Math.PI) / 180) *
-            Math.cos((lat2 * Math.PI) / 180) *
-            Math.sin(dLon / 2) *
-            Math.sin(dLon / 2);
-        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        return R * c;
-      }
-
       if (storeGeo && destGeo) {
-        const [lon1, lat1] = storeGeo.coords;
-        const [lon2, lat2] = destGeo.coords;
+        const [lon1, lat1] = [storeGeo.lon, storeGeo.lat];
+        const [lon2, lat2] = [destGeo.lon, destGeo.lat];
 
         // Try OSRM route calculation with bounds check (max 50km for local delivery)
         try {
@@ -722,6 +879,8 @@ async function startServer() {
                   distanceKm: distKm,
                   durationMin: durMin,
                   source: 'osrm',
+                  storeGeo,
+                  destGeo,
                 });
               }
             }
@@ -730,41 +889,61 @@ async function startServer() {
           console.warn('OSRM error, using Haversine fallback:', osrmErr?.message);
         }
 
-        // Fallback: Haversine with 1.25x road curvature factor, bounded <= 50km
+        // Fallback: Haversine with 1.38x road curvature factor
         const directDist = haversineDistance(lat1, lon1, lat2, lon2);
-        const roadDist = Math.min(50, Math.round(directDist * 1.25 * 10) / 10);
+        const roadDist = Math.min(50, Math.round(directDist * 1.38 * 10) / 10);
         const roadDur = Math.max(15, Math.round(roadDist * 2.2 + 8));
 
-        if (roadDist <= 50 && directDist < 50) {
+        if (roadDist <= 50) {
           distanceCache.set(cacheKey, { distanceKm: roadDist, durationMin: roadDur, timestamp: Date.now() });
           return res.json({
             success: true,
             distanceKm: roadDist,
             durationMin: roadDur,
             source: 'haversine_road',
+            storeGeo,
+            destGeo,
           });
         }
       }
 
-      // Dynamic distance fallback relative to parsed store address & customer input
+      // Geographical fallback based on known Baixada Santista neighborhoods or distance
+      const storeCoord = findKnownCoord(parsedStore.neighborhood) || findKnownCoord(parsedStore.raw) || KNOWN_NEIGHBORHOOD_COORDS['vila seabra'];
+      const custCoord = findKnownCoord(parsedCustomer.neighborhood) || findKnownCoord(parsedCustomer.raw) || findKnownCoord(parsedCustomer.street);
+
+      if (storeCoord && custCoord) {
+        const directDist = haversineDistance(storeCoord.lat, storeCoord.lon, custCoord.lat, custCoord.lon);
+        const roadDist = Math.round(directDist * 1.38 * 10) / 10;
+        const roadDur = Math.max(15, Math.round(roadDist * 2.2 + 8));
+        return res.json({
+          success: true,
+          distanceKm: roadDist,
+          durationMin: roadDur,
+          source: 'neighborhood_projection',
+        });
+      }
+
+      // Fallback relative to city boundaries
+      const storeC = cleanDiacritics(parsedStore.city || 'mongagua');
+      const custC = cleanDiacritics(parsedCustomer.city || 'mongagua');
+      const storeSt = cleanDiacritics(parsedStore.state || 'sp');
+      const custSt = cleanDiacritics(parsedCustomer.state || 'sp');
+
       let fallbackDist = 3.5;
-      if (parsedCustomer.city && parsedStore.city && cleanDiacritics(parsedCustomer.city) !== cleanDiacritics(parsedStore.city)) {
+      if (storeSt && custSt && storeSt !== custSt) {
+        fallbackDist = 25.0;
+      } else if (storeC !== custC && !storeC.includes(custC) && !custC.includes(storeC)) {
         fallbackDist = 18.0;
-      } else if (parsedCustomer.number > 8000) {
-        fallbackDist = 6.3;
-      } else if (parsedCustomer.number > 4000) {
-        fallbackDist = 4.5;
-      } else if (parsedCustomer.number > 1500) {
-        fallbackDist = 2.8;
       } else {
-        fallbackDist = 2.0;
+        // Local area distance estimation
+        fallbackDist = 4.0;
       }
 
       return res.json({
         success: true,
         distanceKm: fallbackDist,
         durationMin: Math.max(20, Math.round(fallbackDist * 2.5 + 10)),
-        source: 'dynamic_fallback',
+        source: 'city_boundary_fallback',
       });
     } catch (error: any) {
       console.error('Server error calculating delivery distance:', error);

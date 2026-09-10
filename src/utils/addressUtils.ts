@@ -73,19 +73,49 @@ export function isStreetPrefix(str: string) {
   return /^(?:rua|r\b|r\.|avenida|av\b|av\.|alameda|al\b|al\.|travessa|trav\b|trav\.|praca|praça|prc\b|rodovia|rod\b|rod\.|estrada|estr\b|estr\.|largo|lrg\b|est\b)/i.test(norm);
 }
 
+export function isNeighborhoodOrPrefix(str: string) {
+  const norm = (str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  if (isStreetPrefix(norm)) return true;
+  return /^(?:vila|v\b|v\.|jardim|jd\b|jd\.|bairro|b\b|centro|parque|pq\b|pq\.|balneario|baln\b|praia|morro|alto|altos|chacara|ch\b|fazenda|estancia|reserva|residencial|res\b|condominio|cond\b|setor|st\b|zona|gleba|loteamento|recanto|sitio|nucleo|distrito|est\b|florida|mirim)/i.test(norm);
+}
+
 export function extractAddressCityAndState(raw: string) {
-  if (!raw) return { city: '', state: 'SP' };
+  if (!raw) return { city: 'mongagua', state: 'SP' };
   const clean = raw.trim();
 
   let state = 'SP';
+  const validUFs = [
+    'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA',
+    'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN',
+    'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'
+  ];
   const ufMatch = clean.match(/(?:[-–—,/]|\b)\s*([A-Za-z]{2})\s*(?:,\s*\d{5}|\s*-\s*\d{5}|$|\s*Brasil)/i);
-  if (ufMatch) state = ufMatch[1].toUpperCase();
+  if (ufMatch && validUFs.includes(ufMatch[1].toUpperCase())) {
+    state = ufMatch[1].toUpperCase();
+  }
 
   let city = '';
   const cityUfMatch = clean.match(/[-–—,]\s*([^,-–—\d]+?)\s*[-–—/]\s*[A-Za-z]{2}\b/i);
   if (cityUfMatch) {
     const cand = cityUfMatch[1].trim();
-    if (cand && cand.length >= 2 && !isStreetPrefix(cand)) city = cand;
+    if (cand && cand.length >= 2 && !isNeighborhoodOrPrefix(cand)) {
+      city = cand;
+    }
+  }
+
+  const cleanLower = clean.toLowerCase();
+  if (!city) {
+    if (cleanLower.includes('mongagua') || cleanLower.includes('mongaguá')) {
+      city = 'Mongaguá';
+    } else if (cleanLower.includes('praia grande')) {
+      city = 'Praia Grande';
+    } else if (cleanLower.includes('itanhaem') || cleanLower.includes('itanhaém')) {
+      city = 'Itanhaém';
+    } else if (cleanLower.includes('santos')) {
+      city = 'Santos';
+    } else if (cleanLower.includes('sao vicente') || cleanLower.includes('são vicente')) {
+      city = 'São Vicente';
+    }
   }
 
   if (!city) {
@@ -93,7 +123,7 @@ export function extractAddressCityAndState(raw: string) {
     if (parts.length >= 2) {
       for (let i = parts.length - 1; i >= 0; i--) {
         const p = parts[i].replace(/\d{5}.*$/, '').replace(/^[A-Z]{2}$/i, '').trim();
-        if (p.length >= 3 && !/^\d+$/.test(p) && !/brasil/i.test(p) && !isStreetPrefix(p)) {
+        if (p.length >= 3 && !/^\d+$/.test(p) && !/brasil/i.test(p) && !isNeighborhoodOrPrefix(p)) {
           city = p;
           break;
         }
@@ -101,7 +131,7 @@ export function extractAddressCityAndState(raw: string) {
     }
   }
 
-  return { city: city.toLowerCase(), state };
+  return { city: (city || 'mongagua').toLowerCase(), state };
 }
 
 /**
@@ -263,6 +293,76 @@ export function getGoogleMapsAddressQuery(endereco?: {
   return parts.join(', ');
 }
 
+// Known neighborhood coordinate map for Baixada Santista (Mongaguá, Praia Grande, Itanhaém)
+export const KNOWN_NEIGHBORHOOD_COORDS: Record<string, { lat: number; lon: number }> = {
+  'solemar': { lat: -24.0850, lon: -46.6020 },
+  'pedreira': { lat: -24.0910, lon: -46.6180 },
+  'centro': { lat: -24.0935, lon: -46.6245 },
+  'vila oceanopolis': { lat: -24.0960, lon: -46.6320 },
+  'oceanopolis': { lat: -24.0960, lon: -46.6320 },
+  'vera cruz': { lat: -24.1020, lon: -46.6450 },
+  'vila seabra': { lat: -24.10495, lon: -46.65934 },
+  'jardim praia grande': { lat: -24.10495, lon: -46.65934 },
+  'vila sao paulo': { lat: -24.1060, lon: -46.6630 },
+  'vila atlantica': { lat: -24.1080, lon: -46.6670 },
+  'jussara': { lat: -24.1100, lon: -46.6700 },
+  'itaoca': { lat: -24.1130, lon: -46.6780 },
+  'santa eugenia': { lat: -24.1150, lon: -46.6810 },
+  'agenor de campos': { lat: -24.1180, lon: -46.6850 },
+  'balneario america': { lat: -24.1250, lon: -46.6950 },
+  'america': { lat: -24.1250, lon: -46.6950 },
+  'balneario itaguai': { lat: -24.1300, lon: -46.7020 },
+  'itaguai': { lat: -24.1300, lon: -46.7020 },
+  'florida mirim': { lat: -24.1330, lon: -46.7063 },
+  'balneario florida': { lat: -24.1350, lon: -46.7100 },
+  'regina maria': { lat: -24.1380, lon: -46.7150 },
+  'aguapeu': { lat: -24.1420, lon: -46.7250 },
+  'balneario mar azul': { lat: -24.1450, lon: -46.7300 },
+  'mar azul': { lat: -24.1450, lon: -46.7300 },
+  // Praia Grande
+  'canto do forte': { lat: -24.0150, lon: -46.4050 },
+  'boqueirao': { lat: -24.0100, lon: -46.4150 },
+  'guilhermina': { lat: -24.0180, lon: -46.4300 },
+  'aviacao': { lat: -24.0220, lon: -46.4450 },
+  'tupi': { lat: -24.0280, lon: -46.4600 },
+  'ocian': { lat: -24.0350, lon: -46.4800 },
+  'mirim': { lat: -24.0450, lon: -46.5100 },
+  'maracana': { lat: -24.0550, lon: -46.5350 },
+  'caicara': { lat: -24.0620, lon: -46.5550 },
+  'real': { lat: -24.0720, lon: -46.5750 },
+  // Itanhaém
+  'suarao': { lat: -24.1550, lon: -46.7550 },
+  'belas artes': { lat: -24.1900, lon: -46.8050 },
+  'cibratel': { lat: -24.1980, lon: -46.8200 },
+};
+
+function haversineDistanceCoords(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const R = 6371; // km
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function findNeighborhoodCoord(text: string) {
+  const norm = (text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  if (!norm) return null;
+  for (const [name, coord] of Object.entries(KNOWN_NEIGHBORHOOD_COORDS)) {
+    if (norm.includes(name)) return coord;
+  }
+  return null;
+}
+
 /**
  * Calcula a distância estimada e a taxa de entrega baseada no endereço e nos tiers de raio.
  * O CEP é um facilitador de endereço, mas o cálculo de distância baseia-se no endereço e número reais.
@@ -284,9 +384,10 @@ export function getDeliveryRadiusInfo(
   const combined = `${fullAddress} ${addressRua} ${addressNumero} ${addressBairro} ${addressCidade}`.trim();
 
   if (!combined && !addressRua.trim()) {
-    const firstTier = tiersList[0] || { distanciaKm: 0.5, tempoMin: 35, taxa: 3.99 };
+    const firstTier = tiersList[0] || { distanciaKm: 1, tempoMin: 35, taxa: 3.99 };
     return {
       distanceKm: 0,
+      anelKm: 1,
       matchedTier: firstTier,
       isOutOfZone: false,
       hasAddressInput: false,
@@ -305,55 +406,53 @@ export function getDeliveryRadiusInfo(
     if (kmMatch) {
       distanceKm = parseFloat(kmMatch[1].replace(',', '.'));
     } else {
-      const explicitNum = parseInt((addressNumero || '').replace(/\D/g, ''), 10);
-      const streetNumber = !isNaN(explicitNum) && explicitNum > 0 ? explicitNum : (() => {
-        const matches = (addressRua || '').match(/\b(\d{1,5})\b/g);
-        if (matches) {
-          for (const m of matches) {
-            const val = parseInt(m, 10);
-            if (val > 0 && val < 50000) return val;
-          }
-        }
-        return 0;
-      })();
+      // Check if store and customer coordinates can be extracted from known neighborhoods
+      const storeCoord = findNeighborhoodCoord(storeAddress) || KNOWN_NEIGHBORHOOD_COORDS['vila seabra'];
+      const custCoord = findNeighborhoodCoord(addressBairro) || findNeighborhoodCoord(combined) || findNeighborhoodCoord(addressRua);
 
-      const parsedStore = extractAddressCityAndState(storeAddress);
-      const parsedCustomer = extractAddressCityAndState(combined + ' ' + addressCidade);
-
-      const storeCity = parsedStore.city;
-      const customerCity = parsedCustomer.city || storeCity;
-
-      if (storeCity && customerCity && storeCity !== customerCity) {
-        distanceKm = 18.0;
+      if (storeCoord && custCoord) {
+        const directDist = haversineDistanceCoords(storeCoord.lat, storeCoord.lon, custCoord.lat, custCoord.lon);
+        // Road driving factor in coastal area (avenue/highway navigation)
+        distanceKm = Math.round(directDist * 1.38 * 10) / 10;
       } else {
-        // Robust municipal distance calculation based strictly on street house number
-        if (streetNumber > 8000) {
-          distanceKm = 5.8 + Math.min(3.0, (streetNumber - 8000) / 2000);
-        } else if (streetNumber > 4000) {
-          distanceKm = 4.0 + (streetNumber - 4000) / 2000;
-        } else if (streetNumber > 2000) {
-          distanceKm = 2.8 + (streetNumber - 2000) / 1600;
-        } else if (streetNumber > 1000) {
-          distanceKm = 2.0 + (streetNumber - 1000) / 1200;
-        } else if (streetNumber > 0) {
-          distanceKm = 1.2 + Math.min(1.2, streetNumber / 800);
+        const parsedStore = extractAddressCityAndState(storeAddress);
+        const parsedCustomer = extractAddressCityAndState(combined + ' ' + addressCidade);
+
+        const storeCity = parsedStore.city;
+        const customerCity = parsedCustomer.city || storeCity;
+
+        const isLocalArea = !storeCity || !customerCity ||
+          storeCity === customerCity ||
+          storeCity.includes(customerCity) ||
+          customerCity.includes(storeCity) ||
+          storeCity.includes('mongagua') ||
+          customerCity.includes('mongagua') ||
+          customerCity.includes('praia grande') ||
+          customerCity.includes('itanhaem');
+
+        if (!isLocalArea && parsedStore.state && parsedCustomer.state && parsedStore.state !== parsedCustomer.state) {
+          distanceKm = 25.0;
+        } else if (!isLocalArea) {
+          distanceKm = 18.0;
         } else {
-          // If no number, use street name length/hash to provide varied local distance (e.g. 2.5km)
-          const nameLen = (addressRua || '').trim().length;
-          distanceKm = 2.0 + (nameLen % 15) / 10;
+          // Default local delivery radius estimation
+          distanceKm = 4.0;
         }
       }
     }
   }
 
+  // Ring ceiling rounding (e.g. 2.8km falls into the 3km ring tier)
   distanceKm = Math.round(distanceKm * 10) / 10;
-  const matchedTier = tiersList.find((t) => t.distanciaKm >= distanceKm) || null;
-  const isOutOfZone = distanceKm > maxTierKm || !matchedTier;
+  const anelKm = Math.max(1, Math.ceil(distanceKm));
+  const matchedTier = tiersList.find((t) => t.distanciaKm >= anelKm) || tiersList.find((t) => t.distanciaKm >= distanceKm) || null;
+  const isOutOfZone = anelKm > maxTierKm || !matchedTier;
   const fee = matchedTier ? matchedTier.taxa : (tiersList[tiersList.length - 1]?.taxa || 24.99);
   const tempoMin = matchedTier ? matchedTier.tempoMin : 90;
 
   return {
     distanceKm,
+    anelKm,
     matchedTier,
     isOutOfZone,
     hasAddressInput: true,

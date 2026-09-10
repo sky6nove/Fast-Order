@@ -188,6 +188,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [settings, setSettings] = useState<StoreSettings>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.SETTINGS);
     const parsed = saved ? { ...INITIAL_SETTINGS, ...JSON.parse(saved) } : INITIAL_SETTINGS;
+    if (!parsed.enderecoLoja || parsed.enderecoLoja.trim() === 'Rua Niterói, 668 - vila') {
+      parsed.enderecoLoja = INITIAL_SETTINGS.enderecoLoja || 'Rua Niterói, 668 - Vila Vera Cruz, Mongaguá - SP';
+    }
     if (!parsed.totemToken) parsed.totemToken = INITIAL_SETTINGS.totemToken || 'ttm_8f93a7c2b5e1d4a0f6b3c9e2d5a8';
     if (!parsed.cozinhaToken) parsed.cozinhaToken = INITIAL_SETTINGS.cozinhaToken || 'kds_7e1b4c9a2f6d8b0c5e3f1a7b9c2';
     if (!parsed.painelToken) parsed.painelToken = INITIAL_SETTINGS.painelToken || 'pnl_3a9f2b8c7d1e5a0f4b6c9d2e5a7';

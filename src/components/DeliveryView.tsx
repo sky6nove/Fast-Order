@@ -103,7 +103,12 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       parts.push(rua);
     }
     if (addressBairro.trim()) parts.push(addressBairro.trim());
-    if (addressCidade.trim()) parts.push(addressCidade.trim());
+    if (addressCidade.trim()) {
+      parts.push(addressCidade.trim());
+    } else {
+      // Default to store city or Mongaguá so maps and search target the correct locality
+      parts.push('Mongaguá - SP');
+    }
     if (addressCep.trim()) parts.push(addressCep.trim());
     return parts.join(' - ');
   }, [fullAddress, addressRua, addressNumero, addressBairro, addressCidade, addressCep]);
@@ -120,6 +125,13 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         body: JSON.stringify({
           storeAddress: settings.enderecoLoja || '',
           customerAddress: dest,
+          customerDetails: {
+            rua: addressRua,
+            numero: addressNumero,
+            bairro: addressBairro,
+            cidade: addressCidade,
+            cep: addressCep,
+          },
         }),
       });
 
@@ -2535,9 +2547,32 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                     </span>
                                   </div>
 
+                                  {/* Anel de Cobertura (Aro / Ceiling) Destaque Visual */}
+                                  <div className="p-2.5 bg-white/95 rounded-xl border border-amber-300 flex items-center justify-between shadow-2xs">
+                                    <div className="flex items-center gap-2">
+                                      <div className="w-8 h-8 rounded-full bg-amber-100 border-2 border-amber-500 flex items-center justify-center text-amber-900 font-black text-xs shrink-0 shadow-inner">
+                                        ⭕
+                                      </div>
+                                      <div>
+                                        <div className="flex items-center gap-1.5">
+                                          <span className="text-[11px] font-black text-stone-900 uppercase">Anel de Cobertura:</span>
+                                          <span className="text-xs font-black text-amber-900 bg-amber-200/90 px-2 py-0.5 rounded-md border border-amber-400">
+                                            Anel de {radiusInfo.anelKm} km
+                                          </span>
+                                        </div>
+                                        <p className="text-[10px] text-stone-600 font-medium">
+                                          Distância calculada: <strong>{radiusInfo.distanceKm} km</strong> ➔ Cobrado pelo aro de <strong>{radiusInfo.anelKm} km</strong>
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-100 px-2 py-1 rounded-lg border border-emerald-300">
+                                      Atendido ✓
+                                    </span>
+                                  </div>
+
                                   <div className="grid grid-cols-3 gap-1.5 text-center text-xs">
                                     <div className="p-2 bg-white/90 rounded-xl border border-emerald-200 shadow-2xs">
-                                      <span className="block text-[9px] font-bold text-stone-500 uppercase">Distância</span>
+                                      <span className="block text-[9px] font-bold text-stone-500 uppercase">Distância Real</span>
                                       <span className="font-extrabold text-emerald-950 text-xs">{radiusInfo.distanceKm} km</span>
                                     </div>
                                     <div className="p-2 bg-white/90 rounded-xl border border-emerald-200 shadow-2xs">
@@ -2577,27 +2612,34 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                     <div className="p-2.5 bg-white rounded-2xl border-2 border-amber-300 space-y-2 shadow-sm animate-fade-in">
                                       <div className="flex justify-between items-center px-1">
                                         <span className="text-[11px] font-extrabold text-stone-800 flex items-center gap-1">
-                                          📍 Confirmação Visual do Local
+                                          📍 Localização do Cliente no Mapa
                                         </span>
                                         <span className="text-[10px] text-stone-500 font-medium truncate max-w-[180px]">
                                           {formattedAddressForMap}
                                         </span>
                                       </div>
                                       <div className="relative w-full h-48 rounded-xl overflow-hidden border border-stone-200 bg-stone-100 shadow-inner">
-                                        <iframe
-                                          title="Mini Mapa de Entrega"
-                                          width="100%"
-                                          height="100%"
-                                          frameBorder="0"
-                                          scrolling="no"
-                                          marginHeight={0}
-                                          marginWidth={0}
-                                          src={`https://maps.google.com/maps?q=${encodeURIComponent(formattedAddressForMap)}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
-                                          className="w-full h-full border-0"
-                                        />
+                                        {(() => {
+                                          const mapAddr = formattedAddressForMap.toLowerCase().includes('mongagua') || formattedAddressForMap.toLowerCase().includes('sp')
+                                            ? formattedAddressForMap
+                                            : `${formattedAddressForMap}, Mongaguá - SP, Brasil`;
+                                          return (
+                                            <iframe
+                                              title="Mini Mapa de Entrega"
+                                              width="100%"
+                                              height="100%"
+                                              frameBorder="0"
+                                              scrolling="no"
+                                              marginHeight={0}
+                                              marginWidth={0}
+                                              src={`https://maps.google.com/maps?q=${encodeURIComponent(mapAddr)}&t=&z=16&ie=UTF8&iwloc=B&output=embed`}
+                                              className="w-full h-full border-0"
+                                            />
+                                          );
+                                        })()}
                                       </div>
                                       <p className="text-[10px] text-stone-500 text-center font-medium">
-                                        💡 Verifique se a marcação no mapa está no local correto da sua entrega.
+                                        💡 O pino vermelho no mapa indica a localização exata do seu endereço para o entregador.
                                       </p>
                                     </div>
                                   )}

@@ -1731,15 +1731,33 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                         settings.enderecoLoja || ''
                       );
                       return (
-                        <div className={`p-2 rounded-lg border text-[11px] flex items-center justify-between ${deliveryRadiusInfo.isOutOfZone ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-emerald-50 border-emerald-200 text-emerald-900'}`}>
-                          <div>
-                            <span className="font-bold">Distância: </span>
-                            <span className="font-extrabold">{deliveryRadiusInfo.distanceKm} km</span>
-                            <span className="text-stone-500 ml-1">({deliveryRadiusInfo.tempoMin} min)</span>
+                        <div className={`p-2.5 rounded-xl border text-[11px] space-y-1.5 shadow-2xs ${deliveryRadiusInfo.isOutOfZone ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-emerald-50/90 border-emerald-300 text-emerald-950'}`}>
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold">⭕ Anel de Cobertura:</span>
+                              <span className={`px-2 py-0.5 rounded-md font-black text-xs ${deliveryRadiusInfo.isOutOfZone ? 'bg-rose-200 text-rose-900 border border-rose-300' : 'bg-amber-200 text-amber-950 border border-amber-300'}`}>
+                                Anel de {deliveryRadiusInfo.anelKm} km
+                              </span>
+                            </div>
+                            <div>
+                              <span className="font-bold">Frete: </span>
+                              <span className={`font-black text-xs ${deliveryRadiusInfo.isOutOfZone ? 'text-rose-700' : 'text-emerald-700'}`}>
+                                R$ {deliveryRadiusInfo.fee.toFixed(2)}
+                              </span>
+                            </div>
                           </div>
-                          <div>
-                            <span className="font-bold">Frete: </span>
-                            <span className="font-extrabold text-emerald-700">R$ {deliveryRadiusInfo.fee.toFixed(2)}</span>
+                          <div className="flex items-center justify-between text-[10px] text-stone-600 border-t border-stone-200/60 pt-1">
+                            <span>
+                              Distância calculada: <strong>{deliveryRadiusInfo.distanceKm} km</strong>
+                            </span>
+                            <span>
+                              Tempo estimado: <strong>{deliveryRadiusInfo.tempoMin} min</strong>
+                            </span>
+                            {deliveryRadiusInfo.isOutOfZone && (
+                              <span className="font-black text-rose-600 bg-rose-100 px-1.5 py-0.5 rounded">
+                                Fora do raio máximo ({deliveryRadiusInfo.maxTierKm} km)
+                              </span>
+                            )}
                           </div>
                         </div>
                       );
