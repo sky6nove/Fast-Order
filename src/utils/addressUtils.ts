@@ -1,7 +1,8 @@
 /**
  * Utilitários para parsing, formatação e manipulação de endereços brasileiros
  */
-import { DeliveryRadiusTier } from '../types';
+import { DeliveryRadiusTier, DeliveryHexagonZone, DeliveryZoneMode } from '../types';
+import { findMatchingHexagon } from './hexagonUtils';
 
 export interface ParsedAddress {
   rua: string;
@@ -376,10 +377,17 @@ export function getDeliveryRadiusInfo(
   addressCep: string,
   tiers: DeliveryRadiusTier[],
   storeAddress: string = '',
-  overrideDistanceKm?: number | null
+  overrideDistanceKm?: number | null,
+  options?: {
+    modoZonas?: DeliveryZoneMode;
+    hexagons?: DeliveryHexagonZone[];
+    customerCoords?: { lat: number; lon: number } | null;
+  }
 ) {
   const tiersList = tiers && tiers.length > 0 ? [...tiers].sort((a, b) => a.distanciaKm - b.distanciaKm) : [];
   const maxTierKm = tiersList.length > 0 ? tiersList[tiersList.length - 1].distanciaKm : 15;
+  const modoZonas: DeliveryZoneMode = options?.modoZonas || 'aros';
+  const hexagons = options?.hexagons || [];
 
   const combined = `${fullAddress} ${addressRua} ${addressNumero} ${addressBairro} ${addressCidade}`.trim();
 
@@ -394,10 +402,16 @@ export function getDeliveryRadiusInfo(
       fee: firstTier.taxa,
       tempoMin: firstTier.tempoMin,
       maxTierKm,
+      modoZonas,
+      matchedHexagon: null as DeliveryHexagonZone | null,
+      isInsideHexagon: false,
+      isBlockedByHexagon: false,
+      hexagonReason: undefined as string | undefined,
     };
   }
 
   let distanceKm = 0;
+  let detectedCustCoord: { lat: number; lon: number } | null = options?.customerCoords || null;
 
   if (typeof overrideDistanceKm === 'number' && overrideDistanceKm > 0) {
     distanceKm = overrideDistanceKm;
@@ -409,6 +423,9 @@ export function getDeliveryRadiusInfo(
       // Check if store and customer coordinates can be extracted from known neighborhoods
       const storeCoord = findNeighborhoodCoord(storeAddress) || KNOWN_NEIGHBORHOOD_COORDS['vila seabra'];
       const custCoord = findNeighborhoodCoord(addressBairro) || findNeighborhoodCoord(combined) || findNeighborhoodCoord(addressRua);
+      if (!detectedCustCoord && custCoord) {
+        detectedCustCoord = custCoord;
+      }
 
       if (storeCoord && custCoord) {
         const directDist = haversineDistanceCoords(storeCoord.lat, storeCoord.lon, custCoord.lat, custCoord.lon);
@@ -445,9 +462,63 @@ export function getDeliveryRadiusInfo(
   // Ring ceiling matching: find smallest ring whose radius covers this distance
   distanceKm = Math.round(distanceKm * 10) / 10;
   const matchedTier = tiersList.find((t) => t.distanciaKm >= distanceKm) || null;
-  const isOutOfZone = !matchedTier || distanceKm > maxTierKm;
-  const fee = matchedTier ? matchedTier.taxa : (tiersList[tiersList.length - 1]?.taxa || 24.99);
-  const tempoMin = matchedTier ? matchedTier.tempoMin : 90;
+  let isOutOfZone = !matchedTier || distanceKm > maxTierKm;
+  let fee = matchedTier ? matchedTier.taxa : (tiersList[tiersList.length - 1]?.taxa || 24.99);
+  let tempoMin = matchedTier ? matchedTier.tempoMin : 90;
+
+  // Hexagonal zone evaluation
+  let matchedHexagon: DeliveryHexagonZone | null = null;
+  let isInsideHexagon = false;
+  let isBlockedByHexagon = false;
+  let hexagonReason: string | undefined = undefined;
+
+  if (detectedCustCoord) {
+    matchedHexagon = findMatchingHexagon(detectedCustCoord.lat, detectedCustCoord.lon, hexagons);
+  }
+
+  if (modoZonas === 'hexagono') {
+    // SOMENTE realiza entrega dentro do hexágono! O aro é apenas ilustrativo
+    if (matchedHexagon) {
+      isInsideHexagon = true;
+      if (matchedHexagon.bloqueado) {
+        isOutOfZone = true;
+        isBlockedByHexagon = true;
+        hexagonReason = `Região ${matchedHexagon.nome} com entregas temporariamente suspensas`;
+        fee = 0;
+      } else {
+        isOutOfZone = false;
+        fee = matchedHexagon.taxa;
+        tempoMin = matchedHexagon.tempoMin || 50;
+        hexagonReason = `Zona Hexagonal: ${matchedHexagon.nome} (Taxa: R$ ${matchedHexagon.taxa.toFixed(2).replace('.', ',')})`;
+      }
+    } else {
+      // Fora de qualquer hexágono
+      isOutOfZone = true;
+      hexagonReason = 'Endereço fora da área de entrega autorizada (atendimento restrito aos hexágonos)';
+    }
+  } else if (modoZonas === 'hibrido') {
+    // Híbrido: Aro calcula normalmente, MAS se o pino entrar no hexágono cobra o que está configurado
+    if (matchedHexagon) {
+      isInsideHexagon = true;
+      if (matchedHexagon.bloqueado) {
+        isOutOfZone = true;
+        isBlockedByHexagon = true;
+        hexagonReason = `Restrição de entrega na região ${matchedHexagon.nome}`;
+      } else if (matchedHexagon.tipoPreco === 'adicional') {
+        const baseAro = matchedTier ? matchedTier.taxa : (tiersList[tiersList.length - 1]?.taxa || 20);
+        fee = baseAro + matchedHexagon.taxa;
+        tempoMin = Math.max(tempoMin, matchedHexagon.tempoMin || tempoMin);
+        isOutOfZone = false;
+        hexagonReason = `Aro (R$ ${baseAro.toFixed(2).replace('.', ',')}) + Sobretaxa Regional ${matchedHexagon.nome} (+R$ ${matchedHexagon.taxa.toFixed(2).replace('.', ',')})`;
+      } else {
+        // Preço fixo diferenciado para a região
+        fee = matchedHexagon.taxa;
+        tempoMin = matchedHexagon.tempoMin || tempoMin;
+        isOutOfZone = false;
+        hexagonReason = `Taxa Diferenciada da Região ${matchedHexagon.nome} (R$ ${matchedHexagon.taxa.toFixed(2).replace('.', ',')})`;
+      }
+    }
+  }
 
   return {
     distanceKm,
@@ -458,6 +529,11 @@ export function getDeliveryRadiusInfo(
     fee,
     tempoMin,
     maxTierKm,
+    modoZonas,
+    matchedHexagon,
+    isInsideHexagon,
+    isBlockedByHexagon,
+    hexagonReason,
   };
 }
 

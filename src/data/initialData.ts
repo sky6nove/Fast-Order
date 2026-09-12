@@ -1,4 +1,4 @@
-import { Category, Ingredient, ComplementGroup, Product, Order, StoreSettings, DeliveryRadiusTier, AppUser, SystemPermission, BranchStore } from '../types';
+import { Category, Ingredient, ComplementGroup, Product, Order, StoreSettings, DeliveryRadiusTier, AppUser, SystemPermission } from '../types';
 
 export const INITIAL_CATEGORIES: Category[] = [
   {
@@ -25,7 +25,7 @@ export const INITIAL_CATEGORIES: Category[] = [
   {
     id: 'cat-3',
     nome: 'Porções',
-    imagem: 'https://images.unsplash.com/photo-1576107232684-1279f3908594?w=500&auto=format&fit=crop&q=80',
+    imagem: '', // Demonstração: categoria sem imagem (exibe apenas o título da categoria sem banner)
     display_order: 4,
     ativa: true,
   },
@@ -354,18 +354,6 @@ export const INITIAL_PRODUCTS: Product[] = [
 
 export const INITIAL_ORDERS: Order[] = [];
 
-export const INITIAL_BRANCHES: BranchStore[] = [
-  {
-    id: 'branch-matriz',
-    nome: 'Loja Principal (Matriz)',
-    endereco: 'Rua Niterói, 668 - Vila Vera Cruz, Mongaguá - SP',
-    telefone: '(13) 99876-5432',
-    lat: -24.093557,
-    lon: -46.620615,
-    ativa: true,
-  },
-];
-
 export const DEFAULT_DELIVERY_TIERS: DeliveryRadiusTier[] = [
   { distanciaKm: 1.0, tempoMin: 30, taxa: 5.0, cor: '#F59E0B', nome: 'Aro 1 (Até 1 km)' },
   { distanciaKm: 2.0, tempoMin: 35, taxa: 6.0, cor: '#10B981', nome: 'Aro 2 (Até 2 km)' },
@@ -432,10 +420,39 @@ export const INITIAL_SETTINGS: StoreSettings = {
   deliveryMinutosAposAberto: 30,
   deliveryMinutosAntesFechar: 30,
   deliveryTiers: DEFAULT_DELIVERY_TIERS,
+  deliveryModoZonas: 'aros',
+  deliveryHexagons: [
+    {
+      id: 'hex-dificil-acesso',
+      nome: 'Morro / Zona Alta Dificuldade',
+      descricao: 'Subida íngreme com curvas estreitas e acesso restrito para motos',
+      lat: -24.0880,
+      lon: -46.6150,
+      raioKm: 1.8,
+      taxa: 14.0,
+      tipoPreco: 'fixo',
+      tempoMin: 55,
+      bloqueado: false,
+      cor: '#8B5CF6',
+      ativa: true,
+    },
+    {
+      id: 'hex-centro-express',
+      nome: 'Área Central / Alta Demanda',
+      descricao: 'Região com taxa diferenciada por trânsito intenso e pedágio urbano',
+      lat: -24.1020,
+      lon: -46.6320,
+      raioKm: 2.2,
+      taxa: 6.0,
+      tipoPreco: 'adicional',
+      tempoMin: 45,
+      bloqueado: false,
+      cor: '#EF4444',
+      ativa: true,
+    },
+  ],
   lojaLat: -24.093557,
   lojaLon: -46.620615,
-  filiais: INITIAL_BRANCHES,
-  filialAtivaId: 'branch-matriz',
   pdvAdicionarSemVariacaoUmClique: false,
   alertaSonoroCozinha: true,
   regraCalculoMeiaMeia: 'maior_valor',

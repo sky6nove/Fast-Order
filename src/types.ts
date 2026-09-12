@@ -239,15 +239,21 @@ export interface DeliveryRadiusTier {
   nome?: string; // Nome customizado do aro (ex: "Aro 1 (Até 1 km)")
 }
 
-export interface BranchStore {
+export type DeliveryZoneMode = 'aros' | 'hexagono' | 'hibrido';
+
+export interface DeliveryHexagonZone {
   id: string;
-  nome: string;
-  endereco: string;
-  telefone?: string;
-  lat: number;
-  lon: number;
+  nome: string; // Nome da zona (ex: "Zona Norte - Difícil Acesso", "Comunidade / Morro", "Setor Industrial")
+  descricao?: string; // Detalhe da dificuldade regional (ex: "Ladeiras íngremes e trânsito intenso")
+  lat: number; // Coordenada central (latitude)
+  lon: number; // Coordenada central (longitude)
+  raioKm: number; // Raio do hexágono em KM
+  taxa: number; // Valor da taxa (R$)
+  tipoPreco: 'fixo' | 'adicional'; // 'fixo' = cobra esta taxa; 'adicional' = taxa do aro + adicional
+  tempoMin?: number; // Tempo estimado em minutos (ex: 50 min)
+  bloqueado?: boolean; // Se verdadeiro, não realiza entregas nesta zona
+  cor: string; // Cor do hexágono no mapa
   ativa: boolean;
-  raios?: DeliveryRadiusTier[];
 }
 
 export interface StoreSettings {
@@ -300,10 +306,10 @@ export interface StoreSettings {
   deliveryMinutosAposAberto?: number;
   deliveryMinutosAntesFechar?: number;
   deliveryTiers?: DeliveryRadiusTier[];
+  deliveryModoZonas?: DeliveryZoneMode; // 'aros' | 'hexagono' | 'hibrido'
+  deliveryHexagons?: DeliveryHexagonZone[]; // Zonas hexagonais de precificação diferenciada
   lojaLat?: number;
   lojaLon?: number;
-  filiais?: BranchStore[];
-  filialAtivaId?: string;
   autoPreencherEndereco?: boolean;
   pdvAdicionarSemVariacaoUmClique?: boolean;
   pdvBuscarClientePorNomeEmBranco?: boolean;

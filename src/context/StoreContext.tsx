@@ -197,41 +197,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!parsed.deliveryToken) parsed.deliveryToken = INITIAL_SETTINGS.deliveryToken || 'dlv_6b4c8e2a0f1d9e5b7c3a1f4e5b8';
     if (!parsed.entregadoresToken) parsed.entregadoresToken = INITIAL_SETTINGS.entregadoresToken || 'ent_5b8c3a1f4e2d7f9a0c6b3e1f4d8';
 
-    // Synchronize the real store address with the primary store branch (branch-matriz)
-    if (parsed.enderecoLoja) {
-      const storeAddr = parsed.enderecoLoja;
-      const storeNome = parsed.nomeLoja || 'Loja Principal';
-      const storeTel = parsed.telefoneLoja || '';
-
-      const currentFiliais = Array.isArray(parsed.filiais) && parsed.filiais.length > 0 ? parsed.filiais : [];
-      // Clean out test mock branches (Macaé/Santos) so they never confuse the real store location
-      const filtered = currentFiliais.filter((f: any) => f.id !== 'branch-macae' && f.id !== 'branch-santos');
-      const matrizIdx = filtered.findIndex((f: any) => f.id === 'branch-matriz');
-
-      if (matrizIdx >= 0) {
-        const old = filtered[matrizIdx];
-        const isAddrMatch = old.endereco === storeAddr;
-        filtered[matrizIdx] = {
-          ...old,
-          nome: `${storeNome} (Matriz)`,
-          endereco: storeAddr,
-          telefone: storeTel || old.telefone || '',
-          lat: isAddrMatch ? (old.lat ?? parsed.lojaLat) : parsed.lojaLat,
-          lon: isAddrMatch ? (old.lon ?? parsed.lojaLon) : parsed.lojaLon,
-        };
-      } else {
-        filtered.unshift({
-          id: 'branch-matriz',
-          nome: `${storeNome} (Matriz)`,
-          endereco: storeAddr,
-          telefone: storeTel,
-          lat: parsed.lojaLat,
-          lon: parsed.lojaLon,
-          ativa: true,
-        });
-      }
-      parsed.filiais = filtered;
-    }
+    // Ensure filiais are removed from stored settings
+    delete (parsed as any).filiais;
+    delete (parsed as any).filialAtivaId;
 
     return parsed;
   });
@@ -1349,38 +1317,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSettings((prev) => {
       const updated = { ...prev, ...newSettings };
 
-      // Synchronize the real store address with branch-matriz
-      if (newSettings.enderecoLoja !== undefined || newSettings.nomeLoja !== undefined || newSettings.telefoneLoja !== undefined) {
-        const storeAddr = newSettings.enderecoLoja !== undefined ? newSettings.enderecoLoja : updated.enderecoLoja;
-        const storeNome = newSettings.nomeLoja !== undefined ? newSettings.nomeLoja : updated.nomeLoja;
-        const storeTel = newSettings.telefoneLoja !== undefined ? newSettings.telefoneLoja : updated.telefoneLoja;
-
-        const currentFiliais = Array.isArray(updated.filiais) && updated.filiais.length > 0 ? [...updated.filiais] : [];
-        const matrizIdx = currentFiliais.findIndex((f: any) => f.id === 'branch-matriz');
-        const addrChanged = newSettings.enderecoLoja !== undefined && newSettings.enderecoLoja !== prev.enderecoLoja;
-
-        if (matrizIdx >= 0) {
-          currentFiliais[matrizIdx] = {
-            ...currentFiliais[matrizIdx],
-            nome: `${storeNome || 'Loja Principal'} (Matriz)`,
-            endereco: storeAddr || '',
-            telefone: storeTel || '',
-            lat: newSettings.lojaLat !== undefined ? newSettings.lojaLat : (addrChanged ? undefined : currentFiliais[matrizIdx].lat),
-            lon: newSettings.lojaLon !== undefined ? newSettings.lojaLon : (addrChanged ? undefined : currentFiliais[matrizIdx].lon),
-          };
-        } else {
-          currentFiliais.unshift({
-            id: 'branch-matriz',
-            nome: `${storeNome || 'Loja Principal'} (Matriz)`,
-            endereco: storeAddr || '',
-            telefone: storeTel || '',
-            lat: newSettings.lojaLat !== undefined ? newSettings.lojaLat : updated.lojaLat,
-            lon: newSettings.lojaLon !== undefined ? newSettings.lojaLon : updated.lojaLon,
-            ativa: true,
-          });
-        }
-        updated.filiais = currentFiliais;
-      }
+      // Remove legacy filiais from updated settings if present
+      delete (updated as any).filiais;
+      delete (updated as any).filialAtivaId;
 
       try {
         localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updated));

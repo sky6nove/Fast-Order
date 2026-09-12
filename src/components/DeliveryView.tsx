@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Product, OrderItem, SelectedComplement, PaymentMethod, Order, DeliveryRadiusTier, ComplementGroup, Ingredient } from '../types';
+import { Product, OrderItem, SelectedComplement, PaymentMethod, Order, DeliveryRadiusTier, ComplementGroup, Ingredient, Category } from '../types';
 import { getAvailableProductsForCurrentShift, getAvailableScheduleSlots } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { parseAddressString, formatDeliveryAddress, extractValidCep, normalizeAddressForDistance, getDeliveryRadiusInfo } from '../utils/addressUtils';
@@ -15,6 +15,7 @@ import {
   X,
   QrCode,
   ArrowLeft,
+  ArrowUp,
   Check,
   CheckCircle2,
   Search,
@@ -86,6 +87,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   const [isFeeCalculated, setIsFeeCalculated] = useState(false);
   const [isCalculatingFee, setIsCalculatingFee] = useState(false);
   const [preciseDistanceKm, setPreciseDistanceKm] = useState<number | null>(null);
+  const [customerCoords, setCustomerCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [isMiniMapOpen, setIsMiniMapOpen] = useState(false);
   const [invalidWhatsapp, setInvalidWhatsapp] = useState(false);
   const [invalidName, setInvalidName] = useState(false);
@@ -119,11 +121,10 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     if (!dest || dest.length < 3) return null;
 
     try {
-      const activeBranch = settings.filiais?.find((f) => f.id === settings.filialAtivaId) || settings.filiais?.[0];
-      const storeCoords = activeBranch?.lat && activeBranch?.lon
-        ? { lat: activeBranch.lat, lon: activeBranch.lon }
-        : (settings.lojaLat && settings.lojaLon ? { lat: settings.lojaLat, lon: settings.lojaLon } : undefined);
-      const storeAddress = activeBranch?.endereco || settings.enderecoLoja || '';
+      const storeCoords = (settings.lojaLat && settings.lojaLon)
+        ? { lat: settings.lojaLat, lon: settings.lojaLon }
+        : undefined;
+      const storeAddress = settings.enderecoLoja || '';
 
       const res = await fetch('/api/delivery/calculate-distance', {
         method: 'POST',
@@ -144,8 +145,13 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
       if (res.ok) {
         const data = await res.json();
-        if (data && data.success && typeof data.distanceKm === 'number') {
-          setPreciseDistanceKm(data.distanceKm);
+        if (data && data.success) {
+          if (typeof data.distanceKm === 'number') {
+            setPreciseDistanceKm(data.distanceKm);
+          }
+          if (data.destGeo && typeof data.destGeo.lat === 'number' && typeof data.destGeo.lon === 'number') {
+            setCustomerCoords({ lat: data.destGeo.lat, lon: data.destGeo.lon });
+          }
           return data.distanceKm;
         }
       }
@@ -191,7 +197,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     return matches[matches.length - 1]; // Return most recent matching order with address
   }, [customerWhatsapp, orders, ignoredPreviousPhone, settings.autoPreencherEndereco]);
 
-  // Dynamic Radius Tier & Fee Calculation
+  // Dynamic Radius Tier & Fee Calculation (incorporating concentric rings & hexagonal zone rules)
   const radiusInfo = React.useMemo(() => {
     return getDeliveryRadiusInfo(
       fullAddress,
@@ -202,9 +208,27 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       addressCep,
       settings.deliveryTiers || [],
       settings.enderecoLoja || '',
-      preciseDistanceKm
+      preciseDistanceKm,
+      {
+        modoZonas: settings.deliveryModoZonas || 'aros',
+        hexagons: settings.deliveryHexagons || [],
+        customerCoords: customerCoords || undefined,
+      }
     );
-  }, [fullAddress, addressRua, addressNumero, addressBairro, addressCidade, addressCep, settings.deliveryTiers, settings.enderecoLoja, preciseDistanceKm]);
+  }, [
+    fullAddress,
+    addressRua,
+    addressNumero,
+    addressBairro,
+    addressCidade,
+    addressCep,
+    settings.deliveryTiers,
+    settings.enderecoLoja,
+    settings.deliveryModoZonas,
+    settings.deliveryHexagons,
+    preciseDistanceKm,
+    customerCoords,
+  ]);
 
   // Formatted display address helper for review & order summaries
   const displayDeliveryAddress = React.useMemo(() => {
@@ -348,6 +372,121 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       return true;
     });
   }, [shiftProducts, activeCategoryIds, selectedCategoryId, searchTerm]);
+
+  // Active visible category tracking during scroll
+  const [activeVisibleCatId, setActiveVisibleCatId] = useState<string>('all');
+
+  // Grouped categories with their products for "Todos os Produtos" with category divisions and banners
+  const groupedCategories = useMemo(() => {
+    const sortedCats = [...categories]
+      .filter((c) => c.ativa && activeCategoryIds.has(c.id))
+      .sort((a, b) => a.display_order - b.display_order);
+
+    const targetCats = selectedCategoryId === 'all'
+      ? sortedCats
+      : sortedCats.filter((c) => c.id === selectedCategoryId);
+
+    const groups: { category: Category; products: Product[] }[] = [];
+
+    targetCats.forEach((cat) => {
+      const catProds = filteredProducts.filter((p) => p.categoriaId === cat.id);
+      if (catProds.length > 0) {
+        groups.push({
+          category: cat,
+          products: catProds,
+        });
+      }
+    });
+
+    // If viewing all products, also check for any products with unlisted category IDs
+    if (selectedCategoryId === 'all') {
+      const knownCatIds = new Set(sortedCats.map((c) => c.id));
+      const uncategorizedProds = filteredProducts.filter((p) => !knownCatIds.has(p.categoriaId));
+      if (uncategorizedProds.length > 0) {
+        groups.push({
+          category: {
+            id: 'outros',
+            nome: 'Outros Produtos',
+            imagem: '',
+            display_order: 9999,
+            ativa: true,
+          },
+          products: uncategorizedProds,
+        });
+      }
+    }
+
+    return groups;
+  }, [categories, activeCategoryIds, selectedCategoryId, filteredProducts]);
+
+  // Scroll listener to update activeVisibleCatId as user scrolls through categories
+  useEffect(() => {
+    if (selectedCategoryId !== 'all') {
+      setActiveVisibleCatId(selectedCategoryId);
+      return;
+    }
+
+    const handleScroll = () => {
+      if (window.scrollY < 200) {
+        setActiveVisibleCatId('all');
+        return;
+      }
+
+      const activeCats = categories.filter((c) => c.ativa);
+      for (let i = activeCats.length - 1; i >= 0; i--) {
+        const cat = activeCats[i];
+        const el = document.getElementById(`cat-section-${cat.id}`);
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          if (rect.top <= 160) {
+            setActiveVisibleCatId(cat.id);
+            return;
+          }
+        }
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [categories, selectedCategoryId]);
+
+  const handleScrollToTop = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (selectedCategoryId !== 'all') {
+      setSelectedCategoryId('all');
+    }
+    setActiveVisibleCatId('all');
+  };
+
+  const handleCategoryNavClick = (catId: string) => {
+    if (catId === 'all') {
+      setSelectedCategoryId('all');
+      setActiveVisibleCatId('all');
+      const el = document.getElementById('products-section-container');
+      if (el) {
+        const yOffset = -90;
+        const y = el.getBoundingClientRect().top + window.pageYOffset + yOffset;
+        window.scrollTo({ top: y, behavior: 'smooth' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
+
+    if (selectedCategoryId !== 'all') {
+      setSelectedCategoryId('all');
+    }
+    setActiveVisibleCatId(catId);
+
+    setTimeout(() => {
+      const el = document.getElementById(`cat-section-${catId}`);
+      if (el) {
+        const yOffset = -90;
+        const y = el.getBoundingClientRect().top + window.pageYOffset + yOffset;
+        window.scrollTo({ top: y, behavior: 'smooth' });
+      }
+    }, 40);
+  };
 
   const scheduleSlots = getAvailableScheduleSlots(
     settings.turno,
@@ -1111,7 +1250,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar pelo nome do produto ou ingrediente..."
+              placeholder="Digite para buscar um item..."
               className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-stone-300 bg-white text-stone-900 text-sm font-medium focus:outline-none focus:border-amber-600 shadow-2xs"
             />
             {searchTerm && (
@@ -1125,130 +1264,189 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
           </div>
 
           {/* Category Tabs */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1.5 scrollbar-none">
             <button
-              onClick={() => setSelectedCategoryId('all')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                selectedCategoryId === 'all'
+              type="button"
+              onClick={handleScrollToTop}
+              className="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap bg-stone-100 text-stone-800 border border-stone-200 hover:bg-stone-200 transition-all cursor-pointer flex items-center gap-1.5 shrink-0 shadow-2xs active:scale-95"
+              title="Voltar ao topo do cardápio"
+            >
+              <ArrowUp size={13} className="text-stone-600" />
+              <span>Topo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleCategoryNavClick('all')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 active:scale-95 ${
+                selectedCategoryId === 'all' && activeVisibleCatId === 'all'
                   ? 'bg-amber-600 text-white shadow-xs'
                   : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-100'
               }`}
             >
               Todos os Produtos
             </button>
+
             {categories
               .filter((c) => c.ativa)
               .sort((a, b) => a.display_order - b.display_order)
-              .map((cat) => (
-                <button
-                  key={cat.id}
-                  onClick={() => setSelectedCategoryId(cat.id)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                    selectedCategoryId === cat.id
-                      ? 'bg-amber-600 text-white shadow-xs'
-                      : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-100'
-                  }`}
-                >
-                  {cat.nome}
-                </button>
-              ))}
+              .map((cat) => {
+                const isActive = activeVisibleCatId === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => handleCategoryNavClick(cat.id)}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 active:scale-95 ${
+                      isActive
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-100'
+                    }`}
+                  >
+                    {cat.nome}
+                  </button>
+                );
+              })}
           </div>
         </div>
 
-        {/* Product Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredProducts.map((prod) => {
-            const prodQty = cart
-              .filter((item) => item.produtoId === prod.id)
-              .reduce((sum, item) => sum + item.quantidade, 0);
-
-            return (
-              <div
-                key={prod.id}
-                onClick={() => handleOpenCustomization(prod)}
-                className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs overflow-hidden flex flex-col justify-between hover:border-amber-300 hover:shadow-md transition-all group cursor-pointer"
-              >
-                <div className="p-4 flex gap-3.5 items-start">
-                  {prod.imagem && (
-                    <img
-                      src={prod.imagem}
-                      alt={prod.nome}
-                      className="w-20 h-20 rounded-xl object-cover shrink-0 border border-stone-100"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).style.display = 'none';
-                      }}
-                    />
-                  )}
-                  <div className="flex-1 min-w-0 flex flex-col justify-between self-stretch">
-                    <div>
-                      <h3 className="text-sm font-bold text-stone-900 group-hover:text-amber-800 transition-colors">
-                        {prod.nome}
-                      </h3>
-                      <p className="text-xs text-stone-500 line-clamp-2 mt-1 leading-relaxed">
-                        {prod.descricao}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 mt-3 pt-1">
-                      <div className="text-amber-800 font-serif font-bold text-base">
-                        {formatProductDisplayPrice(prod, ingredients, complementGroups)}
-                      </div>
-
-                      {prodQty > 0 && !hasRequiredComplements(prod) ? (
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className="flex items-center gap-1 bg-amber-50 p-0.5 rounded-xl border border-amber-200 shrink-0"
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleQuickDecrease(prod);
-                            }}
-                            title="Diminuir quantidade"
-                            className="w-7 h-7 rounded-lg bg-white hover:bg-amber-100 text-amber-900 flex items-center justify-center border border-amber-200/60 shadow-2xs cursor-pointer active:scale-95 transition-all"
-                          >
-                            <Minus size={13} />
-                          </button>
-                          <span className="text-xs font-extrabold text-amber-950 px-1.5 min-w-[20px] text-center">
-                            {prodQty}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleQuickIncrease(prod);
-                            }}
-                            title="Aumentar quantidade"
-                            className="w-7 h-7 rounded-lg bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center shadow-2xs cursor-pointer active:scale-95 transition-all"
-                          >
-                            <Plus size={13} />
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleQuickAddOrCustomize(prod);
-                          }}
-                          title={hasRequiredComplements(prod) ? 'Personalizar item' : 'Adicionar ao pedido'}
-                          className="w-8 h-8 rounded-xl bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center shadow-2xs transition-all active:scale-95 cursor-pointer shrink-0"
-                        >
-                          <Plus size={16} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
+        {/* Product Sections Grouped by Category */}
+        <div id="products-section-container" className="space-y-8 pb-12">
+          {groupedCategories.map(({ category: cat, products: catProds }) => (
+            <section
+              key={cat.id}
+              id={`cat-section-${cat.id}`}
+              className="space-y-3.5 scroll-mt-28"
+            >
+              {/* 1. Divisão da Categoria: Barra de Título Centralizada */}
+              <div className="w-full bg-stone-100 border border-stone-200/90 rounded-xl py-2 sm:py-2.5 px-4 text-center shadow-2xs">
+                <h2 className="text-sm sm:text-base font-bold text-stone-900 tracking-wide">
+                  {cat.nome}
+                </h2>
               </div>
-            );
-          })}
 
-          {filteredProducts.length === 0 && (
-            <div className="col-span-full py-12 text-center text-stone-500">
+              {/* 2. Banner com a Imagem da Categoria (se houver imagem) */}
+              {cat.imagem && cat.imagem.trim() !== '' && (
+                <div className="w-full rounded-2xl overflow-hidden border border-stone-200/90 shadow-2xs bg-stone-100">
+                  <img
+                    src={cat.imagem}
+                    alt={`Banner da categoria ${cat.nome}`}
+                    loading="lazy"
+                    className="w-full h-44 sm:h-56 md:h-64 object-cover hover:scale-[1.008] transition-transform duration-300"
+                    onError={(e) => {
+                      const parent = (e.currentTarget.parentElement as HTMLElement);
+                      if (parent) parent.style.display = 'none';
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* 3. Grid de Produtos da Categoria */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+                {catProds.map((prod) => {
+                  const prodQty = cart
+                    .filter((item) => item.produtoId === prod.id)
+                    .reduce((sum, item) => sum + item.quantidade, 0);
+
+                  return (
+                    <div
+                      key={prod.id}
+                      onClick={() => handleOpenCustomization(prod)}
+                      className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs overflow-hidden flex flex-col justify-between hover:border-amber-300 hover:shadow-md transition-all group cursor-pointer"
+                    >
+                      <div className="p-4 flex gap-3.5 items-start">
+                        {prod.imagem && (
+                          <img
+                            src={prod.imagem}
+                            alt={prod.nome}
+                            className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-cover shrink-0 border border-stone-100 bg-stone-50"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).style.display = 'none';
+                            }}
+                          />
+                        )}
+                        <div className="flex-1 min-w-0 flex flex-col justify-between self-stretch">
+                          <div>
+                            <h3 className="text-sm sm:text-base font-bold text-stone-900 group-hover:text-amber-800 transition-colors line-clamp-1">
+                              {prod.nome}
+                            </h3>
+                            <p className="text-xs text-stone-500 line-clamp-2 mt-1 leading-relaxed">
+                              {prod.descricao}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 mt-3 pt-1">
+                            <div className="text-amber-800 font-serif font-bold text-base">
+                              {formatProductDisplayPrice(prod, ingredients, complementGroups)}
+                            </div>
+
+                            {prodQty > 0 && !hasRequiredComplements(prod) ? (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="flex items-center gap-1 bg-amber-50 p-0.5 rounded-xl border border-amber-200 shrink-0"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleQuickDecrease(prod);
+                                  }}
+                                  title="Diminuir quantidade"
+                                  className="w-7 h-7 rounded-lg bg-white hover:bg-amber-100 text-amber-900 flex items-center justify-center border border-amber-200/60 shadow-2xs cursor-pointer active:scale-95 transition-all"
+                                >
+                                  <Minus size={13} />
+                                </button>
+                                <span className="text-xs font-extrabold text-amber-950 px-1.5 min-w-[20px] text-center">
+                                  {prodQty}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleQuickIncrease(prod);
+                                  }}
+                                  title="Aumentar quantidade"
+                                  className="w-7 h-7 rounded-lg bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center shadow-2xs cursor-pointer active:scale-95 transition-all"
+                                >
+                                  <Plus size={13} />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleQuickAddOrCustomize(prod);
+                                }}
+                                title={hasRequiredComplements(prod) ? 'Personalizar item' : 'Adicionar ao pedido'}
+                                className="w-8 h-8 rounded-xl bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center shadow-2xs transition-all active:scale-95 cursor-pointer shrink-0"
+                              >
+                                <Plus size={16} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+
+          {groupedCategories.length === 0 && (
+            <div className="py-12 text-center text-stone-500 bg-white rounded-2xl border border-stone-200 shadow-2xs">
               <ShoppingBag size={40} className="mx-auto text-stone-300 mb-2" />
-              <p className="text-sm font-semibold">Nenhum produto encontrado nesta categoria.</p>
+              <p className="text-sm font-semibold">Nenhum produto encontrado nesta categoria ou busca.</p>
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="mt-3 text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                >
+                  Limpar busca
+                </button>
+              )}
             </div>
           )}
         </div>

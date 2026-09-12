@@ -1,7 +1,13 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
-import { DeliveryRadiusTier, BranchStore } from '../types';
+import { DeliveryRadiusTier, DeliveryHexagonZone, DeliveryZoneMode } from '../types';
 import { haversineDistanceCoords } from '../utils/addressUtils';
+import {
+  getHexagonVertices,
+  isPointInHexagon,
+  findMatchingHexagon,
+  DEFAULT_HEXAGONS,
+} from '../utils/hexagonUtils';
 import {
   Compass,
   MapPin,
@@ -11,7 +17,6 @@ import {
   Plus,
   Trash2,
   Edit2,
-  Check,
   Save,
   RotateCcw,
   Sliders,
@@ -23,13 +28,18 @@ import {
   Clock,
   ShieldCheck,
   AlertTriangle,
-  Building2,
   ArrowRight,
   Maximize2,
   Minimize2,
-  Eye,
   CheckCircle2,
   RefreshCw,
+  Hexagon,
+  Check,
+  X,
+  Lock,
+  Unlock,
+  Move,
+  Map,
 } from 'lucide-react';
 import L from 'leaflet';
 
@@ -51,195 +61,182 @@ const PRESET_URBANO_TIERS: DeliveryRadiusTier[] = [
 ];
 
 const DEFAULT_RING_COLORS = [
-  '#F59E0B', // Âmbar / Laranja
-  '#10B981', // Verde Esmeralda
+  '#F59E0B', // Âmbar
+  '#10B981', // Esmeralda
   '#EF4444', // Vermelho Coral
   '#06B6D4', // Ciano
   '#8B5CF6', // Roxo Violeta
   '#EC4899', // Rosa
   '#6366F1', // Índigo
   '#14B8A6', // Verde Água
-  '#F97316', // Laranja Escuro
+  '#F97316', // Laranja
   '#3B82F6', // Azul Royal
+];
+
+const HEXAGON_COLORS = [
+  '#8B5CF6', // Roxo Violeta
+  '#EF4444', // Vermelho
+  '#F59E0B', // Âmbar
+  '#10B981', // Esmeralda
+  '#EC4899', // Rosa
+  '#06B6D4', // Ciano
+  '#6366F1', // Índigo
+  '#14B8A6', // Teal
 ];
 
 export const DeliveryRaiosView: React.FC = () => {
   const { settings, updateSettings, setActiveTab } = useStore();
 
-  // Real Store details from system settings ("Dados da Loja")
+  // Store details
   const realStoreAddress = (settings.enderecoLoja || '').trim();
-  const realStoreNome = settings.nomeLoja || 'Loja Principal';
+  const realStoreNome = settings.nomeLoja || 'Pizzaria do Futuro';
+  const storeLat = typeof settings.lojaLat === 'number' && !isNaN(settings.lojaLat) ? settings.lojaLat : -24.093557;
+  const storeLon = typeof settings.lojaLon === 'number' && !isNaN(settings.lojaLon) ? settings.lojaLon : -46.620615;
 
-  // Active Branch or Fallback to Store
-  const filiais = useMemo(() => {
-    const rawBranches = Array.isArray(settings.filiais) && settings.filiais.length > 0 ? settings.filiais : [];
-    // Filter out mock test branches so they don't replace or confuse the user's real store
-    const validBranches = rawBranches.filter((b) => b.id !== 'branch-macae' && b.id !== 'branch-santos');
+  // Delivery Mode: 'aros' (padrão) | 'hexagono' (somente dentro) | 'hibrido' (aro + regras especiais de hexágono)
+  const [modoZonas, setModoZonas] = useState<DeliveryZoneMode>(settings.deliveryModoZonas || 'aros');
 
-    const matrizIdx = validBranches.findIndex((b) => b.id === 'branch-matriz');
-    if (matrizIdx >= 0) {
-      const matriz = validBranches[matrizIdx];
-      const isSameAddr = matriz.endereco === realStoreAddress;
-      validBranches[matrizIdx] = {
-        ...matriz,
-        nome: `${realStoreNome} (Matriz)`,
-        endereco: realStoreAddress || matriz.endereco,
-        telefone: settings.telefoneLoja || matriz.telefone,
-        lat: isSameAddr ? (matriz.lat ?? settings.lojaLat) : (settings.lojaLat ?? matriz.lat),
-        lon: isSameAddr ? (matriz.lon ?? settings.lojaLon) : (settings.lojaLon ?? matriz.lon),
-      };
-      return validBranches;
-    }
-
-    return [
-      {
-        id: 'branch-matriz',
-        nome: `${realStoreNome} (Matriz)`,
-        endereco: realStoreAddress || 'Endereço da Loja',
-        telefone: settings.telefoneLoja || '',
-        lat: settings.lojaLat,
-        lon: settings.lojaLon,
-        ativa: true,
-      },
-      ...validBranches,
-    ];
-  }, [settings.filiais, realStoreAddress, realStoreNome, settings.telefoneLoja, settings.lojaLat, settings.lojaLon]);
-
-  const activeBranchId = settings.filialAtivaId || filiais[0]?.id || 'branch-matriz';
-  const currentBranch = filiais.find((f) => f.id === activeBranchId) || filiais[0];
-
-  // Active Store Coordinates: prioritize real settings.lojaLat / currentBranch.lat
-  const storeLat = currentBranch.lat ?? (settings.lojaLat ?? -23.9688);
-  const storeLon = currentBranch.lon ?? (settings.lojaLon ?? -46.3339);
-
-  // Update Branch Coordinates helper
-  const handleUpdateBranchCoords = (lat: number, lon: number, branchId?: string) => {
-    const bId = branchId || currentBranch.id;
-    const updatedFiliais = filiais.map((f) => {
-      if (f.id === bId) {
-        return { ...f, lat, lon };
-      }
-      return f;
-    });
-
-    updateSettings({
-      filiais: updatedFiliais,
-      lojaLat: bId === 'branch-matriz' ? lat : settings.lojaLat,
-      lojaLon: bId === 'branch-matriz' ? lon : settings.lojaLon,
-    });
-
-    const targetBranch = filiais.find((f) => f.id === bId);
-    setSaveSuccessMsg(`Coordenadas de "${targetBranch?.nome || 'Loja'}" atualizadas!`);
-    setTimeout(() => setSaveSuccessMsg(null), 3000);
-  };
-
-  // Real store auto-geocoding and centralization
-  const [isGeocodingStore, setIsGeocodingStore] = useState(false);
-  const [geocodingStoreMsg, setGeocodingStoreMsg] = useState<string | null>(null);
-
-  const syncStoreWithRealAddress = async (force = false) => {
-    const targetAddr = (currentBranch.id === 'branch-matriz' ? realStoreAddress : currentBranch.endereco) || realStoreAddress;
-    if (!targetAddr || targetAddr.length < 3) return;
-
-    // Detect if current coordinates are old test coordinates (-24.093557, -46.620615) while address is not Mongaguá
-    const isMockCoords = Math.abs(storeLat - (-24.093557)) < 0.005 && Math.abs(storeLon - (-46.620615)) < 0.005 && !targetAddr.toLowerCase().includes('mongagua');
-    const needsGeocoding = force || !currentBranch.lat || !currentBranch.lon || (currentBranch.id === 'branch-matriz' && (!settings.lojaLat || !settings.lojaLon)) || isMockCoords;
-
-    if (!needsGeocoding) return;
-
-    setIsGeocodingStore(true);
-    setGeocodingStoreMsg('Centralizando mapa no endereço real da loja...');
-    try {
-      const res = await fetch('/api/geocode', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address: targetAddr }),
-      });
-      const data = await res.json();
-      if (data && data.success && typeof data.lat === 'number' && typeof data.lon === 'number') {
-        const { lat, lon } = data;
-        handleUpdateBranchCoords(lat, lon, currentBranch.id);
-        if (currentBranch.id === 'branch-matriz') {
-          updateSettings({ lojaLat: lat, lojaLon: lon });
-        }
-        if (leafletMapRef.current) {
-          leafletMapRef.current.flyTo([lat, lon], 14, { duration: 1.2 });
-        }
-        setGeocodingStoreMsg(`Localização centralizada: ${data.name || targetAddr}`);
-      } else {
-        setGeocodingStoreMsg('Aviso: Verifique o endereço em Dados da Loja');
-      }
-    } catch (e) {
-      console.warn('Erro ao sincronizar localização da loja:', e);
-    } finally {
-      setIsGeocodingStore(false);
-      setTimeout(() => setGeocodingStoreMsg(null), 4000);
-    }
-  };
-
+  // Sync mode changes from settings
   useEffect(() => {
-    syncStoreWithRealAddress(false);
-  }, [currentBranch.id, realStoreAddress]);
+    if (settings.deliveryModoZonas) {
+      setModoZonas(settings.deliveryModoZonas);
+    }
+  }, [settings.deliveryModoZonas]);
 
-  // Delivery Tiers
+  // Concentric Rings state
   const [tiers, setTiers] = useState<DeliveryRadiusTier[]>(() => {
-    if (settings.deliveryTiers && settings.deliveryTiers.length > 0) {
+    if (Array.isArray(settings.deliveryTiers) && settings.deliveryTiers.length > 0) {
       return [...settings.deliveryTiers].sort((a, b) => a.distanciaKm - b.distanciaKm);
     }
     return PRESET_FOODY_TIERS;
   });
 
-  // Keep local tiers in sync if updated from external settings
+  // Hexagons state
+  const [hexagons, setHexagons] = useState<DeliveryHexagonZone[]>(() => {
+    if (Array.isArray(settings.deliveryHexagons) && settings.deliveryHexagons.length > 0) {
+      return settings.deliveryHexagons;
+    }
+    return DEFAULT_HEXAGONS;
+  });
+
+  // Sync tiers / hexagons if settings update
   useEffect(() => {
-    if (settings.deliveryTiers && settings.deliveryTiers.length > 0) {
+    if (Array.isArray(settings.deliveryTiers) && settings.deliveryTiers.length > 0) {
       setTiers([...settings.deliveryTiers].sort((a, b) => a.distanciaKm - b.distanciaKm));
     }
   }, [settings.deliveryTiers]);
 
-  // UI State
-  const [activeSideTab, setActiveSideTab] = useState<'simulador' | 'aros' | 'filiais'>('simulador');
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
-  const [mapTheme, setMapTheme] = useState<'proprietario' | 'radar_vidro' | 'satelite' | 'escuro'>('proprietario');
+  useEffect(() => {
+    if (Array.isArray(settings.deliveryHexagons)) {
+      setHexagons(settings.deliveryHexagons);
+    }
+  }, [settings.deliveryHexagons]);
 
-  // Customer Test Simulation State
+  // Sidebar active tab
+  const [activeSideTab, setActiveSideTab] = useState<'simulador' | 'aros' | 'hexagonos'>('simulador');
+
+  // Customer Pin simulation state
   const [searchAddress, setSearchAddress] = useState('');
   const [isGeocoding, setIsGeocoding] = useState(false);
-  const [customerPin, setCustomerPin] = useState<{ lat: number; lon: number; address?: string } | null>(null);
+  const [customerPin, setCustomerPin] = useState<{
+    lat: number;
+    lon: number;
+    address?: string;
+  } | null>(null);
+
   const [simResult, setSimResult] = useState<{
     directKm: number;
-    roadKm?: number;
+    roadKm: number;
     matchedTier: DeliveryRadiusTier | null;
+    matchedHexagon: DeliveryHexagonZone | null;
+    isInsideHexagon: boolean;
+    isBlockedByHexagon: boolean;
     isOutOfZone: boolean;
     fee: number;
     tempoMin: number;
+    hexagonReason?: string;
   } | null>(null);
 
-  // New Ring Form State
+  // New Ring form state
   const [newRingKm, setNewRingKm] = useState('');
   const [newRingTaxa, setNewRingTaxa] = useState('');
   const [newRingTempo, setNewRingTempo] = useState('40');
-  const [newRingCor, setNewRingCor] = useState('#F59E0B');
+  const [newRingCor, setNewRingCor] = useState(DEFAULT_RING_COLORS[0]);
 
-  // Branch Editing State
-  const [isAddingBranch, setIsAddingBranch] = useState(false);
-  const [newBranchNome, setNewBranchNome] = useState('');
-  const [newBranchEndereco, setNewBranchEndereco] = useState('');
-  const [newBranchTelefone, setNewBranchTelefone] = useState('');
-  const [isGeocodingBranch, setIsGeocodingBranch] = useState(false);
+  // Hexagon Form / Edit state
+  const [isCreatingHexagon, setIsCreatingHexagon] = useState(false);
+  const [editingHexId, setEditingHexId] = useState<string | null>(null);
+  const [hexNome, setHexNome] = useState('');
+  const [hexDescricao, setHexDescricao] = useState('');
+  const [hexRaioKm, setHexRaioKm] = useState('2.0');
+  const [hexTaxa, setHexTaxa] = useState('12.00');
+  const [hexTipoPreco, setHexTipoPreco] = useState<'fixo' | 'adicional'>('fixo');
+  const [hexTempoMin, setHexTempoMin] = useState('50');
+  const [hexBloqueado, setHexBloqueado] = useState(false);
+  const [hexCor, setHexCor] = useState(HEXAGON_COLORS[0]);
+  const [hexLat, setHexLat] = useState<number | null>(null);
+  const [hexLon, setHexLon] = useState<number | null>(null);
+  const [isSelectingHexCenterOnMap, setIsSelectingHexCenterOnMap] = useState(false);
 
-  // Leaflet Map & Layer Refs
-  const mapContainerRef = useRef<HTMLDivElement>(null);
+  // View UI states
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+  const [mapTheme, setMapTheme] = useState<'proprietario' | 'radar_vidro' | 'satelite' | 'escuro'>('proprietario');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isGeocodingStore, setIsGeocodingStore] = useState(false);
+
+  // Leaflet refs
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const leafletMapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
-  const storeMarkerRef = useRef<L.Marker | null>(null);
-  const customerMarkerRef = useRef<L.Marker | null>(null);
   const circlesLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const labelsLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const hexagonsLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const storeMarkerRef = useRef<L.Marker | null>(null);
+  const customerMarkerRef = useRef<L.Marker | null>(null);
   const distanceLineRef = useRef<L.Polyline | null>(null);
 
-  // Switch Map Layer Engine (Proprietary / Radar Glass / Satellite / Dark)
+  // Ref to hold selectingHex state inside map click listener
+  const isSelectingHexRef = useRef(isSelectingHexCenterOnMap);
+  useEffect(() => {
+    isSelectingHexRef.current = isSelectingHexCenterOnMap;
+  }, [isSelectingHexCenterOnMap]);
+
+  // Sync Store GPS with Address
+  const syncStoreWithRealAddress = async (force: boolean = false) => {
+    if (!realStoreAddress || isGeocodingStore) return;
+
+    setIsGeocodingStore(true);
+    try {
+      const res = await fetch('/api/geocode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: realStoreAddress }),
+      });
+
+      const data = await res.json();
+      if (data && typeof data.lat === 'number' && typeof data.lon === 'number') {
+        updateSettings({
+          lojaLat: data.lat,
+          lojaLon: data.lon,
+        });
+
+        if (leafletMapRef.current) {
+          leafletMapRef.current.flyTo([data.lat, data.lon], 14, { duration: 1.5 });
+        }
+        setSaveSuccessMsg(`Localização da loja sincronizada com: ${realStoreAddress}`);
+        setTimeout(() => setSaveSuccessMsg(null), 4000);
+      } else if (force) {
+        alert(`Não foi possível localizar as coordenadas para o endereço: "${realStoreAddress}". Você pode arrastar o pino azul da loja no mapa para a posição desejada.`);
+      }
+    } catch (err) {
+      console.warn('Falha ao sincronizar endereço da loja:', err);
+    } finally {
+      setIsGeocodingStore(false);
+    }
+  };
+
+  // Map Tile Engine
   const applyMapTheme = (theme: 'proprietario' | 'radar_vidro' | 'satelite' | 'escuro') => {
     const map = leafletMapRef.current;
     if (!map) return;
@@ -273,37 +270,126 @@ export const DeliveryRaiosView: React.FC = () => {
       tile.bringToBack();
       tileLayerRef.current = tile;
     }
-    // If 'radar_vidro', no raster tileLayer is mounted: container renders pure glass radar grid
   };
 
-  // Keep map theme updated
   useEffect(() => {
     applyMapTheme(mapTheme);
   }, [mapTheme]);
 
-  // Calculate Distance & Matched Ring
-  const calculateResultForCoords = (cLat: number, cLon: number, addressStr?: string) => {
+  // Main Calculation: combines Aros and Hexagon zones according to ModoZonas
+  const calculateResultForCoords = (
+    cLat: number,
+    cLon: number,
+    addressStr?: string,
+    overrideMode?: DeliveryZoneMode,
+    overrideHexagons?: DeliveryHexagonZone[],
+    overrideTiers?: DeliveryRadiusTier[]
+  ) => {
+    const activeMode = overrideMode || modoZonas;
+    const currentHexs = overrideHexagons || hexagons;
+    const currentTiers = overrideTiers || tiers;
+
     const directKm = Math.round(haversineDistanceCoords(storeLat, storeLon, cLat, cLon) * 10) / 10;
-    const sorted = [...tiers].sort((a, b) => a.distanciaKm - b.distanciaKm);
-    const matched = sorted.find((t) => t.distanciaKm >= directKm) || null;
+    const sorted = [...currentTiers].sort((a, b) => a.distanciaKm - b.distanciaKm);
+    const matchedRing = sorted.find((t) => t.distanciaKm >= directKm) || null;
     const maxTier = sorted[sorted.length - 1];
 
-    const isOutOfZone = !matched;
-    const fee = matched ? matched.taxa : (maxTier ? maxTier.taxa : 25);
-    const tempoMin = matched ? matched.tempoMin : (maxTier ? maxTier.tempoMin : 60);
+    const baseFee = matchedRing ? matchedRing.taxa : (maxTier ? maxTier.taxa : 25);
+    const baseTempo = matchedRing ? matchedRing.tempoMin : (maxTier ? maxTier.tempoMin : 60);
+    const isRingOutOfZone = !matchedRing;
+
+    // Check Hexagons
+    const matchedHex = findMatchingHexagon(cLat, cLon, currentHexs);
+
+    let finalFee = baseFee;
+    let finalTempo = baseTempo;
+    let isOutOfZone = isRingOutOfZone;
+    let isInsideHex = false;
+    let isBlockedByHex = false;
+    let hexReason: string | undefined = undefined;
+
+    if (activeMode === 'aros') {
+      // Clássico: aros circulares
+      isOutOfZone = isRingOutOfZone;
+      finalFee = baseFee;
+      finalTempo = baseTempo;
+      if (matchedHex) {
+        isInsideHex = true;
+        hexReason = `Ponto sobrepõe o hexágono ${matchedHex.nome}, mas o modo está em Aros Padrão.`;
+      }
+    } else if (activeMode === 'hexagono') {
+      // Somente Hexágono: o aro circula normalmente no mapa, mas SOMENTE entrega dentro do hexágono!
+      if (matchedHex) {
+        isInsideHex = true;
+        if (matchedHex.bloqueado) {
+          isOutOfZone = true;
+          isBlockedByHex = true;
+          finalFee = 0;
+          hexReason = `Região ${matchedHex.nome} bloqueada para entregas`;
+        } else {
+          isOutOfZone = false;
+          finalFee = matchedHex.taxa;
+          finalTempo = matchedHex.tempoMin || 50;
+          hexReason = `Entregue dentro do Hexágono: ${matchedHex.nome} (Taxa: R$ ${matchedHex.taxa.toFixed(2).replace('.', ',')})`;
+        }
+      } else {
+        // Fora de qualquer hexágono
+        isOutOfZone = true;
+        finalFee = 0;
+        hexReason = 'Ponto fora de qualquer hexágono ativo. Entrega não permitida nesta modalidade.';
+      }
+    } else if (activeMode === 'hibrido') {
+      // Híbrido: aro calcula normalmente, MAS se entrar no hexágono cobra a regra do hexágono!
+      if (matchedHex) {
+        isInsideHex = true;
+        if (matchedHex.bloqueado) {
+          isOutOfZone = true;
+          isBlockedByHex = true;
+          hexReason = `Região ${matchedHex.nome} com entrega bloqueada`;
+        } else if (matchedHex.tipoPreco === 'adicional') {
+          finalFee = baseFee + matchedHex.taxa;
+          finalTempo = Math.max(baseTempo, matchedHex.tempoMin || baseTempo);
+          isOutOfZone = false;
+          hexReason = `Aro (R$ ${baseFee.toFixed(2).replace('.', ',')}) + Sobretaxa Regional ${matchedHex.nome} (+R$ ${matchedHex.taxa.toFixed(2).replace('.', ',')})`;
+        } else {
+          // Preço fixo regional
+          finalFee = matchedHex.taxa;
+          finalTempo = matchedHex.tempoMin || baseTempo;
+          isOutOfZone = false;
+          hexReason = `Taxa Especial da Região ${matchedHex.nome}: R$ ${matchedHex.taxa.toFixed(2).replace('.', ',')}`;
+        }
+      } else {
+        // Fora do hexágono: usa o cálculo normal do aro
+        isOutOfZone = isRingOutOfZone;
+        finalFee = baseFee;
+        finalTempo = baseTempo;
+        hexReason = 'Fora dos hexágonos regionais: taxa calculada pelo aro padrão.';
+      }
+    }
 
     setCustomerPin({ lat: cLat, lon: cLon, address: addressStr });
     setSimResult({
       directKm,
       roadKm: Math.round(directKm * 1.38 * 10) / 10,
-      matchedTier: matched,
+      matchedTier: matchedRing,
+      matchedHexagon: matchedHex,
+      isInsideHexagon: isInsideHex,
+      isBlockedByHexagon: isBlockedByHex,
       isOutOfZone,
-      fee,
-      tempoMin,
+      fee: finalFee,
+      tempoMin: finalTempo,
+      hexagonReason: hexReason,
     });
   };
 
-  // Initialize Leaflet Map
+  // Re-calculate simulation when mode, hexagons, or tiers change
+  useEffect(() => {
+    if (customerPin) {
+      calculateResultForCoords(customerPin.lat, customerPin.lon, customerPin.address);
+    }
+  }, [modoZonas, hexagons, tiers]);
+
+  // Initialize Map
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
@@ -314,29 +400,40 @@ export const DeliveryRaiosView: React.FC = () => {
         zoomControl: false,
       });
 
-      // Add Zoom Control to Top Right
       L.control.zoom({ position: 'topright' }).addTo(map);
 
-      // Create Layer Groups
+      // Layer Groups
       const circlesGroup = L.layerGroup().addTo(map);
       const labelsGroup = L.layerGroup().addTo(map);
+      const hexGroup = L.layerGroup().addTo(map);
 
       circlesLayerGroupRef.current = circlesGroup;
       labelsLayerGroupRef.current = labelsGroup;
+      hexagonsLayerGroupRef.current = hexGroup;
       leafletMapRef.current = map;
 
-      // Apply initial proprietary tile layer
       applyMapTheme(mapTheme);
 
-      // Handle Map Click: Drop Customer Pin & Calculate Aro
+      // Map Click Handler
       map.on('click', (e: L.LeafletMouseEvent) => {
         const { lat, lng } = e.latlng;
+
+        // If user is defining hexagon center
+        if (isSelectingHexRef.current) {
+          setHexLat(lat);
+          setHexLon(lng);
+          setIsSelectingHexCenterOnMap(false);
+          setSaveSuccessMsg(`Centro do hexágono marcado em (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+          setTimeout(() => setSaveSuccessMsg(null), 3000);
+          return;
+        }
+
+        // Regular click: customer pin simulation
         calculateResultForCoords(lat, lng, `Ponto no Mapa (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
       });
     }
 
     return () => {
-      // Cleanup map on unmount
       if (leafletMapRef.current) {
         leafletMapRef.current.remove();
         leafletMapRef.current = null;
@@ -344,63 +441,66 @@ export const DeliveryRaiosView: React.FC = () => {
     };
   }, []);
 
-  // Update Store Center & Markers when storeLat / storeLon changes
+  // Update Store Marker & Center
   useEffect(() => {
     const map = leafletMapRef.current;
     if (!map) return;
 
     map.setView([storeLat, storeLon], 13);
 
-    // Remove old store marker if exists
     if (storeMarkerRef.current) {
       storeMarkerRef.current.remove();
     }
 
-    // Custom Store Marker Icon (Blue pin with home / store motif)
     const storeHtmlIcon = L.divIcon({
       className: 'custom-store-pin',
       html: `
         <div style="position: relative; display: flex; align-items: center; justify-content: center;">
-          <div style="position: absolute; width: 42px; height: 42px; border-radius: 9999px; background: rgba(59, 130, 246, 0.25); animation: ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
+          <div style="position: absolute; width: 44px; height: 44px; border-radius: 9999px; background: rgba(59, 130, 246, 0.25); animation: ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
           <div style="width: 38px; height: 38px; border-radius: 50%; background: #2563EB; border: 3px solid #FFFFFF; box-shadow: 0 4px 14px rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; color: white;">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
           </div>
         </div>
       `,
-      iconSize: [42, 42],
-      iconAnchor: [21, 21],
+      iconSize: [44, 44],
+      iconAnchor: [22, 22],
     });
 
     const storeMarker = L.marker([storeLat, storeLon], {
       icon: storeHtmlIcon,
       draggable: true,
-      title: currentBranch.nome,
+      title: realStoreNome,
     }).addTo(map);
 
     storeMarker.bindPopup(`
-      <div style="font-family: sans-serif; padding: 4px;">
-        <strong style="font-size: 14px; color: #1E293B;">🏢 ${currentBranch.nome}</strong>
-        <p style="font-size: 12px; color: #64748B; margin: 4px 0 6px 0;">${currentBranch.endereco}</p>
-        <span style="font-size: 10px; background: #EFF6FF; color: #2563EB; padding: 2px 8px; border-radius: 9999px; font-weight: 600;">
+      <div style="font-family: sans-serif; padding: 4px; min-width: 180px;">
+        <strong style="font-size: 13px; color: #1E293B;">🏢 ${realStoreNome}</strong>
+        <p style="font-size: 11px; color: #64748B; margin: 3px 0 6px 0;">${realStoreAddress || 'Endereço da Loja'}</p>
+        <span style="font-size: 10px; background: #EFF6FF; color: #2563EB; padding: 2px 8px; border-radius: 9999px; font-weight: 700;">
           Centro dos Aros de Entrega
         </span>
       </div>
     `);
 
-    // Allow dragging store marker to relocate center
+    // Drag store marker to adjust coordinates
     storeMarker.on('dragend', (e) => {
       const newPos = (e.target as L.Marker).getLatLng();
-      if (window.confirm(`Deseja atualizar a localização central da filial "${currentBranch.nome}" para as coordenadas (${newPos.lat.toFixed(6)}, ${newPos.lng.toFixed(6)})?`)) {
-        handleUpdateBranchCoords(newPos.lat, newPos.lng);
+      if (window.confirm(`Deseja atualizar a localização da loja para as coordenadas (${newPos.lat.toFixed(6)}, ${newPos.lng.toFixed(6)})?`)) {
+        updateSettings({
+          lojaLat: newPos.lat,
+          lojaLon: newPos.lng,
+        });
+        setSaveSuccessMsg('Coordenadas da loja atualizadas!');
+        setTimeout(() => setSaveSuccessMsg(null), 3000);
       } else {
         storeMarker.setLatLng([storeLat, storeLon]);
       }
     });
 
     storeMarkerRef.current = storeMarker;
-  }, [storeLat, storeLon, currentBranch.nome, currentBranch.endereco]);
+  }, [storeLat, storeLon, realStoreNome, realStoreAddress]);
 
-  // Render Concentric Glass Rings (Aros de Raio) and Label Badges
+  // Render Concentric Circular Rings
   useEffect(() => {
     const map = leafletMapRef.current;
     const circlesGroup = circlesLayerGroupRef.current;
@@ -411,35 +511,32 @@ export const DeliveryRaiosView: React.FC = () => {
     labelsGroup.clearLayers();
 
     const sortedTiers = [...tiers].sort((a, b) => a.distanciaKm - b.distanciaKm);
-
-    // Draw concentric circles from largest to smallest so smaller rings stay hoverable/clickable
-    // Or from smallest to largest with correct pointer interaction
     const reversed = [...sortedTiers].reverse();
 
     reversed.forEach((tier) => {
       const radiusMeters = tier.distanciaKm * 1000;
       const color = tier.cor || DEFAULT_RING_COLORS[sortedTiers.indexOf(tier) % DEFAULT_RING_COLORS.length];
 
-      // Concentric circular ring ("Aro desenhado no vidro")
+      // Circular ring
       const circle = L.circle([storeLat, storeLon], {
         radius: radiusMeters,
         color: color,
         weight: 2.5,
-        opacity: 0.9,
+        opacity: modoZonas === 'hexagono' ? 0.45 : 0.9,
+        dashArray: modoZonas === 'hexagono' ? '6, 6' : undefined,
         fillColor: color,
-        fillOpacity: 0.14,
-        interactive: false, // let clicks pass through to map
+        fillOpacity: modoZonas === 'hexagono' ? 0.05 : 0.12,
+        interactive: false,
       });
 
       circle.addTo(circlesGroup);
     });
 
-    // Draw Label Badges along the horizontal East axis (like in the Foody Delivery screenshot!)
+    // Draw Label Badges along horizontal axis
     sortedTiers.forEach((tier, index) => {
       const color = tier.cor || DEFAULT_RING_COLORS[index % DEFAULT_RING_COLORS.length];
       const radiusMeters = tier.distanciaKm * 1000;
 
-      // Project East point from store center: 1 degree lon ~ 111,320m * cos(lat)
       const latRad = (storeLat * Math.PI) / 180;
       const metersPerDegreeLon = 111320 * Math.cos(latRad);
       const deltaLon = radiusMeters / metersPerDegreeLon;
@@ -459,26 +556,18 @@ export const DeliveryRaiosView: React.FC = () => {
             border-radius: 9999px;
             box-shadow: 0 4px 12px rgba(0,0,0,0.18);
             padding: 3px 10px;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            font-family: sans-serif;
             white-space: nowrap;
             gap: 6px;
             cursor: pointer;
-            transition: all 0.2s ease;
+            opacity: ${modoZonas === 'hexagono' ? 0.6 : 1};
           ">
-            <span style="
-              font-size: 11px;
-              font-weight: 800;
-              color: #1E293B;
-              letter-spacing: 0.02em;
-            ">${tier.distanciaKm.toLocaleString('pt-BR', { minimumFractionDigits: tier.distanciaKm % 1 === 0 ? 0 : 1 })} KM</span>
-            <span style="
-              font-size: 11px;
-              font-weight: 900;
-              color: ${color};
-              background: ${color}15;
-              padding: 1px 6px;
-              border-radius: 6px;
-            ">R$ ${tier.taxa.toFixed(2).replace('.', ',')}</span>
+            <span style="font-size: 11px; font-weight: 800; color: #1E293B;">
+              ${tier.distanciaKm.toLocaleString('pt-BR', { minimumFractionDigits: tier.distanciaKm % 1 === 0 ? 0 : 1 })} KM
+            </span>
+            <span style="font-size: 11px; font-weight: 900; color: ${color}; background: ${color}15; padding: 1px 6px; border-radius: 6px;">
+              R$ ${tier.taxa.toFixed(2).replace('.', ',')}
+            </span>
           </div>
         `,
         iconSize: [0, 0],
@@ -490,15 +579,116 @@ export const DeliveryRaiosView: React.FC = () => {
       });
 
       labelMarker.bindTooltip(
-        `<strong>${tier.nome || `Aro de ${tier.distanciaKm} km`}</strong><br/>Taxa: R$ ${tier.taxa.toFixed(2).replace('.', ',')}<br/>Tempo estimado: ${tier.tempoMin} min`,
+        `<strong>${tier.nome || `Aro de ${tier.distanciaKm} km`}</strong><br/>Taxa: R$ ${tier.taxa.toFixed(2).replace('.', ',')}<br/>Tempo: ${tier.tempoMin} min`,
         { direction: 'top' }
       );
 
       labelMarker.addTo(labelsGroup);
     });
-  }, [tiers, storeLat, storeLon]);
+  }, [tiers, storeLat, storeLon, modoZonas]);
 
-  // Update Customer Pin Marker and Connection Line
+  // Render Hexagons on Map
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    const hexGroup = hexagonsLayerGroupRef.current;
+    if (!map || !hexGroup) return;
+
+    hexGroup.clearLayers();
+
+    hexagons.forEach((hex) => {
+      const vertices = getHexagonVertices(hex.lat, hex.lon, hex.raioKm);
+
+      // Hexagon Polygon
+      const polygon = L.polygon(vertices, {
+        color: hex.cor,
+        weight: hex.id === editingHexId ? 4 : 3,
+        opacity: hex.ativa ? 0.95 : 0.4,
+        fillColor: hex.cor,
+        fillOpacity: hex.ativa ? (hex.bloqueado ? 0.35 : 0.22) : 0.08,
+        dashArray: hex.bloqueado ? '8, 6' : (hex.ativa ? undefined : '5, 5'),
+      });
+
+      polygon.addTo(hexGroup);
+
+      // Center Handle Badge
+      const isAdicional = hex.tipoPreco === 'adicional';
+      const badgeText = hex.bloqueado
+        ? 'BLOQUEADO'
+        : isAdicional
+        ? `+R$ ${hex.taxa.toFixed(2).replace('.', ',')}`
+        : `R$ ${hex.taxa.toFixed(2).replace('.', ',')}`;
+
+      const centerIcon = L.divIcon({
+        className: 'custom-hex-center-handle',
+        html: `
+          <div style="
+            transform: translate(-50%, -50%);
+            display: inline-flex;
+            align-items: center;
+            background: #FFFFFF;
+            border: 2px solid ${hex.cor};
+            border-radius: 9999px;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.22);
+            padding: 3px 8px;
+            gap: 6px;
+            white-space: nowrap;
+            font-family: sans-serif;
+            cursor: grab;
+            ${hex.id === editingHexId ? 'ring: 3px solid #8B5CF6; scale: 1.08;' : ''}
+          ">
+            <span style="display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 4px; background: ${hex.cor}; color: white; font-size: 10px; font-weight: 900;">
+              ⬢
+            </span>
+            <span style="font-size: 11px; font-weight: 800; color: #1E293B;">
+              ${hex.nome}
+            </span>
+            <span style="font-size: 11px; font-weight: 900; color: ${hex.bloqueado ? '#DC2626' : hex.cor}; background: ${hex.cor}18; padding: 1px 6px; border-radius: 6px;">
+              ${badgeText}
+            </span>
+          </div>
+        `,
+        iconSize: [0, 0],
+      });
+
+      const centerMarker = L.marker([hex.lat, hex.lon], {
+        icon: centerIcon,
+        draggable: true,
+        title: `Hexágono: ${hex.nome} (Arraste para mover o centro)`,
+      });
+
+      centerMarker.bindPopup(`
+        <div style="font-family: sans-serif; padding: 4px; min-width: 190px;">
+          <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
+            <span style="font-size: 14px; color: ${hex.cor}; font-weight: 900;">⬢</span>
+            <strong style="font-size: 13px; color: #1E293B;">${hex.nome}</strong>
+          </div>
+          ${hex.descricao ? `<p style="font-size: 11px; color: #64748B; margin: 2px 0 6px 0;">${hex.descricao}</p>` : ''}
+          <div style="font-size: 11px; color: #334155; margin-bottom: 4px;">
+            <strong>Tipo:</strong> ${hex.tipoPreco === 'adicional' ? 'Sobretaxa de Dificuldade (+R$)' : 'Taxa Fixa Regional'}
+          </div>
+          <div style="font-size: 11px; color: #334155; margin-bottom: 4px;">
+            <strong>Valor:</strong> R$ ${hex.taxa.toFixed(2).replace('.', ',')}
+          </div>
+          <div style="font-size: 11px; color: #334155; margin-bottom: 6px;">
+            <strong>Raio de Cobertura:</strong> ${hex.raioKm} km
+          </div>
+          <div style="font-size: 10px; color: #64748B; font-style: italic;">
+            💡 Dica: Arraste este ponto para mover o hexágono no mapa.
+          </div>
+        </div>
+      `);
+
+      // Drag center to move hexagon
+      centerMarker.on('dragend', (e) => {
+        const newPos = (e.target as L.Marker).getLatLng();
+        handleUpdateHexagonCoords(hex.id, newPos.lat, newPos.lng);
+      });
+
+      centerMarker.addTo(hexGroup);
+    });
+  }, [hexagons, editingHexId]);
+
+  // Customer Pin & Connection Line
   useEffect(() => {
     const map = leafletMapRef.current;
     if (!map) return;
@@ -515,7 +705,6 @@ export const DeliveryRaiosView: React.FC = () => {
       return;
     }
 
-    // Customer Pin Icon (Red/Amber target pin)
     const custHtmlIcon = L.divIcon({
       className: 'custom-customer-pin',
       html: `
@@ -544,17 +733,7 @@ export const DeliveryRaiosView: React.FC = () => {
       });
     }
 
-    customerMarkerRef.current.bindPopup(`
-      <div style="font-family: sans-serif; padding: 4px;">
-        <strong style="font-size: 13px; color: #1E293B;">📍 Pino do Cliente</strong>
-        <p style="font-size: 11px; color: #64748B; margin: 3px 0;">${customerPin.address || 'Local selecionado'}</p>
-        <span style="font-size: 10px; background: #FEE2E2; color: #DC2626; padding: 2px 8px; border-radius: 9999px; font-weight: 700;">
-          ${simResult ? `${simResult.directKm} km da Loja` : ''}
-        </span>
-      </div>
-    `).openPopup();
-
-    // Dotted line connecting Store Pin to Customer Pin
+    // Line from Store to Customer Pin
     if (distanceLineRef.current) {
       distanceLineRef.current.setLatLngs([
         [storeLat, storeLon],
@@ -574,29 +753,25 @@ export const DeliveryRaiosView: React.FC = () => {
         }
       ).addTo(map);
     }
-  }, [customerPin, storeLat, storeLon, simResult]);
+  }, [customerPin, storeLat, storeLon]);
 
-  // Geocode Address Search in Simulation Tab
+  // Geocode address in simulation
   const handleSearchCustomerAddress = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!searchAddress.trim()) return;
 
     setIsGeocoding(true);
     try {
-      // 1. Call geocode endpoint with store address context
       const res = await fetch('/api/geocode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          address: searchAddress,
-        }),
+        body: JSON.stringify({ address: searchAddress }),
       });
 
       const data = await res.json();
       if (data && data.lat && data.lon) {
         calculateResultForCoords(data.lat, data.lon, data.name || searchAddress);
 
-        // Smooth fly to customer location with both store and customer in view
         const map = leafletMapRef.current;
         if (map) {
           const bounds = L.latLngBounds([
@@ -606,42 +781,33 @@ export const DeliveryRaiosView: React.FC = () => {
           map.fitBounds(bounds, { padding: [60, 60], maxZoom: 15 });
         }
       } else {
-        alert('Endereço não localizado com precisão. Tente incluir rua, número, bairro e cidade, ou clique diretamente no mapa para posicionar o pino.');
+        alert('Endereço não localizado com precisão. Tente incluir rua, número, bairro e cidade, ou clique diretamente no mapa para marcar o pino.');
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error('Erro na geocodificação:', err);
-      alert('Não foi possível geocodificar o endereço neste momento. Você pode clicar diretamente no mapa para marcar o pino do cliente.');
+      alert('Não foi possível geocodificar o endereço neste momento. Clique diretamente no mapa para testar.');
     } finally {
       setIsGeocoding(false);
     }
   };
 
-  // Center map on store pin or re-sync with real address
+  // Center on store
   const handleCenterOnStore = async () => {
     const map = leafletMapRef.current;
-    const targetAddr = (currentBranch.id === 'branch-matriz' ? realStoreAddress : currentBranch.endereco) || realStoreAddress;
-    const isMockCoords = Math.abs(storeLat - (-24.093557)) < 0.005 && Math.abs(storeLon - (-46.620615)) < 0.005 && targetAddr && !targetAddr.toLowerCase().includes('mongagua');
-
-    if (targetAddr && (!storeLat || !storeLon || isMockCoords)) {
-      await syncStoreWithRealAddress(true);
-      return;
-    }
-
     if (map) {
       map.flyTo([storeLat, storeLon], 14, { duration: 1.2 });
     }
   };
 
-  // Locate current user via GPS
+  // Locate current GPS
   const handleLocateMe = () => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const { latitude, longitude } = pos.coords;
           calculateResultForCoords(latitude, longitude, 'Minha Localização GPS Atual');
-          const map = leafletMapRef.current;
-          if (map) {
-            map.flyTo([latitude, longitude], 15);
+          if (leafletMapRef.current) {
+            leafletMapRef.current.flyTo([latitude, longitude], 15);
           }
         },
         (err) => {
@@ -653,7 +819,7 @@ export const DeliveryRaiosView: React.FC = () => {
     }
   };
 
-  // Add new ring to tiers
+  // Add new Ring
   const handleAddRing = (e: React.FormEvent) => {
     e.preventDefault();
     const km = parseFloat(newRingKm.replace(',', '.'));
@@ -688,150 +854,266 @@ export const DeliveryRaiosView: React.FC = () => {
     setNewRingKm('');
     setNewRingTaxa('');
 
-    // Select next color in palette
     const nextColorIndex = updated.length % DEFAULT_RING_COLORS.length;
     setNewRingCor(DEFAULT_RING_COLORS[nextColorIndex]);
   };
 
-  // Remove ring from tiers
   const handleRemoveRing = (distanciaKm: number) => {
     if (tiers.length <= 1) {
       alert('Você precisa manter pelo menos 1 aro de entrega configurado.');
       return;
     }
-    const updated = tiers.filter((t) => t.distanciaKm !== distanciaKm);
-    setTiers(updated);
+    setTiers(tiers.filter((t) => t.distanciaKm !== distanciaKm));
   };
 
-  // Load Preset (Foody Delivery or Urban)
   const handleLoadPreset = (preset: 'foody' | 'urbano') => {
     const selected = preset === 'foody' ? PRESET_FOODY_TIERS : PRESET_URBANO_TIERS;
     setTiers(selected);
   };
 
-  // Save Tiers to Global Settings
-  const handleSaveTiers = () => {
+  // Change Delivery Mode
+  const handleSetModoZonas = (newMode: DeliveryZoneMode) => {
+    setModoZonas(newMode);
+    updateSettings({ deliveryModoZonas: newMode });
+    setSaveSuccessMsg(
+      newMode === 'aros'
+        ? 'Modo Aros Circulares ativado!'
+        : newMode === 'hexagono'
+        ? 'Modo Somente Hexágonos ativado (entregas restritas aos hexágonos)!'
+        : 'Modo Híbrido ativado (Aro circular + sobretaxa/regras de hexágono)!'
+    );
+    setTimeout(() => setSaveSuccessMsg(null), 3500);
+  };
+
+  // Update Hexagon Coordinates on Drag
+  const handleUpdateHexagonCoords = (hexId: string, newLat: number, newLon: number) => {
+    const updated = hexagons.map((h) => (h.id === hexId ? { ...h, lat: newLat, lon: newLon } : h));
+    setHexagons(updated);
+    updateSettings({ deliveryHexagons: updated });
+    setSaveSuccessMsg('Posição do hexágono atualizada!');
+    setTimeout(() => setSaveSuccessMsg(null), 2500);
+  };
+
+  // Toggle Hexagon active status
+  const handleToggleHexagonActive = (hexId: string) => {
+    const updated = hexagons.map((h) => (h.id === hexId ? { ...h, ativa: !h.ativa } : h));
+    setHexagons(updated);
+    updateSettings({ deliveryHexagons: updated });
+  };
+
+  // Delete Hexagon
+  const handleDeleteHexagon = (hexId: string) => {
+    if (!window.confirm('Tem certeza que deseja excluir esta zona hexagonal?')) return;
+    const updated = hexagons.filter((h) => h.id !== hexId);
+    setHexagons(updated);
+    updateSettings({ deliveryHexagons: updated });
+    if (editingHexId === hexId) {
+      handleCancelHexForm();
+    }
+  };
+
+  // Focus Hexagon on Map
+  const handleFocusHexagon = (hex: DeliveryHexagonZone) => {
+    if (leafletMapRef.current) {
+      leafletMapRef.current.flyTo([hex.lat, hex.lon], 14, { duration: 1.2 });
+    }
+  };
+
+  // Start Hexagon Form (Create or Edit)
+  const handleOpenCreateHexagon = () => {
+    setIsCreatingHexagon(true);
+    setEditingHexId(null);
+    setHexNome('');
+    setHexDescricao('');
+    setHexRaioKm('2.0');
+    setHexTaxa('12.00');
+    setHexTipoPreco('fixo');
+    setHexTempoMin('50');
+    setHexBloqueado(false);
+    setHexCor(HEXAGON_COLORS[hexagons.length % HEXAGON_COLORS.length]);
+    // default center near store with small offset
+    setHexLat(storeLat + 0.008);
+    setHexLon(storeLon + 0.008);
+    setIsSelectingHexCenterOnMap(false);
+  };
+
+  const handleOpenEditHexagon = (hex: DeliveryHexagonZone) => {
+    setIsCreatingHexagon(true);
+    setEditingHexId(hex.id);
+    setHexNome(hex.nome);
+    setHexDescricao(hex.descricao || '');
+    setHexRaioKm(hex.raioKm.toString());
+    setHexTaxa(hex.taxa.toFixed(2));
+    setHexTipoPreco(hex.tipoPreco);
+    setHexTempoMin(hex.tempoMin ? hex.tempoMin.toString() : '50');
+    setHexBloqueado(!!hex.bloqueado);
+    setHexCor(hex.cor);
+    setHexLat(hex.lat);
+    setHexLon(hex.lon);
+    setIsSelectingHexCenterOnMap(false);
+    handleFocusHexagon(hex);
+  };
+
+  const handleCancelHexForm = () => {
+    setIsCreatingHexagon(false);
+    setEditingHexId(null);
+    setIsSelectingHexCenterOnMap(false);
+  };
+
+  // Save Hexagon
+  const handleSaveHexagon = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!hexNome.trim()) {
+      alert('Informe um nome para a região hexagonal.');
+      return;
+    }
+
+    const raio = parseFloat(hexRaioKm.replace(',', '.'));
+    const taxa = parseFloat(hexTaxa.replace(',', '.'));
+    const tempo = parseInt(hexTempoMin, 10) || 45;
+
+    if (isNaN(raio) || raio <= 0) {
+      alert('Informe um raio válido em KM.');
+      return;
+    }
+    if (isNaN(taxa) || taxa < 0) {
+      alert('Informe um valor de taxa válido.');
+      return;
+    }
+
+    const finalLat = hexLat !== null ? hexLat : storeLat;
+    const finalLon = hexLon !== null ? hexLon : storeLon;
+
+    let updatedList: DeliveryHexagonZone[];
+
+    if (editingHexId) {
+      updatedList = hexagons.map((h) =>
+        h.id === editingHexId
+          ? {
+              ...h,
+              nome: hexNome.trim(),
+              descricao: hexDescricao.trim() || undefined,
+              raioKm: raio,
+              taxa,
+              tipoPreco: hexTipoPreco,
+              tempoMin: tempo,
+              bloqueado: hexBloqueado,
+              cor: hexCor,
+              lat: finalLat,
+              lon: finalLon,
+            }
+          : h
+      );
+    } else {
+      const newHex: DeliveryHexagonZone = {
+        id: `hex-${Date.now()}`,
+        nome: hexNome.trim(),
+        descricao: hexDescricao.trim() || undefined,
+        raioKm: raio,
+        taxa,
+        tipoPreco: hexTipoPreco,
+        tempoMin: tempo,
+        bloqueado: hexBloqueado,
+        cor: hexCor,
+        lat: finalLat,
+        lon: finalLon,
+        ativa: true,
+      };
+      updatedList = [...hexagons, newHex];
+    }
+
+    setHexagons(updatedList);
+    updateSettings({ deliveryHexagons: updatedList });
+    handleCancelHexForm();
+    setSaveSuccessMsg(editingHexId ? 'Hexágono atualizado com sucesso!' : 'Novo hexágono criado com sucesso!');
+    setTimeout(() => setSaveSuccessMsg(null), 3000);
+  };
+
+  // Save All (Tiers & Hexagons & Mode) to Settings
+  const handleSaveAllSettings = () => {
     setIsSaving(true);
     updateSettings({
       deliveryTiers: tiers,
+      deliveryHexagons: hexagons,
+      deliveryModoZonas: modoZonas,
     });
     setTimeout(() => {
       setIsSaving(false);
-      setSaveSuccessMsg('Aros de entrega salvos com sucesso!');
+      setSaveSuccessMsg('Todas as configurações de aros e hexágonos foram salvas!');
       setTimeout(() => setSaveSuccessMsg(null), 3000);
     }, 400);
   };
 
-  // Switch Active Branch
-  const handleSelectBranch = (branchId: string) => {
-    updateSettings({ filialAtivaId: branchId });
-    const target = filiais.find((f) => f.id === branchId);
-    if (target && target.lat && target.lon && leafletMapRef.current) {
-      leafletMapRef.current.flyTo([target.lat, target.lon], 13, { duration: 1.2 });
-    }
-  };
-
-  // Add New Branch with Geocoding
-  const handleCreateBranch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newBranchNome.trim() || !newBranchEndereco.trim()) {
-      alert('Preencha o nome e o endereço da nova filial.');
-      return;
-    }
-
-    setIsGeocodingBranch(true);
-    let lat = storeLat;
-    let lon = storeLon;
-
-    try {
-      const res = await fetch('/api/geocode', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address: newBranchEndereco }),
-      });
-      const data = await res.json();
-      if (data && data.lat && data.lon) {
-        lat = data.lat;
-        lon = data.lon;
-      }
-    } catch (e) {
-      console.warn('Geocode branch error, using current coords:', e);
-    } finally {
-      setIsGeocodingBranch(false);
-    }
-
-    const newBranch: BranchStore = {
-      id: `branch-${Date.now()}`,
-      nome: newBranchNome.trim(),
-      endereco: newBranchEndereco.trim(),
-      telefone: newBranchTelefone.trim(),
-      lat,
-      lon,
-      ativa: true,
-    };
-
-    const updated = [...filiais, newBranch];
-    updateSettings({
-      filiais: updated,
-      filialAtivaId: newBranch.id,
-    });
-
-    setIsAddingBranch(false);
-    setNewBranchNome('');
-    setNewBranchEndereco('');
-    setNewBranchTelefone('');
-    setSaveSuccessMsg(`Filial "${newBranch.nome}" cadastrada com sucesso!`);
-    setTimeout(() => setSaveSuccessMsg(null), 3000);
-  };
-
   return (
-    <div className="flex flex-col h-[calc(100vh-2px)] bg-stone-50 overflow-hidden select-none">
-      {/* Top Header Bar */}
-      <header className="bg-white border-b border-stone-200 px-5 py-3 flex flex-wrap items-center justify-between gap-4 shrink-0 shadow-sm z-10">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 flex items-center justify-center shrink-0 shadow-sm">
-            <Compass size={22} />
+    <div className="flex flex-col h-full bg-stone-100 overflow-hidden select-none">
+      {/* Top Header Controls Bar */}
+      <header className="bg-white border-b border-stone-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-2xs z-20">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center font-black">
+            <Layers size={18} />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-lg font-serif font-bold text-stone-900 leading-none">
-                Aros & Raios de Entrega
+              <h1 className="text-sm font-bold text-stone-900 leading-none">
+                Aros & Hexágonos de Entrega
               </h1>
-              <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200">
-                Visualização de Vidro
-              </span>
-              <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1">
-                <ShieldCheck size={12} className="text-emerald-600" />
-                Motor Proprietário
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 uppercase tracking-wider">
+                Geozonas
               </span>
             </div>
-            <p className="text-xs text-stone-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
-              <span>Centralize sua loja e verifique o frete em aros concêntricos</span>
-              <span className="text-stone-300">•</span>
-              <span className="text-stone-800 font-semibold truncate max-w-sm flex items-center gap-1 bg-stone-100 px-2 py-0.5 rounded-md border border-stone-200">
-                <Store size={12} className="text-amber-600 shrink-0" />
-                <span className="truncate">{realStoreAddress || currentBranch.endereco}</span>
-              </span>
-              {isGeocodingStore && (
-                <span className="text-xs text-amber-600 font-medium animate-pulse flex items-center gap-1">
-                  <RefreshCw size={11} className="animate-spin" />
-                  Sincronizando GPS...
-                </span>
-              )}
-              {geocodingStoreMsg && !isGeocodingStore && (
-                <span className="text-[11px] text-emerald-700 font-medium bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                  {geocodingStoreMsg}
-                </span>
-              )}
+            <p className="text-[11px] text-stone-500 mt-0.5 truncate max-w-sm">
+              Cobrança por KM circular ou zonas hexagonais para dificuldades regionais
             </p>
           </div>
         </div>
 
-        {/* Branch Selector & Actions */}
+        {/* Mode Selector Pill */}
+        <div className="flex items-center gap-1 bg-stone-100 p-1 rounded-xl border border-stone-200">
+          <span className="text-[10px] uppercase font-bold text-stone-500 px-2 flex items-center gap-1">
+            Modo:
+          </span>
+          <button
+            type="button"
+            onClick={() => handleSetModoZonas('aros')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              modoZonas === 'aros'
+                ? 'bg-amber-600 text-white shadow-2xs'
+                : 'text-stone-600 hover:text-stone-900 bg-white/60'
+            }`}
+            title="Aros Circulares: Cobrança clássica por KM concêntrico"
+          >
+            <span>⭕ Aros</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSetModoZonas('hexagono')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              modoZonas === 'hexagono'
+                ? 'bg-purple-600 text-white shadow-2xs'
+                : 'text-stone-600 hover:text-stone-900 bg-white/60'
+            }`}
+            title="Somente Hexágono: Circula com o aro normalmente mas SOMENTE realiza entregas dentro dos hexágonos cadastrados"
+          >
+            <span>⬢ Somente Hexágono</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSetModoZonas('hibrido')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              modoZonas === 'hibrido'
+                ? 'bg-emerald-600 text-white shadow-2xs'
+                : 'text-stone-600 hover:text-stone-900 bg-white/60'
+            }`}
+            title="Híbrido: Aro calcula normalmente, mas se o pino entrar no hexágono cobra a regra e taxa especial configurada"
+          >
+            <span>⚡ Híbrido (Aro + Hexágono)</span>
+          </button>
+        </div>
+
+        {/* Map Layers Engine Switcher & Utility Actions */}
         <div className="flex items-center gap-2">
-          {/* Map Layer Mode Switcher */}
-          <div className="hidden sm:flex items-center gap-1 bg-stone-100 p-1 rounded-xl border border-stone-200 text-xs">
-            <Layers size={13} className="text-stone-500 ml-1.5 mr-0.5" />
+          {/* Map theme switcher */}
+          <div className="flex items-center bg-stone-100 p-1 rounded-xl border border-stone-200">
             <button
               type="button"
               onClick={() => setMapTheme('proprietario')}
@@ -840,9 +1122,9 @@ export const DeliveryRaiosView: React.FC = () => {
                   ? 'bg-white text-stone-900 shadow-2xs font-bold'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
-              title="Mapa de Ruas Proprietário (Sem API Key)"
+              title="Mapa Claro"
             >
-              Mapa Proprietário
+              Padrão
             </button>
             <button
               type="button"
@@ -880,22 +1162,6 @@ export const DeliveryRaiosView: React.FC = () => {
             >
               Escuro
             </button>
-          </div>
-
-          {/* Filial Selector */}
-          <div className="flex items-center gap-2 bg-stone-100 p-1 rounded-xl border border-stone-200">
-            <Building2 size={16} className="text-stone-500 ml-2" />
-            <select
-              value={activeBranchId}
-              onChange={(e) => handleSelectBranch(e.target.value)}
-              className="bg-transparent text-xs font-semibold text-stone-800 pr-3 py-1 cursor-pointer focus:outline-none"
-            >
-              {filiais.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.nome} {f.id === 'branch-matriz' ? '(Matriz)' : ''}
-                </option>
-              ))}
-            </select>
           </div>
 
           <button
@@ -949,58 +1215,90 @@ export const DeliveryRaiosView: React.FC = () => {
         </div>
       )}
 
-      {/* Main Workspace Layout (Map + HUD Panel) */}
+      {/* Selecting Hexagon Center Floating Banner */}
+      {isSelectingHexCenterOnMap && (
+        <div className="bg-purple-700 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between shadow-md shrink-0 animate-pulse">
+          <div className="flex items-center gap-2">
+            <MapPin size={16} />
+            <span>📍 Modo de Posicionamento: Clique em qualquer local do mapa para definir o centro do hexágono!</span>
+          </div>
+          <button
+            onClick={() => setIsSelectingHexCenterOnMap(false)}
+            className="px-2 py-0.5 rounded-md bg-purple-900/60 hover:bg-purple-900 text-white text-[11px] cursor-pointer"
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
+
+      {/* Main Workspace Layout (Map + Sidebar) */}
       <div className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
-        {/* Left / Main: The Interactive Leaflet Map with Glass Rings */}
-        <div className={`flex-1 h-full w-full relative transition-colors duration-300 ${
-          mapTheme === 'radar_vidro'
-            ? 'glass-radar-container'
-            : mapTheme === 'escuro'
-            ? 'bg-slate-950'
-            : 'bg-stone-100'
-        }`}>
+        {/* Left / Main: The Interactive Leaflet Map */}
+        <div
+          className={`flex-1 h-full w-full relative transition-colors duration-300 ${
+            mapTheme === 'radar_vidro'
+              ? 'glass-radar-container'
+              : mapTheme === 'escuro'
+              ? 'bg-slate-950'
+              : 'bg-stone-100'
+          }`}
+        >
           <div ref={mapContainerRef} className="w-full h-full" style={{ minHeight: '400px' }} />
 
           {/* Floating Instruction Chip over Map */}
           <div className="absolute top-3 left-3 z-[1000] pointer-events-none">
             <div className="bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-xl shadow-md border border-stone-200/80 text-xs font-medium text-stone-700 flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse shrink-0"></span>
+              <span
+                className={`w-2.5 h-2.5 rounded-full shrink-0 animate-pulse ${
+                  modoZonas === 'hexagono'
+                    ? 'bg-purple-600'
+                    : modoZonas === 'hibrido'
+                    ? 'bg-emerald-600'
+                    : 'bg-amber-500'
+                }`}
+              />
               <span>
-                💡 <strong>Clique no mapa</strong> para posicionar o pino do cliente ou use a busca ao lado.
+                💡 <strong>Clique no mapa</strong> para testar um pino de cliente ou use a busca ao lado.
               </span>
             </div>
           </div>
 
-          {/* Floating Ring Legend overlay in bottom left */}
-          <div className="absolute bottom-4 left-4 z-[1000] bg-white/95 backdrop-blur-md p-3 rounded-2xl shadow-lg border border-stone-200/90 max-w-xs">
-            <div className="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-stone-100">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
+          {/* Floating Mode Status Chip bottom-left */}
+          <div className="absolute bottom-4 left-4 z-[1000] bg-white/95 backdrop-blur-md p-3 rounded-2xl shadow-lg border border-stone-200/90 max-w-sm space-y-2">
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-stone-100">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-600 flex items-center gap-1.5">
                 <Layers size={13} className="text-amber-500" />
-                Aros Ativos ({tiers.length})
+                Modo: {modoZonas === 'aros' ? '⭕ Aros Padrão' : modoZonas === 'hexagono' ? '⬢ Somente Hexágono' : '⚡ Híbrido'}
               </span>
               <span className="text-[10px] font-semibold text-stone-400">
-                Raio Máx: {tiers[tiers.length - 1]?.distanciaKm || 0} km
+                {hexagons.filter((h) => h.ativa).length} hexágono(s)
               </span>
             </div>
-            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1">
-              {tiers.map((t, idx) => {
-                const color = t.cor || DEFAULT_RING_COLORS[idx % DEFAULT_RING_COLORS.length];
-                const isMatched = simResult?.matchedTier?.distanciaKm === t.distanciaKm;
-                return (
-                  <div
-                    key={t.distanciaKm}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all ${
-                      isMatched
-                        ? 'bg-amber-50 border-amber-400 text-stone-900 ring-2 ring-amber-400/40 shadow-xs'
-                        : 'bg-stone-50 border-stone-200 text-stone-700'
-                    }`}
+
+            <p className="text-[11px] text-stone-500 leading-snug">
+              {modoZonas === 'aros' && 'O cálculo do frete é feito puramente pelos aros concêntricos em KM.'}
+              {modoZonas === 'hexagono' && 'O aro circula normalmente, mas SOMENTE entrega dentro dos hexágonos cadastrados!'}
+              {modoZonas === 'hibrido' && 'Calcula pelos aros, mas aplica o preço diferenciado se o pino entrar em um hexágono!'}
+            </p>
+
+            {/* Quick badges of active hexagons */}
+            <div className="flex flex-wrap gap-1 pt-1">
+              {hexagons
+                .filter((h) => h.ativa)
+                .map((h) => (
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => handleFocusHexagon(h)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border transition-transform hover:scale-105"
+                    style={{ borderColor: h.cor, backgroundColor: `${h.cor}15`, color: h.cor }}
+                    title={`Focar em ${h.nome}`}
                   >
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
-                    <span>{t.distanciaKm} km:</span>
-                    <span className="font-bold text-stone-900">R$ {t.taxa.toFixed(2).replace('.', ',')}</span>
-                  </div>
-                );
-              })}
+                    <span>⬢</span>
+                    <span>{h.nome}:</span>
+                    <span>{h.bloqueado ? 'BLOQ' : h.tipoPreco === 'adicional' ? `+R$${h.taxa.toFixed(2)}` : `R$${h.taxa.toFixed(2)}`}</span>
+                  </button>
+                ))}
             </div>
           </div>
         </div>
@@ -1011,7 +1309,7 @@ export const DeliveryRaiosView: React.FC = () => {
             isFullscreen ? 'hidden' : 'w-full lg:w-96'
           } bg-white border-l border-stone-200 flex flex-col h-full shrink-0 shadow-lg z-10`}
         >
-          {/* Tabs Navigation */}
+          {/* Tabs Navigation (Simulador, Aros, Hexágonos) */}
           <div className="flex border-b border-stone-200 bg-stone-50/70 p-1.5 gap-1 shrink-0">
             <button
               onClick={() => setActiveSideTab('simulador')}
@@ -1024,6 +1322,7 @@ export const DeliveryRaiosView: React.FC = () => {
               <Search size={14} className={activeSideTab === 'simulador' ? 'text-red-500' : ''} />
               <span>Simulador</span>
             </button>
+
             <button
               onClick={() => setActiveSideTab('aros')}
               className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
@@ -1033,18 +1332,19 @@ export const DeliveryRaiosView: React.FC = () => {
               }`}
             >
               <Sliders size={14} className={activeSideTab === 'aros' ? 'text-amber-500' : ''} />
-              <span>Configurar Aros</span>
+              <span>Aros</span>
             </button>
+
             <button
-              onClick={() => setActiveSideTab('filiais')}
+              onClick={() => setActiveSideTab('hexagonos')}
               className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                activeSideTab === 'filiais'
+                activeSideTab === 'hexagonos'
                   ? 'bg-white text-stone-900 shadow-xs border border-stone-200/80'
                   : 'text-stone-500 hover:text-stone-800'
               }`}
             >
-              <Building2 size={14} className={activeSideTab === 'filiais' ? 'text-blue-500' : ''} />
-              <span>Filiais</span>
+              <Hexagon size={14} className={activeSideTab === 'hexagonos' ? 'text-purple-600' : ''} />
+              <span>Hexágonos ({hexagons.length})</span>
             </button>
           </div>
 
@@ -1053,64 +1353,55 @@ export const DeliveryRaiosView: React.FC = () => {
             {/* TAB 1: SIMULADOR DE ENTREGA */}
             {activeSideTab === 'simulador' && (
               <div className="space-y-4 animate-fade-in">
-                {/* Real Store Origin Card */}
-                <div className="bg-stone-50 border border-stone-200/80 rounded-2xl p-3.5 space-y-2.5">
+                {/* Store Origin Summary */}
+                <div className="bg-stone-50 border border-stone-200/80 rounded-2xl p-3.5 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-stone-700 uppercase tracking-wider flex items-center gap-1.5">
                       <Store size={13} className="text-amber-600" />
-                      Origem da Loja (Dados Reais)
+                      Origem da Loja
                     </span>
                     <button
                       type="button"
                       onClick={() => setActiveTab('settings')}
                       className="text-[11px] text-amber-700 hover:text-amber-900 font-semibold underline underline-offset-2 transition-colors cursor-pointer"
                     >
-                      Alterar Endereço
+                      Editar Dados
                     </button>
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-stone-900 truncate">
-                      {currentBranch.nome}
-                    </div>
+                    <div className="text-xs font-bold text-stone-900 truncate">{realStoreNome}</div>
                     <div className="text-[11px] text-stone-600 mt-0.5 leading-snug">
-                      📍 {realStoreAddress || currentBranch.endereco || 'Endereço da Loja'}
+                      📍 {realStoreAddress || 'Endereço da Loja'}
                     </div>
-                    <div className="text-[10px] font-mono text-stone-500 mt-1 flex items-center gap-1.5">
+                    <div className="text-[10px] font-mono text-stone-400 mt-1 flex items-center gap-1.5">
                       <span>Coordenadas: {storeLat.toFixed(4)}, {storeLon.toFixed(4)}</span>
                       {isGeocodingStore && (
                         <span className="text-amber-600 font-sans animate-pulse font-medium">• Buscando GPS...</span>
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 pt-1 border-t border-stone-200">
-                    <button
-                      type="button"
-                      onClick={handleCenterOnStore}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 text-[11px] font-semibold transition-all cursor-pointer shadow-2xs"
-                    >
-                      <Crosshair size={12} className="text-blue-600" />
-                      <span>Ver Centro no Mapa</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => syncStoreWithRealAddress(true)}
-                      disabled={isGeocodingStore || !realStoreAddress}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold transition-all cursor-pointer shadow-2xs disabled:opacity-50"
-                      title="Sincronizar com endereço dos Dados da Loja"
-                    >
-                      <RefreshCw size={12} className={isGeocodingStore ? 'animate-spin' : ''} />
-                      <span>Sincronizar GPS</span>
-                    </button>
-                  </div>
                 </div>
 
-                <div>
-                  <h3 className="text-sm font-bold text-stone-900 mb-1 flex items-center gap-1.5">
-                    <MapPin size={16} className="text-red-500" />
-                    Testar Endereço do Cliente
-                  </h3>
-                  <p className="text-xs text-stone-500 leading-relaxed">
-                    Digite um endereço de destino para projetar o pino dentro dos aros e calcular a taxa exata.
+                {/* Mode Selector Notice inside Simulator */}
+                <div
+                  className={`p-3 rounded-xl border text-xs leading-snug ${
+                    modoZonas === 'aros'
+                      ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                      : modoZonas === 'hexagono'
+                      ? 'bg-purple-50/70 border-purple-200 text-purple-900'
+                      : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                  }`}
+                >
+                  <div className="font-bold flex items-center gap-1.5 mb-1">
+                    {modoZonas === 'aros' && <Layers size={14} className="text-amber-600" />}
+                    {modoZonas === 'hexagono' && <Hexagon size={14} className="text-purple-600" />}
+                    {modoZonas === 'hibrido' && <Sparkles size={14} className="text-emerald-600" />}
+                    <span>Modo Vigente: {modoZonas === 'aros' ? 'Aros Circulares' : modoZonas === 'hexagono' ? 'Somente Hexágono' : 'Híbrido (Aro + Hexágono)'}</span>
+                  </div>
+                  <p className="text-[11px] opacity-90">
+                    {modoZonas === 'aros' && 'O valor final é cobrado pela faixa de KM em que o cliente estiver.'}
+                    {modoZonas === 'hexagono' && 'O aro circula no mapa normalmente, mas a entrega SOMENTE ocorre se o cliente estiver dentro de um hexágono ativo.'}
+                    {modoZonas === 'hibrido' && 'Se o cliente entrar no hexágono com dificuldade regional, aplica a taxa do hexágono. Fora dele, cobra pelo aro circular.'}
                   </p>
                 </div>
 
@@ -1135,8 +1426,8 @@ export const DeliveryRaiosView: React.FC = () => {
                     >
                       {isGeocoding ? (
                         <>
-                          <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                          <span>Buscando no mapa...</span>
+                          <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                          <span>Localizando...</span>
                         </>
                       ) : (
                         <>
@@ -1165,17 +1456,11 @@ export const DeliveryRaiosView: React.FC = () => {
 
                 {/* Simulation Result Card */}
                 {simResult ? (
-                  <div
-                    className="p-4 rounded-2xl border transition-all shadow-sm"
-                    style={{
-                      borderColor: simResult.matchedTier?.cor || '#CBD5E1',
-                      backgroundColor: simResult.matchedTier ? `${simResult.matchedTier.cor}10` : '#F8FAFC',
-                    }}
-                  >
-                    <div className="flex items-center justify-between mb-3">
+                  <div className="p-4 rounded-2xl border bg-white shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
                         <Sparkles size={14} className="text-amber-500" />
-                        Resultado do Cálculo
+                        Resultado da Análise
                       </span>
                       {simResult.isOutOfZone ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700 border border-red-200">
@@ -1183,40 +1468,66 @@ export const DeliveryRaiosView: React.FC = () => {
                           Fora da Cobertura
                         </span>
                       ) : (
-                        <span
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white shadow-xs"
-                          style={{ backgroundColor: simResult.matchedTier?.cor || '#10B981' }}
-                        >
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shadow-2xs">
                           <ShieldCheck size={12} />
-                          Dentro do Aro
+                          {simResult.isInsideHexagon ? 'Dentro do Hexágono' : 'Dentro do Aro'}
                         </span>
                       )}
                     </div>
 
-                    {/* Matched Ring Big Banner */}
-                    <div className="bg-white p-3.5 rounded-xl border border-stone-200/80 mb-3 shadow-2xs">
-                      <div className="text-xs text-stone-500 mb-0.5">Aro Detectado no Vidro:</div>
-                      <div className="text-lg font-bold text-stone-900 flex items-center gap-2">
-                        <span
-                          className="w-3.5 h-3.5 rounded-full shrink-0"
-                          style={{ backgroundColor: simResult.matchedTier?.cor || '#CBD5E1' }}
-                        />
-                        <span>
-                          {simResult.matchedTier?.nome ||
-                            (simResult.matchedTier ? `Aro de ${simResult.matchedTier.distanciaKm} km` : 'Acima do Raio Máximo')}
+                    {/* Regional Hexagon Highlight Banner if matched */}
+                    {simResult.matchedHexagon && (
+                      <div
+                        className="p-3 rounded-xl border flex items-start gap-2.5"
+                        style={{
+                          borderColor: simResult.matchedHexagon.cor,
+                          backgroundColor: `${simResult.matchedHexagon.cor}12`,
+                        }}
+                      >
+                        <span className="text-lg leading-none" style={{ color: simResult.matchedHexagon.cor }}>
+                          ⬢
                         </span>
+                        <div className="flex-1">
+                          <div className="text-xs font-bold text-stone-900 flex items-center justify-between">
+                            <span>Região Hexagonal: {simResult.matchedHexagon.nome}</span>
+                            {simResult.matchedHexagon.bloqueado && (
+                              <span className="text-[10px] font-bold bg-red-600 text-white px-1.5 py-0.5 rounded">
+                                Bloqueada
+                              </span>
+                            )}
+                          </div>
+                          {simResult.matchedHexagon.descricao && (
+                            <p className="text-[11px] text-stone-600 mt-0.5">
+                              {simResult.matchedHexagon.descricao}
+                            </p>
+                          )}
+                          <div className="text-[10px] font-semibold text-stone-700 mt-1">
+                            {simResult.matchedHexagon.tipoPreco === 'adicional'
+                              ? `Sobretaxa Regional: +R$ ${simResult.matchedHexagon.taxa.toFixed(2).replace('.', ',')}`
+                              : `Preço Especial Regional: R$ ${simResult.matchedHexagon.taxa.toFixed(2).replace('.', ',')}`}
+                          </div>
+                        </div>
                       </div>
-                    </div>
+                    )}
+
+                    {/* Mode-specific Explanatory Notice */}
+                    {simResult.hexagonReason && (
+                      <div className="text-[11px] bg-stone-50 p-2.5 rounded-xl border border-stone-200 text-stone-700 leading-snug">
+                        <strong>Regra Aplicada:</strong> {simResult.hexagonReason}
+                      </div>
+                    )}
 
                     {/* Metrics Grid */}
-                    <div className="grid grid-cols-2 gap-2 mb-3">
-                      <div className="bg-white p-2.5 rounded-xl border border-stone-200/80 shadow-2xs">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="bg-stone-50 p-2.5 rounded-xl border border-stone-200/80 shadow-2xs">
                         <span className="text-[11px] text-stone-500 block">Taxa de Frete:</span>
                         <span className="text-base font-black text-stone-900">
-                          R$ {simResult.fee.toFixed(2).replace('.', ',')}
+                          {simResult.isOutOfZone && modoZonas === 'hexagono'
+                            ? 'Indisponível'
+                            : `R$ ${simResult.fee.toFixed(2).replace('.', ',')}`}
                         </span>
                       </div>
-                      <div className="bg-white p-2.5 rounded-xl border border-stone-200/80 shadow-2xs">
+                      <div className="bg-stone-50 p-2.5 rounded-xl border border-stone-200/80 shadow-2xs">
                         <span className="text-[11px] text-stone-500 block">Tempo Estimado:</span>
                         <span className="text-base font-bold text-stone-900">
                           {simResult.tempoMin} min
@@ -1225,7 +1536,7 @@ export const DeliveryRaiosView: React.FC = () => {
                     </div>
 
                     {/* Distance Details */}
-                    <div className="bg-white/70 p-2.5 rounded-xl border border-stone-200/60 text-[11px] space-y-1">
+                    <div className="bg-stone-50/70 p-2.5 rounded-xl border border-stone-200/60 text-[11px] space-y-1">
                       <div className="flex justify-between text-stone-600">
                         <span>Raio Direto (Linha Reta):</span>
                         <strong className="text-stone-900">{simResult.directKm} km</strong>
@@ -1236,18 +1547,17 @@ export const DeliveryRaiosView: React.FC = () => {
                           <strong className="text-stone-900">~{simResult.roadKm} km</strong>
                         </div>
                       )}
-                      <div className="flex justify-between text-stone-600 truncate">
-                        <span>Ponto Selecionado:</span>
-                        <span className="text-stone-700 truncate max-w-[170px]" title={customerPin?.address}>
-                          {customerPin?.address || 'Coordenadas no mapa'}
-                        </span>
-                      </div>
+                      {simResult.matchedTier && (
+                        <div className="flex justify-between text-stone-600">
+                          <span>Aro Mais Próximo:</span>
+                          <strong className="text-stone-900">{simResult.matchedTier.nome || `${simResult.matchedTier.distanciaKm} km`}</strong>
+                        </div>
+                      )}
                     </div>
 
-                    {/* Action Button */}
                     <button
                       onClick={() => setActiveTab('pdv')}
-                      className="w-full mt-3 inline-flex items-center justify-center gap-2 bg-stone-900 hover:bg-stone-800 text-white py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                      className="w-full mt-2 inline-flex items-center justify-center gap-2 bg-stone-900 hover:bg-stone-800 text-white py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer shadow-xs"
                     >
                       <span>Lançar Pedido no PDV</span>
                       <ArrowRight size={14} />
@@ -1260,23 +1570,23 @@ export const DeliveryRaiosView: React.FC = () => {
                     </div>
                     <p className="text-xs font-semibold text-stone-700">Nenhum ponto testado</p>
                     <p className="text-[11px] text-stone-400 mt-1 max-w-xs mx-auto">
-                      Digite um endereço ou clique em qualquer lugar do mapa para ver o pino dentro dos aros e calcular o valor.
+                      Digite um endereço ou clique em qualquer lugar do mapa para ver se o pino cai nos aros ou nos hexágonos regionais.
                     </p>
                   </div>
                 )}
               </div>
             )}
 
-            {/* TAB 2: CONFIGURAR AROS DE ENTREGA */}
+            {/* TAB 2: CONFIGURAR AROS CIRCULARES */}
             {activeSideTab === 'aros' && (
               <div className="space-y-4 animate-fade-in">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="text-sm font-bold text-stone-900">Aros & Taxas de Entrega</h3>
+                    <h3 className="text-sm font-bold text-stone-900">Aros Concêntricos (KM)</h3>
                     <p className="text-xs text-stone-500">Defina os raios em KM e os preços correspondentes.</p>
                   </div>
                   <button
-                    onClick={handleSaveTiers}
+                    onClick={handleSaveAllSettings}
                     disabled={isSaving}
                     className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs disabled:opacity-50"
                   >
@@ -1312,7 +1622,7 @@ export const DeliveryRaiosView: React.FC = () => {
                 <form onSubmit={handleAddRing} className="bg-amber-500/5 p-3 rounded-xl border border-amber-500/20 space-y-2.5">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
                     <Plus size={14} className="text-amber-600" />
-                    <span>Adicionar Novo Aro</span>
+                    <span>Adicionar Novo Aro Circular</span>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2">
@@ -1350,7 +1660,7 @@ export const DeliveryRaiosView: React.FC = () => {
 
                   {/* Color Selector */}
                   <div className="flex items-center justify-between pt-1">
-                    <span className="text-[10px] font-semibold text-stone-600">Cor do Aro no Vidro:</span>
+                    <span className="text-[10px] font-semibold text-stone-600">Cor do Aro:</span>
                     <div className="flex items-center gap-1.5">
                       {DEFAULT_RING_COLORS.slice(0, 6).map((c) => (
                         <button
@@ -1377,7 +1687,7 @@ export const DeliveryRaiosView: React.FC = () => {
                 {/* List of Configured Rings */}
                 <div className="space-y-1.5">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 block">
-                    Aros Configurados ({tiers.length})
+                    Aros Ativos ({tiers.length})
                   </span>
                   {tiers.map((tier, idx) => {
                     const color = tier.cor || DEFAULT_RING_COLORS[idx % DEFAULT_RING_COLORS.length];
@@ -1405,7 +1715,7 @@ export const DeliveryRaiosView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleRemoveRing(tier.distanciaKm)}
-                            className="text-stone-300 hover:text-red-600 transition-colors p-1"
+                            className="text-stone-300 hover:text-red-600 transition-colors p-1 cursor-pointer"
                             title="Remover aro"
                           >
                             <Trash2 size={14} />
@@ -1418,162 +1728,377 @@ export const DeliveryRaiosView: React.FC = () => {
               </div>
             )}
 
-            {/* TAB 3: GESTÃO DE FILIAIS & CENTRALIZAÇÃO */}
-            {activeSideTab === 'filiais' && (
+            {/* TAB 3: ZONAS HEXAGONAIS (PREÇOS DIFERENCIADOS & DIFICULDADES REGIONAIS) */}
+            {activeSideTab === 'hexagonos' && (
               <div className="space-y-4 animate-fade-in">
-                <div>
-                  <h3 className="text-sm font-bold text-stone-900 mb-1 flex items-center gap-1.5">
-                    <Building2 size={16} className="text-blue-600" />
-                    Filiais & Centralização da Loja
-                  </h3>
-                  <p className="text-xs text-stone-500 leading-relaxed">
-                    O sistema suporta múltiplas filiais em cidades e estados diferentes. Selecione qual unidade é o centro ativo do mapa.
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
+                      <Hexagon size={16} className="text-purple-600" />
+                      <span>Zonas Hexagonais</span>
+                    </h3>
+                    <p className="text-xs text-stone-500">
+                      Cobre preços diferenciados em regiões específicas (morros, trânsito ou dificuldades locais).
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleSaveAllSettings}
+                    disabled={isSaving}
+                    className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs disabled:opacity-50"
+                  >
+                    <Save size={14} />
+                    <span>{isSaving ? 'Salvando...' : 'Salvar Tudo'}</span>
+                  </button>
+                </div>
+
+                {/* Mode Selector Card inside Hexagons Tab */}
+                <div className="bg-purple-50/70 p-3 rounded-xl border border-purple-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-purple-900">Como funciona nesta loja:</span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-purple-200 text-purple-800">
+                      {modoZonas.toUpperCase()}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleSetModoZonas('aros')}
+                      className={`py-1.5 px-2 rounded-lg text-[10px] font-bold border transition-colors ${
+                        modoZonas === 'aros'
+                          ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
+                          : 'bg-white text-stone-700 border-stone-200 hover:bg-purple-50'
+                      }`}
+                    >
+                      Aros Apenas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetModoZonas('hexagono')}
+                      className={`py-1.5 px-2 rounded-lg text-[10px] font-bold border transition-colors ${
+                        modoZonas === 'hexagono'
+                          ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
+                          : 'bg-white text-stone-700 border-stone-200 hover:bg-purple-50'
+                      }`}
+                    >
+                      Só Hexágono
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetModoZonas('hibrido')}
+                      className={`py-1.5 px-2 rounded-lg text-[10px] font-bold border transition-colors ${
+                        modoZonas === 'hibrido'
+                          ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
+                          : 'bg-white text-stone-700 border-stone-200 hover:bg-purple-50'
+                      }`}
+                    >
+                      ⚡ Híbrido
+                    </button>
+                  </div>
+
+                  <p className="text-[10px] text-purple-800/80 leading-relaxed italic">
+                    💡 Dica: No modo Híbrido, o sistema calcula o aro normal, mas quando o pino cai dentro de um hexágono ele assume a taxa configurada naquele hexágono!
                   </p>
                 </div>
 
-                {/* Current Active Branch Coordinates Card */}
-                <div className="bg-blue-50/60 p-3.5 rounded-xl border border-blue-200/70 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-blue-900">{currentBranch.nome}</span>
-                    <span className="text-[10px] uppercase font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-md">
-                      Ativa
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-stone-600 leading-relaxed">
-                    {currentBranch.id === 'branch-matriz' ? (realStoreAddress || currentBranch.endereco) : currentBranch.endereco}
-                  </p>
-
-                  <div className="grid grid-cols-2 gap-2 text-[10px] text-stone-500 pt-1 border-t border-blue-200/50">
-                    <div>
-                      <span>Latitude:</span>
-                      <strong className="block text-stone-800">{storeLat.toFixed(6)}</strong>
-                    </div>
-                    <div>
-                      <span>Longitude:</span>
-                      <strong className="block text-stone-800">{storeLon.toFixed(6)}</strong>
-                    </div>
-                  </div>
-
-                  {currentBranch.id === 'branch-matriz' && (
-                    <div className="pt-2 border-t border-blue-200/50 flex items-center justify-between gap-2">
-                      <span className="text-[10px] text-blue-800 font-semibold flex items-center gap-1">
-                        <Store size={12} />
-                        Vinculado aos Dados da Loja
+                {/* Button / Form to Add / Edit Hexagon */}
+                {!isCreatingHexagon ? (
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateHexagon}
+                    className="w-full py-2.5 px-3 rounded-xl border-2 border-dashed border-purple-300 hover:border-purple-400 bg-purple-50/40 text-purple-800 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <Plus size={16} />
+                    <span>Criar Nova Zona Hexagonal</span>
+                  </button>
+                ) : (
+                  <form onSubmit={handleSaveHexagon} className="bg-stone-50 p-3.5 rounded-xl border border-purple-300 space-y-3 shadow-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-purple-950 flex items-center gap-1.5">
+                        <Hexagon size={14} className="text-purple-600" />
+                        <span>{editingHexId ? 'Editar Hexágono' : 'Novo Hexágono Regional'}</span>
                       </span>
                       <button
                         type="button"
-                        onClick={() => syncStoreWithRealAddress(true)}
-                        disabled={isGeocodingStore || !realStoreAddress}
-                        className="text-[10px] font-bold text-blue-700 bg-white hover:bg-blue-100 border border-blue-300 px-2 py-1 rounded-md transition-colors flex items-center gap-1 disabled:opacity-50"
-                      >
-                        <RefreshCw size={10} className={isGeocodingStore ? 'animate-spin' : ''} />
-                        Sincronizar Coordenadas
-                      </button>
-                    </div>
-                  )}
-
-                  <p className="text-[10px] text-blue-700 italic">
-                    💡 Dica: Você pode arrastar o pino azul da loja diretamente no mapa para ajustar as coordenadas exatas!
-                  </p>
-                </div>
-
-                {/* Add Branch Button / Form */}
-                {!isAddingBranch ? (
-                  <button
-                    type="button"
-                    onClick={() => setIsAddingBranch(true)}
-                    className="w-full py-2.5 px-3 rounded-xl border-2 border-dashed border-stone-300 hover:border-stone-400 text-stone-600 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    <Plus size={15} />
-                    <span>Cadastrar Nova Filial</span>
-                  </button>
-                ) : (
-                  <form onSubmit={handleCreateBranch} className="bg-stone-50 p-3.5 rounded-xl border border-stone-300 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-stone-900">Nova Filial</span>
-                      <button
-                        type="button"
-                        onClick={() => setIsAddingBranch(false)}
-                        className="text-stone-400 hover:text-stone-600 text-xs"
+                        onClick={handleCancelHexForm}
+                        className="text-stone-400 hover:text-stone-600 text-xs cursor-pointer"
                       >
                         Cancelar
                       </button>
                     </div>
 
                     <div>
-                      <label className="text-[10px] font-semibold text-stone-600 block mb-1">Nome da Filial:</label>
+                      <label className="text-[10px] font-semibold text-stone-600 block mb-1">Nome da Região:</label>
                       <input
                         type="text"
-                        placeholder="Ex: Filial Macaé (Centro)"
-                        value={newBranchNome}
-                        onChange={(e) => setNewBranchNome(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-medium text-stone-800 bg-white"
+                        placeholder="Ex: Morro / Zona Alta Dificuldade"
+                        value={hexNome}
+                        onChange={(e) => setHexNome(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-semibold text-stone-800 bg-white focus:ring-1 focus:ring-purple-500 focus:outline-none"
                         required
                       />
                     </div>
 
                     <div>
-                      <label className="text-[10px] font-semibold text-stone-600 block mb-1">Endereço Completo:</label>
+                      <label className="text-[10px] font-semibold text-stone-600 block mb-1">Motivo / Descrição Regional:</label>
                       <input
                         type="text"
-                        placeholder="Ex: Av. Rui Barbosa, 1000 - Centro, Macaé - RJ"
-                        value={newBranchEndereco}
-                        onChange={(e) => setNewBranchEndereco(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-medium text-stone-800 bg-white"
-                        required
+                        placeholder="Ex: Subida íngreme, acesso restrito para motos"
+                        value={hexDescricao}
+                        onChange={(e) => setHexDescricao(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs text-stone-700 bg-white focus:ring-1 focus:ring-purple-500 focus:outline-none"
                       />
                     </div>
 
+                    {/* Pricing Mode: Fixo vs Adicional */}
                     <div>
-                      <label className="text-[10px] font-semibold text-stone-600 block mb-1">Telefone / WhatsApp:</label>
+                      <label className="text-[10px] font-semibold text-stone-600 block mb-1">Modelo de Cobrança:</label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setHexTipoPreco('fixo')}
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-colors ${
+                            hexTipoPreco === 'fixo'
+                              ? 'bg-purple-600 text-white border-purple-600 shadow-2xs'
+                              : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
+                          }`}
+                        >
+                          Taxa Fixa da Região
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setHexTipoPreco('adicional')}
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-colors ${
+                            hexTipoPreco === 'adicional'
+                              ? 'bg-purple-600 text-white border-purple-600 shadow-2xs'
+                              : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
+                          }`}
+                        >
+                          + Sobretaxa no Aro
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="text-[10px] font-semibold text-stone-600 block mb-1">Raio (KM):</label>
+                        <input
+                          type="text"
+                          placeholder="2.0"
+                          value={hexRaioKm}
+                          onChange={(e) => setHexRaioKm(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-bold text-stone-800 bg-white focus:ring-1 focus:ring-purple-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-semibold text-stone-600 block mb-1">
+                          {hexTipoPreco === 'adicional' ? 'Sobretaxa (R$):' : 'Taxa Fixa (R$):'}
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="14.00"
+                          value={hexTaxa}
+                          onChange={(e) => setHexTaxa(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-bold text-stone-800 bg-white focus:ring-1 focus:ring-purple-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-semibold text-stone-600 block mb-1">Tempo (min):</label>
+                        <input
+                          type="number"
+                          placeholder="50"
+                          value={hexTempoMin}
+                          onChange={(e) => setHexTempoMin(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-bold text-stone-800 bg-white focus:ring-1 focus:ring-purple-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Position on Map */}
+                    <div className="bg-white p-2.5 rounded-lg border border-stone-200 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-semibold text-stone-600">Centro do Hexágono:</span>
+                        <span className="text-[10px] font-mono text-stone-400">
+                          {hexLat ? `${hexLat.toFixed(4)}, ${hexLon?.toFixed(4)}` : 'Usando centro da loja'}
+                        </span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsSelectingHexCenterOnMap(true)}
+                          className={`flex-1 py-1.5 px-2 rounded-md text-[11px] font-bold border transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                            isSelectingHexCenterOnMap
+                              ? 'bg-purple-600 text-white border-purple-600 animate-pulse'
+                              : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border-purple-200'
+                          }`}
+                        >
+                          <MapPin size={13} />
+                          <span>{isSelectingHexCenterOnMap ? 'Clique no Mapa...' : 'Marcar Centro no Mapa'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHexLat(storeLat);
+                            setHexLon(storeLon);
+                          }}
+                          className="py-1.5 px-2 rounded-md text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-200 transition-colors cursor-pointer"
+                        >
+                          Centro da Loja
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Block Deliveries Toggle */}
+                    <label className="flex items-center gap-2 p-2 rounded-lg bg-red-50/70 border border-red-200 cursor-pointer">
                       <input
-                        type="text"
-                        placeholder="Ex: (22) 99876-5432"
-                        value={newBranchTelefone}
-                        onChange={(e) => setNewBranchTelefone(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-medium text-stone-800 bg-white"
+                        type="checkbox"
+                        checked={hexBloqueado}
+                        onChange={(e) => setHexBloqueado(e.target.checked)}
+                        className="rounded text-red-600 focus:ring-red-500"
                       />
+                      <span className="text-[11px] font-bold text-red-900 flex items-center gap-1.5">
+                        <AlertTriangle size={13} className="text-red-600" />
+                        Bloquear entregas nesta região (Área de Risco / Não Atendida)
+                      </span>
+                    </label>
+
+                    {/* Color Selector */}
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[10px] font-semibold text-stone-600">Cor no Mapa:</span>
+                      <div className="flex items-center gap-1.5">
+                        {HEXAGON_COLORS.map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setHexCor(c)}
+                            className={`w-5 h-5 rounded-full transition-transform ${
+                              hexCor === c ? 'scale-125 ring-2 ring-stone-900' : 'hover:scale-110'
+                            }`}
+                            style={{ backgroundColor: c }}
+                          />
+                        ))}
+                      </div>
                     </div>
 
                     <button
                       type="submit"
-                      disabled={isGeocodingBranch}
-                      className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+                      className="w-full py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-xs"
                     >
-                      {isGeocodingBranch ? 'Localizando no mapa...' : 'Salvar e Centralizar'}
+                      {editingHexId ? 'Atualizar Hexágono' : '+ Salvar Hexágono'}
                     </button>
                   </form>
                 )}
 
-                {/* Branch Listing */}
-                <div className="space-y-1.5">
+                {/* List of Configured Hexagons */}
+                <div className="space-y-2">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 block">
-                    Filiais Cadastradas ({filiais.length})
+                    Hexágonos Cadastrados ({hexagons.length})
                   </span>
-                  {filiais.map((branch) => {
-                    const isSelected = branch.id === currentBranch.id;
-                    return (
+
+                  {hexagons.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 text-center text-xs text-stone-500">
+                      Nenhum hexágono cadastrado. Clique no botão acima para delimitar áreas especiais.
+                    </div>
+                  ) : (
+                    hexagons.map((hex) => (
                       <div
-                        key={branch.id}
-                        onClick={() => handleSelectBranch(branch.id)}
-                        className={`p-2.5 rounded-xl border cursor-pointer transition-all ${
-                          isSelected
-                            ? 'bg-blue-50/70 border-blue-400 shadow-xs'
-                            : 'bg-white border-stone-200 hover:border-stone-300'
+                        key={hex.id}
+                        className={`p-3 rounded-xl border transition-all ${
+                          hex.id === editingHexId
+                            ? 'bg-purple-50/60 border-purple-400 ring-2 ring-purple-400/30'
+                            : hex.ativa
+                            ? 'bg-white border-stone-200 shadow-2xs hover:border-stone-300'
+                            : 'bg-stone-50 border-stone-200 opacity-60'
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-stone-900">{branch.nome}</span>
-                          {isSelected && (
-                            <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-md">
-                              Selecionada
+                        <div className="flex items-start justify-between gap-2 mb-1.5">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="w-4 h-4 rounded-md flex items-center justify-center text-white text-[10px] font-black shrink-0"
+                              style={{ backgroundColor: hex.cor }}
+                            >
+                              ⬢
+                            </span>
+                            <div>
+                              <span className="text-xs font-bold text-stone-900 block">{hex.nome}</span>
+                              {hex.descricao && (
+                                <span className="text-[10px] text-stone-500 block leading-tight">{hex.descricao}</span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleHexagonActive(hex.id)}
+                              className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                hex.ativa ? 'text-emerald-600 hover:bg-emerald-50' : 'text-stone-400 hover:bg-stone-100'
+                              }`}
+                              title={hex.ativa ? 'Desativar hexágono' : 'Ativar hexágono'}
+                            >
+                              <Check size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleFocusHexagon(hex)}
+                              className="p-1 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+                              title="Focar no mapa"
+                            >
+                              <Crosshair size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditHexagon(hex)}
+                              className="p-1 rounded-md text-stone-400 hover:text-purple-700 hover:bg-purple-50 transition-colors cursor-pointer"
+                              title="Editar"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteHexagon(hex.id)}
+                              className="p-1 rounded-md text-stone-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                              title="Excluir"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Hexagon Details Pill Row */}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
+                          <span
+                            className="font-bold px-2 py-0.5 rounded-md border"
+                            style={{
+                              borderColor: `${hex.cor}60`,
+                              backgroundColor: `${hex.cor}15`,
+                              color: hex.cor,
+                            }}
+                          >
+                            {hex.bloqueado
+                              ? '🚨 BLOQUEADO'
+                              : hex.tipoPreco === 'adicional'
+                              ? `+R$ ${hex.taxa.toFixed(2).replace('.', ',')} (Sobretaxa)`
+                              : `R$ ${hex.taxa.toFixed(2).replace('.', ',')} (Fixo)`}
+                          </span>
+
+                          <span className="bg-stone-100 text-stone-700 px-2 py-0.5 rounded-md font-semibold">
+                            Raio: {hex.raioKm} km
+                          </span>
+
+                          {hex.tempoMin && (
+                            <span className="bg-stone-100 text-stone-600 px-2 py-0.5 rounded-md">
+                              ~{hex.tempoMin} min
                             </span>
                           )}
+
+                          <span className="text-stone-400 font-mono text-[9px] ml-auto">
+                            Arrastável no mapa
+                          </span>
                         </div>
-                        <p className="text-[11px] text-stone-500 mt-1 truncate">{branch.endereco}</p>
                       </div>
-                    );
-                  })}
+                    ))
+                  )}
                 </div>
               </div>
             )}

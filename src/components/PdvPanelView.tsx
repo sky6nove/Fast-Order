@@ -878,7 +878,12 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
             activeDraft.endereco.cidade || '',
             activeDraft.endereco.cep || '',
             settings.deliveryTiers || [],
-            settings.enderecoLoja || ''
+            settings.enderecoLoja || '',
+            null,
+            {
+              modoZonas: settings.deliveryModoZonas || 'aros',
+              hexagons: settings.deliveryHexagons || [],
+            }
           )
         : null;
 
@@ -1728,7 +1733,12 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                         activeDraft.endereco.cidade || '',
                         activeDraft.endereco.cep || '',
                         settings.deliveryTiers || [],
-                        settings.enderecoLoja || ''
+                        settings.enderecoLoja || '',
+                        null,
+                        {
+                          modoZonas: settings.deliveryModoZonas || 'aros',
+                          hexagons: settings.deliveryHexagons || [],
+                        }
                       );
                       return (
                         <div className={`p-2.5 rounded-xl border text-[11px] space-y-1.5 shadow-2xs ${deliveryRadiusInfo.isOutOfZone ? 'bg-rose-50 border-rose-300 text-rose-800' : 'bg-emerald-50/90 border-emerald-300 text-emerald-950'}`}>
@@ -2096,7 +2106,12 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           activeDraft.endereco.cidade || '',
                           activeDraft.endereco.cep || '',
                           settings.deliveryTiers || [],
-                          settings.enderecoLoja || ''
+                          settings.enderecoLoja || '',
+                          null,
+                          {
+                            modoZonas: settings.deliveryModoZonas || 'aros',
+                            hexagons: settings.deliveryHexagons || [],
+                          }
                         )
                       : null;
                   const deliveryFee =
