@@ -113,11 +113,12 @@ export const DeliveryRaiosView: React.FC = () => {
 
   // Hexagons state
   const [hexagons, setHexagons] = useState<DeliveryHexagonZone[]>(() => {
-    if (Array.isArray(settings.deliveryHexagons) && settings.deliveryHexagons.length > 0) {
+    if (Array.isArray(settings.deliveryHexagons)) {
       return settings.deliveryHexagons;
     }
     return DEFAULT_HEXAGONS;
   });
+  const [confirmDeleteHexId, setConfirmDeleteHexId] = useState<string | null>(null);
 
   // Sync tiers / hexagons if settings update
   useEffect(() => {
@@ -485,16 +486,12 @@ export const DeliveryRaiosView: React.FC = () => {
     // Drag store marker to adjust coordinates
     storeMarker.on('dragend', (e) => {
       const newPos = (e.target as L.Marker).getLatLng();
-      if (window.confirm(`Deseja atualizar a localização da loja para as coordenadas (${newPos.lat.toFixed(6)}, ${newPos.lng.toFixed(6)})?`)) {
-        updateSettings({
-          lojaLat: newPos.lat,
-          lojaLon: newPos.lng,
-        });
-        setSaveSuccessMsg('Coordenadas da loja atualizadas!');
-        setTimeout(() => setSaveSuccessMsg(null), 3000);
-      } else {
-        storeMarker.setLatLng([storeLat, storeLon]);
-      }
+      updateSettings({
+        lojaLat: newPos.lat,
+        lojaLon: newPos.lng,
+      });
+      setSaveSuccessMsg(`Localização da loja atualizada: (${newPos.lat.toFixed(5)}, ${newPos.lng.toFixed(5)})`);
+      setTimeout(() => setSaveSuccessMsg(null), 3500);
     });
 
     storeMarkerRef.current = storeMarker;
@@ -860,10 +857,15 @@ export const DeliveryRaiosView: React.FC = () => {
 
   const handleRemoveRing = (distanciaKm: number) => {
     if (tiers.length <= 1) {
-      alert('Você precisa manter pelo menos 1 aro de entrega configurado.');
+      setSaveSuccessMsg('Atenção: É necessário manter pelo menos 1 aro de entrega.');
+      setTimeout(() => setSaveSuccessMsg(null), 3000);
       return;
     }
-    setTiers(tiers.filter((t) => t.distanciaKm !== distanciaKm));
+    const updated = tiers.filter((t) => t.distanciaKm !== distanciaKm);
+    setTiers(updated);
+    updateSettings({ deliveryTiers: updated });
+    setSaveSuccessMsg('Aro de entrega removido!');
+    setTimeout(() => setSaveSuccessMsg(null), 2500);
   };
 
   const handleLoadPreset = (preset: 'foody' | 'urbano') => {
@@ -903,13 +905,15 @@ export const DeliveryRaiosView: React.FC = () => {
 
   // Delete Hexagon
   const handleDeleteHexagon = (hexId: string) => {
-    if (!window.confirm('Tem certeza que deseja excluir esta zona hexagonal?')) return;
     const updated = hexagons.filter((h) => h.id !== hexId);
     setHexagons(updated);
     updateSettings({ deliveryHexagons: updated });
     if (editingHexId === hexId) {
       handleCancelHexForm();
     }
+    setConfirmDeleteHexId(null);
+    setSaveSuccessMsg('Zona hexagonal excluída com sucesso!');
+    setTimeout(() => setSaveSuccessMsg(null), 3000);
   };
 
   // Focus Hexagon on Map
@@ -1980,12 +1984,25 @@ export const DeliveryRaiosView: React.FC = () => {
                       </div>
                     </div>
 
-                    <button
-                      type="submit"
-                      className="w-full py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-xs"
-                    >
-                      {editingHexId ? 'Atualizar Hexágono' : '+ Salvar Hexágono'}
-                    </button>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="submit"
+                        className="flex-1 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                      >
+                        {editingHexId ? 'Atualizar Hexágono' : '+ Salvar Hexágono'}
+                      </button>
+                      {editingHexId && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteHexagon(editingHexId)}
+                          className="py-2 px-3 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 shrink-0"
+                          title="Excluir este hexágono"
+                        >
+                          <Trash2 size={13} />
+                          <span>Excluir</span>
+                        </button>
+                      )}
+                    </div>
                   </form>
                 )}
 
@@ -2056,9 +2073,13 @@ export const DeliveryRaiosView: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDeleteHexagon(hex.id)}
-                              className="p-1 rounded-md text-stone-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                              title="Excluir"
+                              onClick={() => setConfirmDeleteHexId(confirmDeleteHexId === hex.id ? null : hex.id)}
+                              className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                confirmDeleteHexId === hex.id
+                                  ? 'text-red-700 bg-red-100'
+                                  : 'text-stone-400 hover:text-red-600 hover:bg-red-50'
+                              }`}
+                              title="Excluir hexágono"
                             >
                               <Trash2 size={14} />
                             </button>
@@ -2096,6 +2117,32 @@ export const DeliveryRaiosView: React.FC = () => {
                             Arrastável no mapa
                           </span>
                         </div>
+
+                        {/* Inline Delete Confirmation */}
+                        {confirmDeleteHexId === hex.id && (
+                          <div className="mt-2.5 pt-2 border-t border-red-200/70 flex items-center justify-between gap-2 bg-red-50/90 -mx-3 -mb-3 p-2.5 rounded-b-xl animate-in fade-in">
+                            <div className="text-red-800 font-bold text-[11px] flex items-center gap-1.5">
+                              <AlertTriangle size={13} className="text-red-600 shrink-0" />
+                              <span>Excluir este hexágono?</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteHexagon(hex.id)}
+                                className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white rounded-md font-bold text-[11px] cursor-pointer shadow-xs transition-colors"
+                              >
+                                Sim, Excluir
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteHexId(null)}
+                                className="px-2 py-1 bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 rounded-md font-medium text-[11px] cursor-pointer transition-colors"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ))
                   )}
