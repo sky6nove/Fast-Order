@@ -99,6 +99,11 @@ export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
   const novosPedidos = shiftFilteredOrders.filter((o) => {
     if (o.status === 'Pago') return true;
     if (o.status === 'Aguardando Pagamento') {
+      // Bloqueio de segurança: pedidos com pagamento PIX pendente NUNCA entram na cozinha antes da confirmação real
+      const isPixPending = o.metodoPagamento === 'PIX' || (o.formaPagamentoDetalhe && o.formaPagamentoDetalhe.toUpperCase().includes('PIX'));
+      if (isPixPending) {
+        return false;
+      }
       return settings.permitirPreparoAntesPagamento ?? true;
     }
     return false;

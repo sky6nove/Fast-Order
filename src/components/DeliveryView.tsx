@@ -45,7 +45,17 @@ interface DeliveryViewProps {
 }
 
 export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => {
-  const { categories, products, complementGroups, ingredients, settings, createOrder, orders } = useStore();
+  const {
+    categories,
+    products,
+    complementGroups,
+    ingredients,
+    settings,
+    createOrder,
+    orders,
+    confirmPayment,
+    playCallSound,
+  } = useStore();
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -336,6 +346,22 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   const [pixQrCodeBase64, setPixQrCodeBase64] = useState<string>('');
   const [pixLoading, setPixLoading] = useState<boolean>(false);
   const [copiedPix, setCopiedPix] = useState<boolean>(false);
+  const [pixPaymentId, setPixPaymentId] = useState<string | null>(null);
+  const [pixStatus, setPixStatus] = useState<'pending' | 'approved' | 'rejected'>('pending');
+
+  // Computed: check if the created order is paid in StoreContext or via Mercado Pago
+  const currentOrderInStore = useMemo(() => {
+    if (!createdOrder) return null;
+    return orders.find((o) => o.id === createdOrder.id) || null;
+  }, [createdOrder, orders]);
+
+  const isOrderPaid = useMemo(() => {
+    if (pixStatus === 'approved') return true;
+    if (currentOrderInStore) {
+      return currentOrderInStore.status === 'Pago' && !currentOrderInStore.pagamentoPendente;
+    }
+    return false;
+  }, [pixStatus, currentOrderInStore]);
 
   // Scheduling state
   const [isAgendado, setIsAgendado] = useState<boolean>(false);
@@ -831,10 +857,12 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   };
 
   // Generate PIX QR Code if Mercado Pago token is set
-  const generatePixPayment = async (amount: number, orderSenha: string) => {
+  const generatePixPayment = async (amount: number, orderSenha: string, orderId?: string) => {
     setPixLoading(true);
     setPixCopyPaste('');
     setPixQrCodeBase64('');
+    setPixPaymentId(null);
+    setPixStatus('pending');
 
     const token = settings.mercadoPagoToken?.trim();
     try {
@@ -848,6 +876,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
           description: `Pedido ${orderSenha} - ${settings.nomeLoja || 'FastOrder'}`,
           payerEmail: 'cliente@delivery.com',
           payerName: customerName || 'Cliente',
+          orderId,
         }),
       });
 
@@ -855,7 +884,16 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         const data = await res.json().catch(() => null);
         if (data && (data.copyPaste || data.qrCode)) {
           setPixCopyPaste(data.copyPaste || data.qrCode);
-          setPixQrCodeBase64(data.qrCodeBase64 || '');
+          if (data.id) setPixPaymentId(String(data.id));
+          if (data.status === 'approved') {
+            setPixStatus('approved');
+          }
+          let qrB64 = data.qrCodeBase64 || '';
+          if (qrB64.startsWith('data:image/')) {
+            setPixQrCodeBase64(qrB64);
+          } else if (qrB64) {
+            setPixQrCodeBase64(`data:image/png;base64,${qrB64}`);
+          }
           setPixLoading(false);
           return;
         }
@@ -871,6 +909,51 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     setPixCopyPaste(mockPix);
     setPixLoading(false);
   };
+
+  // Auto-polling for real PIX payment confirmation
+  useEffect(() => {
+    if (checkoutStep !== 'success' || paymentMethod !== 'PIX' || !createdOrder) {
+      return;
+    }
+
+    // If order was already marked as paid in store (e.g. by cashier in PDV or webhook)
+    const cur = orders.find((o) => o.id === createdOrder.id);
+    if (cur && cur.status === 'Pago' && !cur.pagamentoPendente) {
+      if (pixStatus !== 'approved') {
+        setPixStatus('approved');
+        playCallSound?.();
+      }
+      return;
+    }
+
+    const token = settings.mercadoPagoToken?.trim();
+    if (!token || !pixPaymentId || pixPaymentId.startsWith('pix-') || pixStatus === 'approved') {
+      return;
+    }
+
+    const interval = setInterval(async () => {
+      try {
+        const response = await fetch('/api/pix/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, paymentId: pixPaymentId }),
+        });
+        if (response.ok) {
+          const data = await response.json();
+          if (data && data.status === 'approved') {
+            setPixStatus('approved');
+            confirmPayment(createdOrder.id, 'PIX Online Aprovado');
+            playCallSound?.();
+            clearInterval(interval);
+          }
+        }
+      } catch (err) {
+        console.warn('Erro ao verificar status do PIX:', err);
+      }
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [checkoutStep, paymentMethod, createdOrder, orders, pixPaymentId, pixStatus, settings.mercadoPagoToken, confirmPayment, playCallSound]);
 
   // Finalize Order Execution
   const handleFinalizeOrder = async () => {
@@ -957,8 +1040,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
     if (paymentMethod === 'PIX') {
       paymentMethodCode = 'PIX';
-      detailLabel = 'PIX Online Delivery';
-      isPendente = false; // or pending until confirmed
+      detailLabel = 'PIX Online (Aguardando Pagamento)';
+      isPendente = true; // Aguardar confirmação real do pagamento PIX!
     } else if (paymentMethod === 'Dinheiro') {
       paymentMethodCode = 'Caixa';
       detailLabel = trocoPara ? `Dinheiro (Troco para R$ ${trocoPara})` : 'Dinheiro na Entrega';
@@ -1024,7 +1107,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       setCreatedOrder(newOrder);
 
       if (paymentMethod === 'PIX') {
-        generatePixPayment(cartTotal, newOrder.senha);
+        generatePixPayment(cartTotal, newOrder.senha, newOrder.id);
       }
 
       setCheckoutStep('success');
@@ -1099,9 +1182,31 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
   const handleCopyPix = () => {
     if (!pixCopyPaste) return;
-    navigator.clipboard.writeText(pixCopyPaste);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(pixCopyPaste).catch(() => {
+        fallbackCopyTextToClipboard(pixCopyPaste);
+      });
+    } else {
+      fallbackCopyTextToClipboard(pixCopyPaste);
+    }
     setCopiedPix(true);
     setTimeout(() => setCopiedPix(false), 2500);
+  };
+
+  const fallbackCopyTextToClipboard = (text: string) => {
+    try {
+      const textArea = document.createElement('textarea');
+      textArea.value = text;
+      textArea.style.position = 'fixed';
+      textArea.style.left = '-999999px';
+      document.body.appendChild(textArea);
+      textArea.focus();
+      textArea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textArea);
+    } catch (e) {
+      console.warn('Fallback copy failed', e);
+    }
   };
 
   const handleSendWhatsAppConfirmation = () => {
@@ -1118,7 +1223,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
           .join('\n') + `\n`;
     }
 
-    let msg = `* NOVO PEDIDO DELIVERY #${createdOrder.senha}*\n\n`;
+    let msg = `*🛍️ NOVO PEDIDO DELIVERY #${createdOrder.senha}*\n\n`;
     msg += `*Cliente:* ${createdOrder.cliente}\n`;
     msg += `*Telefone:* ${createdOrder.whatsapp}\n`;
     msg += `*Tipo:* ${createdOrder.tipoPedido === 'delivery' ? 'Entrega em Casa' : 'Retirada na Loja'}\n`;
@@ -1133,12 +1238,35 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
     msg += `\n*Itens:*\n${itemsText}\n`;
     if (complementsBagText) msg += complementsBagText;
-    msg += `\n*Pagamento:* ${createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento}\n`;
-    msg += `*TOTAL:* R$ ${createdOrder.total.toFixed(2).replace('.', ',')}\n\n`;
-    msg += `Aguardando confirmação da loja!`;
 
+    if (isOrderPaid) {
+      msg += `\n*Pagamento:* PIX Online (Confirmado ✅)\n`;
+      msg += `*Status:* ✅ PAGO E CONFIRMADO\n`;
+    } else if (paymentMethod === 'PIX') {
+      msg += `\n*Pagamento:* PIX Online (Aguardando Pagamento ⏳)\n`;
+      msg += `*Status:* ⏳ AGUARDANDO PAGAMENTO DO PIX\n`;
+      msg += `⚠️ *Aviso:* O pedido entrará em produção na cozinha assim que o pagamento via PIX for confirmado.\n`;
+    } else {
+      msg += `\n*Pagamento:* ${createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento}\n`;
+      msg += `*Status:* A pagar na ${createdOrder.tipoPedido === 'delivery' ? 'entrega' : 'retirada'}\n`;
+    }
+
+    msg += `*TOTAL:* R$ ${createdOrder.total.toFixed(2).replace('.', ',')}\n\n`;
+    if (isOrderPaid) {
+      msg += `Aguardando preparo da loja!`;
+    } else if (paymentMethod === 'PIX') {
+      msg += `Seguem dados do pedido. Aguardando conferência do PIX!`;
+    } else {
+      msg += `Aguardando confirmação da loja!`;
+    }
+
+    const rawNumber = settings.whatsappNotificationNumber || settings.telefoneLoja || '';
+    const cleanNumber = rawNumber.replace(/\D/g, '');
     const encoded = encodeURIComponent(msg);
-    window.open(`https://wa.me/?text=${encoded}`, '_blank');
+    const targetUrl = cleanNumber.length >= 10
+      ? `https://wa.me/55${cleanNumber.startsWith('55') ? cleanNumber.slice(2) : cleanNumber}?text=${encoded}`
+      : `https://wa.me/?text=${encoded}`;
+    window.open(targetUrl, '_blank');
   };
 
   return (
@@ -3157,57 +3285,140 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
               {/* Step 5: Success / Confirmation */}
               {checkoutStep === 'success' && createdOrder && (
                 <div className="text-center py-4 space-y-5">
-                  <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto shadow-inner">
-                    <CheckCircle2 size={36} />
-                  </div>
+                  {/* Top Status Icon & Header */}
+                  {isOrderPaid ? (
+                    <>
+                      <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto shadow-inner ring-4 ring-emerald-50">
+                        <CheckCircle2 size={36} />
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold uppercase tracking-widest text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full">
+                          Pagamento Confirmado!
+                        </span>
+                        <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-2">
+                          #{createdOrder.senha}
+                        </h2>
+                        <p className="text-xs text-emerald-800 font-semibold mt-1">
+                          ✅ Pagamento aprovado! Pedido enviado para a cozinha da loja.
+                        </p>
+                      </div>
+                    </>
+                  ) : paymentMethod === 'PIX' ? (
+                    <>
+                      <div className="w-16 h-16 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto shadow-inner ring-4 ring-amber-50 animate-pulse">
+                        <Clock size={34} />
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold uppercase tracking-widest text-amber-800 bg-amber-100 px-3 py-1 rounded-full border border-amber-300">
+                          Aguardando Pagamento PIX
+                        </span>
+                        <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-2">
+                          #{createdOrder.senha}
+                        </h2>
+                        <p className="text-xs text-stone-600 mt-1.5 max-w-sm mx-auto">
+                          Pedido registrado no sistema! <strong>Efetue o pagamento PIX abaixo para liberar o envio para a cozinha.</strong>
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="w-16 h-16 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center mx-auto shadow-inner">
+                        <CheckCircle2 size={36} className="text-amber-700" />
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold uppercase tracking-widest text-stone-500">
+                          Número do Pedido
+                        </span>
+                        <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-1">
+                          #{createdOrder.senha}
+                        </h2>
+                        <p className="text-xs text-stone-600 mt-1">
+                          Pedido recebido! Pagamento na {createdOrder.tipoPedido === 'delivery' ? 'entrega' : 'retirada'}.
+                        </p>
+                      </div>
+                    </>
+                  )}
 
-                  <div>
-                    <span className="text-xs font-bold uppercase tracking-widest text-stone-500">
-                      Número do Pedido
-                    </span>
-                    <h2 className="text-4xl font-serif font-extrabold text-amber-900 mt-1">
-                      {createdOrder.senha}
-                    </h2>
-                    <p className="text-xs text-stone-600 mt-1">
-                      Pedido recebido e enviado para a cozinha da loja!
-                    </p>
-                  </div>
-
-                  {/* PIX QR Code if PIX payment */}
+                  {/* PIX Payment Section */}
                   {paymentMethod === 'PIX' && (
-                    <div className="bg-amber-50/80 p-4 rounded-2xl border border-amber-200 space-y-3">
-                      <h4 className="text-xs font-bold text-amber-900 uppercase tracking-wider flex items-center justify-center gap-1.5">
-                        <QrCode size={16} /> Pagamento via PIX
-                      </h4>
-
-                      {pixLoading ? (
-                        <div className="py-6 flex flex-col items-center justify-center text-amber-800 text-xs">
-                          <Loader2 size={24} className="animate-spin mb-2" />
-                          <span>Gerando código PIX...</span>
+                    <div className={`p-4 rounded-2xl border transition-all space-y-3 ${
+                      isOrderPaid
+                        ? 'bg-emerald-50/80 border-emerald-300'
+                        : 'bg-amber-50/80 border-amber-200'
+                    }`}>
+                      {isOrderPaid ? (
+                        <div className="py-2 space-y-2 text-center">
+                          <div className="w-12 h-12 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto shadow-2xs">
+                            <CheckCircle2 size={26} />
+                          </div>
+                          <h4 className="text-sm font-bold text-emerald-900">
+                            PIX de R$ {createdOrder.total.toFixed(2).replace('.', ',')} Aprovado!
+                          </h4>
+                          <p className="text-xs text-emerald-800">
+                            O pagamento foi recebido com sucesso e seu pedido já está liberado para produção na cozinha.
+                          </p>
                         </div>
                       ) : (
-                        <div className="space-y-3">
-                          {pixQrCodeBase64 ? (
-                            <img
-                              src={`data:image/png;base64,${pixQrCodeBase64}`}
-                              alt="PIX QR Code"
-                              className="w-40 h-40 mx-auto rounded-xl border border-stone-200 shadow-2xs"
-                            />
+                        <>
+                          <div className="flex items-center justify-between border-b border-amber-200/80 pb-2">
+                            <h4 className="text-xs font-bold text-amber-900 uppercase tracking-wider flex items-center gap-1.5">
+                              <QrCode size={16} /> Pagamento via PIX
+                            </h4>
+                            <span className="text-[10px] font-bold text-amber-800 bg-amber-200/70 px-2 py-0.5 rounded-full animate-pulse">
+                              Aguardando Pagamento
+                            </span>
+                          </div>
+
+                          {pixLoading ? (
+                            <div className="py-8 flex flex-col items-center justify-center text-amber-800 text-xs">
+                              <Loader2 size={26} className="animate-spin mb-2 text-amber-600" />
+                              <span className="font-semibold">Gerando QR Code PIX...</span>
+                            </div>
                           ) : (
-                            <div className="w-36 h-36 mx-auto bg-white rounded-xl border border-stone-200 flex items-center justify-center text-stone-400 p-2">
-                              <QrCode size={80} className="text-stone-800" />
+                            <div className="space-y-3">
+                              {/* QR Code display */}
+                              <div className="bg-white p-3 rounded-2xl border border-stone-200 inline-block mx-auto shadow-2xs">
+                                {pixQrCodeBase64 ? (
+                                  <img
+                                    src={pixQrCodeBase64.startsWith('data:') ? pixQrCodeBase64 : `data:image/png;base64,${pixQrCodeBase64}`}
+                                    alt="PIX QR Code"
+                                    className="w-44 h-44 mx-auto rounded-xl object-contain"
+                                  />
+                                ) : pixCopyPaste ? (
+                                  <img
+                                    src={`https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(pixCopyPaste)}&size=240x240`}
+                                    alt="PIX QR Code"
+                                    className="w-44 h-44 mx-auto rounded-xl object-contain"
+                                  />
+                                ) : (
+                                  <div className="w-44 h-44 mx-auto bg-stone-50 rounded-xl flex items-center justify-center text-stone-400 p-2">
+                                    <QrCode size={80} className="text-stone-700" />
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Status live badge */}
+                              <div className="flex items-center justify-center gap-2 p-2.5 bg-amber-100/90 border border-amber-300 rounded-xl text-xs font-bold text-amber-900">
+                                <Loader2 size={15} className="animate-spin text-amber-700 shrink-0" />
+                                <span>Aguardando confirmação do pagamento em tempo real...</span>
+                              </div>
+
+                              {/* Copy & Paste Button */}
+                              <button
+                                type="button"
+                                onClick={handleCopyPix}
+                                className="w-full py-3 bg-stone-900 hover:bg-black active:scale-[0.98] text-white font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                              >
+                                {copiedPix ? <Check size={16} className="text-emerald-400" /> : <Copy size={16} />}
+                                <span>{copiedPix ? 'Copiado para a área de transferência!' : 'Copiar Código PIX Copia e Cola'}</span>
+                              </button>
+
+                              <p className="text-[11px] text-stone-500 text-center leading-relaxed">
+                                Abra o aplicativo do seu banco, escolha <strong>Pagar via PIX</strong> e aponte a câmera ou use o código Copia e Cola. O sistema reconhece o pagamento automaticamente!
+                              </p>
                             </div>
                           )}
-
-                          <button
-                            type="button"
-                            onClick={handleCopyPix}
-                            className="w-full py-2.5 bg-stone-900 hover:bg-black text-white font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
-                          >
-                            {copiedPix ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
-                            {copiedPix ? 'Copiado para a área de transferência!' : 'Copiar Código PIX Copia e Cola'}
-                          </button>
-                        </div>
+                        </>
                       )}
                     </div>
                   )}
@@ -3223,6 +3434,30 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       <span className="text-stone-500 font-medium">Tipo:</span>
                       <span className="font-bold text-amber-800">
                         {createdOrder.tipoPedido === 'delivery' ? 'Entrega em Casa' : 'Retirada na Loja'}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between border-b border-stone-200/80 pb-2">
+                      <span className="text-stone-500 font-medium">Forma de Pagamento:</span>
+                      <span className="font-bold text-stone-900">
+                        {paymentMethod === 'PIX' ? 'PIX Online' : createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between border-b border-stone-200/80 pb-2">
+                      <span className="text-stone-500 font-medium">Status do Pagamento:</span>
+                      <span className={`font-bold px-2 py-0.5 rounded-md text-[11px] ${
+                        isOrderPaid
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : paymentMethod === 'PIX'
+                          ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                          : 'bg-stone-200 text-stone-800'
+                      }`}>
+                        {isOrderPaid
+                          ? '✅ Pago e Confirmado'
+                          : paymentMethod === 'PIX'
+                          ? '⏳ Aguardando Pagamento Real'
+                          : '💵 A Pagar na Entrega/Retirada'}
                       </span>
                     </div>
 

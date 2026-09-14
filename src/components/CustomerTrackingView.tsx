@@ -109,11 +109,13 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                   <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold mt-1 ${
                     order.status === 'Cancelado' ? 'bg-red-50 text-red-700 border border-red-200' :
                     order.status === 'Entregue' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                    order.status === 'Aguardando Pagamento' ? 'bg-amber-50 text-amber-800 border border-amber-300' :
                     order.status === 'Pronto' || order.status === 'Saiu para Entrega' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
                     'bg-stone-100 text-stone-700 border border-stone-200'
                   }`}>
                     {order.status === 'Cancelado' && <XCircle size={13} />}
                     {order.status === 'Entregue' && <CheckCircle2 size={13} />}
+                    {order.status === 'Aguardando Pagamento' && <Clock size={13} className="text-amber-600" />}
                     {order.status === 'Pronto' && <ChefHat size={13} />}
                     {order.status === 'Saiu para Entrega' && <Bike size={13} />}
                     {order.status === 'Preparando' && <Clock size={13} />}
@@ -121,6 +123,18 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                   </span>
                 </div>
               </div>
+
+              {order.status === 'Aguardando Pagamento' && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-amber-900 text-xs flex items-center gap-2.5">
+                  <Clock size={18} className="text-amber-600 shrink-0 animate-pulse" />
+                  <div>
+                    <span className="font-bold block">Aguardando Confirmação do Pagamento</span>
+                    <span className="text-[11px] text-amber-800">
+                      O pedido entrará em preparo assim que o pagamento ({order.formaPagamentoDetalhe || order.metodoPagamento}) for confirmado.
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {order.status === 'Cancelado' ? (
                 <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-center text-red-800 text-xs space-y-1">
