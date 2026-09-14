@@ -136,9 +136,11 @@ interface StoreContextType {
 
   // Chat & Solicitacao de Cancelamento
   sendOrderChatMessage: (orderId: string, texto: string, remetente: 'cliente' | 'operador', nomeRemetente?: string) => void;
-  requestOrderCancellation: (orderId: string, motivo: string) => void;
+  requestOrderCancellation: (orderId: string, motivo: string, forceDirect?: boolean) => void;
+  cancelOrderByCustomerDirectly: (orderId: string, motivo: string) => void;
   respondOrderCancellation: (orderId: string, resposta: 'aceito' | 'recusado' | boolean, motivoCustom?: string) => void;
   markOrderChatMessagesAsRead: (orderId: string) => void;
+  markAllOrdersChatMessagesAsRead: () => void;
 }
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
@@ -1302,31 +1304,91 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
-  const requestOrderCancellation = (orderId: string, motivo: string) => {
+  const requestOrderCancellation = (orderId: string, motivo: string, forceDirect?: boolean) => {
     if (!motivo.trim()) return;
     isLocalDirtyRef.current = true;
     const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
-    const msgId = 'msg-' + Date.now();
-    const msgCancelamento = {
-      id: msgId,
-      remetente: 'cliente' as const,
-      nomeRemetente: 'Cliente (Solicitação de Cancelamento)',
-      texto: `⚠️ SOLICITAÇÃO DE CANCELAMENTO:\nMotivo: "${motivo.trim()}"`,
-      dataHora: nowStr,
-      lida: false,
-    };
-    const chatMsgFormat = {
-      id: msgId,
-      sender: 'cliente' as const,
-      text: `⚠️ SOLICITAÇÃO DE CANCELAMENTO:\nMotivo: "${motivo.trim()}"`,
-      timestamp: nowStr,
-      read: false,
-    };
-
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
+          // Elegível para cancelamento direto se:
+          // 1) forceDirect for true
+          // 2) OU o pedido ainda está agendado / não aceito pelo operador na cozinha,
+          //    status não está em produção (Preparando, Pronto, Entregue, Cancelado)
+          //    e o pagamento online não foi confirmado (pagamentoPendente === true ou status Aguardando Pagamento)
+          const isNotAcceptedByOperator =
+            ord.status !== 'Preparando' &&
+            ord.status !== 'Pronto' &&
+            ord.status !== 'Entregue' &&
+            ord.status !== 'Cancelado';
+
+          const isOnlinePaymentUnconfirmed =
+            ord.pagamentoPendente === true || ord.status === 'Aguardando Pagamento';
+
+          const isScheduledOrInitial =
+            Boolean(ord.isAgendado || ord.agendadoPara) || ord.status === 'Aguardando Pagamento';
+
+          const canCancelDirectly =
+            forceDirect === true ||
+            (forceDirect !== false && isScheduledOrInitial && isNotAcceptedByOperator && isOnlinePaymentUnconfirmed);
+
+          if (canCancelDirectly) {
+            const msgId = 'msg-' + Date.now();
+            const msgDirect = {
+              id: msgId,
+              remetente: 'cliente' as const,
+              nomeRemetente: 'Cliente (Cancelamento Direto)',
+              texto: `❌ PEDIDO CANCELADO PELO CLIENTE:\nMotivo: "${motivo.trim()}"\n(Cancelamento automático: pedido não iniciado na cozinha e pagamento online não confirmado)`,
+              dataHora: nowStr,
+              lida: true,
+            };
+            const chatMsgFormat = {
+              id: msgId,
+              sender: 'cliente' as const,
+              text: `❌ PEDIDO CANCELADO PELO CLIENTE:\nMotivo: "${motivo.trim()}"\n(Cancelamento automático: pedido não iniciado na cozinha e pagamento online não confirmado)`,
+              timestamp: nowStr,
+              read: true,
+            };
+
+            return {
+              ...ord,
+              status: 'Cancelado' as OrderStatus,
+              pagamentoPendente: false,
+              motivoCancelamento: motivo.trim(),
+              solicitacaoCancelamento: {
+                motivo: motivo.trim(),
+                dataHora: nowStr,
+                status: 'aceito' as const,
+              },
+              cancellationRequest: {
+                motivo: motivo.trim(),
+                data: nowStr,
+                status: 'aprovado' as const,
+              },
+              mensagensChat: [...(ord.mensagensChat || []), msgDirect],
+              chatMessages: [...(ord.chatMessages || []), chatMsgFormat],
+              dataAtualizacao: nowStr,
+            };
+          }
+
+          const msgId = 'msg-' + Date.now();
+          const msgCancelamento = {
+            id: msgId,
+            remetente: 'cliente' as const,
+            nomeRemetente: 'Cliente (Solicitação de Cancelamento)',
+            texto: `⚠️ SOLICITAÇÃO DE CANCELAMENTO:\nMotivo: "${motivo.trim()}"`,
+            dataHora: nowStr,
+            lida: false,
+          };
+          const chatMsgFormat = {
+            id: msgId,
+            sender: 'cliente' as const,
+            text: `⚠️ SOLICITAÇÃO DE CANCELAMENTO:\nMotivo: "${motivo.trim()}"`,
+            timestamp: nowStr,
+            read: false,
+          };
+
           return {
             ...ord,
             motivoCancelamento: motivo.trim(),
@@ -1348,6 +1410,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return ord;
       })
     );
+  };
+
+  const cancelOrderByCustomerDirectly = (orderId: string, motivo: string) => {
+    requestOrderCancellation(orderId, motivo, true);
   };
 
   const respondOrderCancellation = (
@@ -1387,6 +1453,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
+          const updatedPt = (ord.mensagensChat || []).map((m) =>
+            m.remetente === 'cliente' ? { ...m, lida: true } : m
+          );
+          const updatedEn = (ord.chatMessages || []).map((m) =>
+            m.sender === 'cliente' ? { ...m, read: true } : m
+          );
+
           return {
             ...ord,
             status: isApproved ? 'Cancelado' : ord.status,
@@ -1396,8 +1469,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             cancellationRequest: ord.cancellationRequest
               ? { ...ord.cancellationRequest, status: statusAlias }
               : { motivo: 'Cancelamento via PDV', data: nowStr, status: statusAlias },
-            mensagensChat: [...(ord.mensagensChat || []), msgResposta],
-            chatMessages: [...(ord.chatMessages || []), chatMsgFormat],
+            mensagensChat: [...updatedPt, msgResposta],
+            chatMessages: [...updatedEn, chatMsgFormat],
             dataAtualizacao: nowStr,
           };
         }
@@ -1407,6 +1480,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const markOrderChatMessagesAsRead = (orderId: string) => {
+    isLocalDirtyRef.current = true;
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
@@ -1423,6 +1497,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           };
         }
         return ord;
+      })
+    );
+  };
+
+  const markAllOrdersChatMessagesAsRead = () => {
+    isLocalDirtyRef.current = true;
+    setOrders((prev) =>
+      prev.map((ord) => {
+        const hasUnreadPt = ord.mensagensChat?.some((m) => m.remetente === 'cliente' && !m.lida);
+        const hasUnreadEn = ord.chatMessages?.some((m) => m.sender === 'cliente' && !m.read);
+        if (!hasUnreadPt && !hasUnreadEn) return ord;
+        return {
+          ...ord,
+          mensagensChat: ord.mensagensChat?.map((m) =>
+            m.remetente === 'cliente' ? { ...m, lida: true } : m
+          ),
+          chatMessages: ord.chatMessages?.map((m) =>
+            m.sender === 'cliente' ? { ...m, read: true } : m
+          ),
+        };
       })
     );
   };
@@ -1751,8 +1845,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         playChime: playCallSound,
         sendOrderChatMessage,
         requestOrderCancellation,
+        cancelOrderByCustomerDirectly,
         respondOrderCancellation,
         markOrderChatMessagesAsRead,
+        markAllOrdersChatMessagesAsRead,
       }}
     >
       {children}

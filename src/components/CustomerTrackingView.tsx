@@ -38,6 +38,7 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
     updateOrderPaymentMethod, 
     sendOrderChatMessage, 
     requestOrderCancellation,
+    cancelOrderByCustomerDirectly,
     playCallSound 
   } = useStore();
 
@@ -63,6 +64,13 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
   const [chatInputText, setChatInputText] = useState('');
 
   const chatMessagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (order?.status === 'Cancelado') {
+      setShowPixModal(false);
+      setShowChangePaymentModal(false);
+    }
+  }, [order?.status]);
 
   useEffect(() => {
     if (showChatModal) {
@@ -214,13 +222,34 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
     }
   };
 
+  const isDirectCancellationEligible = Boolean(
+    order &&
+    order.status !== 'Cancelado' &&
+    order.status !== 'Preparando' &&
+    order.status !== 'Pronto' &&
+    order.status !== 'Saiu para Entrega' &&
+    order.status !== 'Entregue' &&
+    (order.pagamentoPendente === true || order.status === 'Aguardando Pagamento') &&
+    (order.isAgendado || Boolean(order.agendadoPara) || order.status === 'Aguardando Pagamento')
+  );
+
   const handleConfirmCancelRequest = () => {
     if (!order || !cancelMotivo.trim()) return;
 
-    requestOrderCancellation(order.id, cancelMotivo.trim());
-    setShowCancelModal(false);
-    setShowChatModal(true);
-    setCancelMotivo('');
+    if (isDirectCancellationEligible) {
+      if (cancelOrderByCustomerDirectly) {
+        cancelOrderByCustomerDirectly(order.id, cancelMotivo.trim());
+      } else {
+        requestOrderCancellation(order.id, cancelMotivo.trim(), true);
+      }
+      setShowCancelModal(false);
+      setCancelMotivo('');
+    } else {
+      requestOrderCancellation(order.id, cancelMotivo.trim());
+      setShowCancelModal(false);
+      setShowChatModal(true);
+      setCancelMotivo('');
+    }
   };
 
   const handleSendChatMessage = (e?: React.FormEvent) => {
@@ -251,7 +280,9 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
   };
 
   const currentStep = order ? getStatusStep(order.status) : 0;
-  const isPixPending = order?.status === 'Aguardando Pagamento' || (order?.metodoPagamento === 'PIX' && order?.pagamentoPendente);
+  const isPixPending =
+    order?.status !== 'Cancelado' &&
+    (order?.status === 'Aguardando Pagamento' || (order?.metodoPagamento === 'PIX' && order?.pagamentoPendente));
   const unreadOperatorMessages = (order?.mensagensChat || []).filter((m) => m.remetente === 'operador' && !m.lida).length;
 
   return (
@@ -481,7 +512,7 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                     className="py-2.5 px-3 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <XCircle size={15} />
-                    <span>Solicitar Cancelamento</span>
+                    <span>{isDirectCancellationEligible ? 'Cancelar Pedido' : 'Solicitar Cancelamento'}</span>
                   </button>
                 )}
               </div>
@@ -851,7 +882,9 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
             <div className="p-4 bg-red-600 text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <AlertTriangle size={18} />
-                <h3 className="font-serif font-bold text-base">Solicitar Cancelamento</h3>
+                <h3 className="font-serif font-bold text-base">
+                  {isDirectCancellationEligible ? 'Cancelar Pedido' : 'Solicitar Cancelamento'}
+                </h3>
               </div>
               <button
                 type="button"
@@ -863,9 +896,21 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
             </div>
 
             <div className="p-6 space-y-4">
-              <div className="p-3 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900">
-                Ao solicitar o cancelamento, seu pedido será enviado com o motivo para o operador do PDV e um <strong>chat direto</strong> será aberto para resolução.
-              </div>
+              {isDirectCancellationEligible ? (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-950 space-y-1">
+                  <div className="font-bold flex items-center gap-1.5 text-amber-900">
+                    <CheckCircle2 size={15} className="text-amber-700 shrink-0" />
+                    <span>Cancelamento Direto Disponível</span>
+                  </div>
+                  <p className="text-[11px] text-amber-800 leading-relaxed">
+                    Como o seu pedido ainda não foi aceito pelo operador e o pagamento online não foi confirmado, você pode cancelar o pedido imediatamente sem precisar de aprovação manual da loja.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900">
+                  Ao solicitar o cancelamento, seu pedido será enviado com o motivo para o operador do PDV e um <strong>chat direto</strong> será aberto para resolução.
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-stone-700 block">
@@ -887,7 +932,7 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                 onClick={() => setShowCancelModal(false)}
                 className="flex-1 py-2.5 bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-xs rounded-xl transition-colors cursor-pointer"
               >
-                Desistir
+                Voltar
               </button>
               <button
                 type="button"
@@ -895,7 +940,7 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                 onClick={handleConfirmCancelRequest}
                 className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer"
               >
-                Enviar e Abrir Chat
+                {isDirectCancellationEligible ? 'Confirmar Cancelamento Agora' : 'Enviar e Abrir Chat'}
               </button>
             </div>
           </div>

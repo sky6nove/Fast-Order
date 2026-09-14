@@ -100,6 +100,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     sendOrderChatMessage,
     respondOrderCancellation,
     markOrderChatMessagesAsRead,
+    markAllOrdersChatMessagesAsRead,
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<'novo' | 'ativo' | 'agendados' | 'historico'>('novo');
@@ -108,6 +109,10 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   const [pixSoundAlertEnabled, setPixSoundAlertEnabled] = useState<boolean>(() => {
     return settings.alertaSonoroPixPendente ?? true;
   });
+
+  // Central Messages & Customer Interactions Modal State (User Request)
+  const [showCentralMessagesModal, setShowCentralMessagesModal] = useState<boolean>(false);
+  const [centralMessagesFilter, setCentralMessagesFilter] = useState<'pendentes' | 'todas'>('pendentes');
 
   // Chat modal state in PDV
   const [pdvChatOrder, setPdvChatOrder] = useState<Order | null>(null);
@@ -1036,15 +1041,88 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     (o) => (o.status === 'Preparando' || o.status === 'Pronto') && isInShift(o)
   );
 
-  // Unread chat messages from customers & pending cancellation requests across orders
-  const unreadChatCount = orders.reduce((sum, ord) => {
-    const unread = (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length;
-    return sum + unread;
-  }, 0);
+  // Orders requiring interaction (unread customer messages or pending cancellation requests)
+  const ordersRequiringInteraction = useMemo(() => {
+    return orders.filter((ord) => {
+      const hasUnread =
+        (ord.chatMessages || []).some((m) => m.sender === 'cliente' && !m.read) ||
+        (ord.mensagensChat || []).some((m) => m.remetente === 'cliente' && !m.lida);
+      const hasPendingCancel =
+        ord.cancellationRequest?.status === 'pendente' ||
+        ord.solicitacaoCancelamento?.status === 'pendente';
+      return hasUnread || hasPendingCancel;
+    });
+  }, [orders]);
 
-  const pendingCancellationOrders = orders.filter(
-    (ord) => ord.cancellationRequest?.status === 'pendente'
-  );
+  // All orders with chat messages or cancellation history
+  const ordersWithChatHistory = useMemo(() => {
+    return orders.filter((ord) => {
+      const hasChat =
+        (ord.chatMessages && ord.chatMessages.length > 0) ||
+        (ord.mensagensChat && ord.mensagensChat.length > 0);
+      const hasCancel =
+        Boolean(ord.cancellationRequest) || Boolean(ord.solicitacaoCancelamento);
+      return hasChat || hasCancel;
+    });
+  }, [orders]);
+
+  // Unread chat messages from customers & pending cancellation requests across orders
+  const unreadChatCount = useMemo(() => {
+    return orders.reduce((sum, ord) => {
+      const unreadEn = (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length;
+      const unreadPt = (ord.mensagensChat || []).filter((m) => m.remetente === 'cliente' && !m.lida).length;
+      return sum + Math.max(unreadEn, unreadPt);
+    }, 0);
+  }, [orders]);
+
+  const pendingCancellationOrders = useMemo(() => {
+    return orders.filter(
+      (ord) =>
+        ord.cancellationRequest?.status === 'pendente' ||
+        ord.solicitacaoCancelamento?.status === 'pendente'
+    );
+  }, [orders]);
+
+  const handleSelectOrder = (orderId: string) => {
+    setSelectedOrderId(orderId);
+    markOrderChatMessagesAsRead(orderId);
+  };
+
+  const navigateToOrderInPdv = (order: Order, openChatImmediately: boolean = false) => {
+    if (order.status === 'Cancelado' || order.status === 'Entregue') {
+      setActiveTab('historico');
+      setHistoryStatus('todos');
+      setOnlyCurrentShift(false);
+      setHistorySearch(order.senha);
+    } else if (order.isAgendado || Boolean(order.agendadoPara)) {
+      if (order.status === 'Preparando' || order.status === 'Pronto') {
+        setActiveTab('ativo');
+      } else {
+        setActiveTab('agendados');
+      }
+    } else if (order.status === 'Preparando' || order.status === 'Pronto') {
+      setActiveTab('ativo');
+    } else {
+      setActiveTab('novo');
+    }
+
+    setSelectedOrderId(order.id);
+    setActiveDraftId(null);
+    markOrderChatMessagesAsRead(order.id);
+
+    if (openChatImmediately) {
+      handleOpenPdvChat(order);
+    }
+  };
+
+  const handleMessagesAlertClick = () => {
+    if (ordersRequiringInteraction.length === 1) {
+      const targetOrder = ordersRequiringInteraction[0];
+      navigateToOrderInPdv(targetOrder, true);
+    } else {
+      setShowCentralMessagesModal(true);
+    }
+  };
 
   // Active order category and badge helper for sorting & display
   // Order of categories:
@@ -1253,6 +1331,21 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
       ? scheduledOrders.find((o) => o.id === selectedOrderId)
       : orders.find((o) => o.id === selectedOrderId);
 
+  // Automatically mark unread messages as read when an order is currently viewed in PDV
+  useEffect(() => {
+    if (selectedOrderId) {
+      const ord = orders.find((o) => o.id === selectedOrderId);
+      if (ord) {
+        const hasUnread =
+          (ord.chatMessages || []).some((m) => m.sender === 'cliente' && !m.read) ||
+          (ord.mensagensChat || []).some((m) => m.remetente === 'cliente' && !m.lida);
+        if (hasUnread) {
+          markOrderChatMessagesAsRead(selectedOrderId);
+        }
+      }
+    }
+  }, [selectedOrderId, orders, markOrderChatMessagesAsRead]);
+
   // History filtering
   const filteredHistory = historyOrders.filter((ord) => {
     // Search match
@@ -1407,15 +1500,20 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
             </div>
           </button>
 
-          {/* CHAT / MENSAGENS DOS CLIENTES - Alerta Balão no PDV (User Request) */}
-          {(unreadChatCount > 0 || pendingCancellationOrders.length > 0) && (
-            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-300 space-y-1.5 animate-pulse">
+          {/* CHAT / MENSAGENS DOS CLIENTES - Alerta Interativo e Acesso Central no PDV (User Request) */}
+          {(unreadChatCount > 0 || pendingCancellationOrders.length > 0 || ordersRequiringInteraction.length > 0) ? (
+            <button
+              type="button"
+              onClick={handleMessagesAlertClick}
+              className="w-full p-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 text-amber-300 space-y-1.5 transition-all text-left cursor-pointer group shadow-sm active:scale-[0.99] animate-pulse"
+              title="Clique para abrir o pedido ou visualizar a central de mensagens"
+            >
               <div className="flex items-center justify-between text-xs font-bold">
-                <span className="flex items-center gap-1.5">
-                  <MessageCircle size={15} className="text-amber-400" />
+                <span className="flex items-center gap-1.5 text-amber-300 group-hover:text-amber-200">
+                  <MessageCircle size={15} className="text-amber-400 shrink-0" />
                   <span>Mensagens / Alertas</span>
                 </span>
-                <span className="px-2 py-0.5 bg-amber-500 text-stone-950 text-[10px] font-black rounded-full">
+                <span className="px-2 py-0.5 bg-amber-500 text-stone-950 text-[10px] font-black rounded-full shadow-xs">
                   {unreadChatCount + pendingCancellationOrders.length}
                 </span>
               </div>
@@ -1424,10 +1522,29 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                   <div>💬 {unreadChatCount} nova{unreadChatCount > 1 ? 's' : ''} mensage{unreadChatCount > 1 ? 'ns' : 'm'} de cliente</div>
                 )}
                 {pendingCancellationOrders.length > 0 && (
-                  <div className="text-red-400 font-semibold">⚠️ {pendingCancellationOrders.length} pedido{pendingCancellationOrders.length > 1 ? 's' : ''} com pedido de cancelamento!</div>
+                  <div className="text-red-400 font-semibold">⚠️ {pendingCancellationOrders.length} cancelamento{pendingCancellationOrders.length > 1 ? 's' : ''} pendente{pendingCancellationOrders.length > 1 ? 's' : ''}!</div>
                 )}
               </div>
-            </div>
+              <div className="text-[10px] text-amber-400 font-semibold flex items-center justify-between pt-1 border-t border-amber-500/20">
+                <span>{ordersRequiringInteraction.length === 1 ? '👉 Abrir pedido pendente' : '📋 Ver central de mensagens'}</span>
+                <ChevronRight size={12} />
+              </div>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowCentralMessagesModal(true)}
+              className="w-full p-2.5 rounded-xl bg-stone-800/40 hover:bg-stone-800/80 border border-stone-700/50 text-stone-400 hover:text-stone-200 transition-all text-left cursor-pointer flex items-center justify-between text-xs font-semibold"
+              title="Abrir Central de Mensagens dos Pedidos"
+            >
+              <span className="flex items-center gap-2">
+                <MessageCircle size={15} className="text-stone-400" />
+                <span>Central de Mensagens</span>
+              </span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-stone-700 text-stone-300 font-bold">
+                {ordersWithChatHistory.length}
+              </span>
+            </button>
           )}
 
           <div className="pt-4 pb-2">
@@ -2584,14 +2701,19 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                     newOrders.map((ord) => {
                       const isSelected = selectedOrderId === ord.id;
                       const delay = getOrderDelayMinutes(ord, prepMinutes);
-                      const unreadMessages = (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length;
-                      const hasPendingCancel = ord.cancellationRequest?.status === 'pendente';
+                      const unreadMessages = Math.max(
+                        (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length,
+                        (ord.mensagensChat || []).filter((m) => m.remetente === 'cliente' && !m.lida).length
+                      );
+                      const hasPendingCancel =
+                        ord.cancellationRequest?.status === 'pendente' ||
+                        ord.solicitacaoCancelamento?.status === 'pendente';
                       const isPendingPix = ord.pagamentoPendente && (ord.metodoPagamento === 'PIX' || (ord.formaPagamentoDetalhe && ord.formaPagamentoDetalhe.toUpperCase().includes('PIX')));
 
                       return (
                         <div
                           key={ord.id}
-                          onClick={() => setSelectedOrderId(ord.id)}
+                          onClick={() => handleSelectOrder(ord.id)}
                           className={`p-3.5 rounded-xl border transition-all cursor-pointer relative ${
                             isSelected
                               ? 'border-amber-500 bg-amber-50/60 shadow-sm ring-1 ring-amber-500'
@@ -2662,13 +2784,18 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                       const isSelected = selectedOrderId === ord.id;
                       const category = getActiveOrderCategory(ord);
                       const delay = getOrderDelayMinutes(ord, prepMinutes);
-                      const unreadMessages = (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length;
-                      const hasPendingCancel = ord.cancellationRequest?.status === 'pendente';
+                      const unreadMessages = Math.max(
+                        (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length,
+                        (ord.mensagensChat || []).filter((m) => m.remetente === 'cliente' && !m.lida).length
+                      );
+                      const hasPendingCancel =
+                        ord.cancellationRequest?.status === 'pendente' ||
+                        ord.solicitacaoCancelamento?.status === 'pendente';
 
                       return (
                         <div
                           key={ord.id}
-                          onClick={() => setSelectedOrderId(ord.id)}
+                          onClick={() => handleSelectOrder(ord.id)}
                           className={`p-3.5 rounded-xl border transition-all cursor-pointer relative ${
                             isSelected
                               ? 'border-[#D94B2B] bg-orange-50/60 shadow-sm ring-1 ring-[#D94B2B]'
@@ -2736,13 +2863,18 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                       const isSelected = selectedOrderId === ord.id;
                       const delay = getOrderDelayMinutes(ord, prepMinutes);
                       const isDueForPrep = isScheduledOrderDueForPrep(ord, prepMinutes);
-                      const unreadMessages = (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length;
-                      const hasPendingCancel = ord.cancellationRequest?.status === 'pendente';
+                      const unreadMessages = Math.max(
+                        (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length,
+                        (ord.mensagensChat || []).filter((m) => m.remetente === 'cliente' && !m.lida).length
+                      );
+                      const hasPendingCancel =
+                        ord.cancellationRequest?.status === 'pendente' ||
+                        ord.solicitacaoCancelamento?.status === 'pendente';
 
                       return (
                         <div
                           key={ord.id}
-                          onClick={() => setSelectedOrderId(ord.id)}
+                          onClick={() => handleSelectOrder(ord.id)}
                           className={`p-3.5 rounded-xl border transition-all cursor-pointer relative ${
                             isSelected
                               ? 'border-purple-500 bg-purple-50/60 shadow-sm ring-1 ring-purple-500'
@@ -4304,6 +4436,261 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                 >
                   <span>Adicionar</span>
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL CENTRAL DE MENSAGENS E INTERAÇÕES (User Request) */}
+        {showCentralMessagesModal && (
+          <div
+            onClick={() => setShowCentralMessagesModal(false)}
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 cursor-pointer"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl border border-stone-200 overflow-hidden cursor-default animate-in fade-in zoom-in-95 duration-150"
+            >
+              {/* Header */}
+              <div className="p-4 bg-stone-900 text-white flex items-center justify-between border-b border-stone-800 shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white font-bold">
+                    <MessageCircle size={18} />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-extrabold text-sm">Central de Mensagens & Interações</h3>
+                      {ordersRequiringInteraction.length > 0 && (
+                        <span className="px-2 py-0.5 bg-amber-500 text-stone-950 font-black text-[10px] rounded-full animate-pulse">
+                          {ordersRequiringInteraction.length} pendente{ordersRequiringInteraction.length > 1 ? 's' : ''}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-stone-400">
+                      Pedidos com mensagens não lidas ou solicitações de cancelamento
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {unreadChatCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => markAllOrdersChatMessagesAsRead()}
+                      className="px-2.5 py-1.5 bg-stone-800 hover:bg-stone-700 text-emerald-400 hover:text-emerald-300 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors border border-stone-700 cursor-pointer"
+                      title="Marcar todas as mensagens de todos os pedidos como lidas"
+                    >
+                      <Check size={14} />
+                      <span className="hidden sm:inline">Marcar Todas como Lidas</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowCentralMessagesModal(false)}
+                    className="p-1.5 rounded-xl text-stone-400 hover:text-white hover:bg-stone-800 transition-colors cursor-pointer"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Filter Tabs */}
+              <div className="p-2.5 bg-stone-100 border-b border-stone-200 flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setCentralMessagesFilter('pendentes')}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                    centralMessagesFilter === 'pendentes'
+                      ? 'bg-amber-500 text-stone-950 shadow-xs'
+                      : 'bg-white text-stone-700 hover:bg-stone-200'
+                  }`}
+                >
+                  <AlertCircle size={13} />
+                  <span>Pendentes de Interação ({ordersRequiringInteraction.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCentralMessagesFilter('todas')}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                    centralMessagesFilter === 'todas'
+                      ? 'bg-stone-900 text-white shadow-xs'
+                      : 'bg-white text-stone-700 hover:bg-stone-200'
+                  }`}
+                >
+                  <History size={13} />
+                  <span>Todos os Pedidos com Chat ({ordersWithChatHistory.length})</span>
+                </button>
+              </div>
+
+              {/* Body: List of orders */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-stone-50 custom-scrollbar">
+                {(() => {
+                  const displayList = centralMessagesFilter === 'pendentes'
+                    ? ordersRequiringInteraction
+                    : ordersWithChatHistory;
+
+                  if (displayList.length === 0) {
+                    return (
+                      <div className="py-12 text-center text-stone-400 text-xs">
+                        <MessageCircle size={36} className="mx-auto mb-2 text-stone-300" />
+                        <p className="font-bold text-stone-600 text-sm">Nenhum pedido encontrado nesta lista.</p>
+                        <p className="text-[11px] text-stone-400 mt-1">
+                          {centralMessagesFilter === 'pendentes'
+                            ? 'Nenhum pedido com mensagens não lidas ou cancelamento pendente no momento!'
+                            : 'Nenhum pedido possui histórico de mensagens no chat.'}
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  return displayList.map((ord) => {
+                    const unread = Math.max(
+                      (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length,
+                      (ord.mensagensChat || []).filter((m) => m.remetente === 'cliente' && !m.lida).length
+                    );
+                    const isPendingCancel =
+                      ord.cancellationRequest?.status === 'pendente' ||
+                      ord.solicitacaoCancelamento?.status === 'pendente';
+                    const lastMsg = (ord.chatMessages && ord.chatMessages.length > 0)
+                      ? ord.chatMessages[ord.chatMessages.length - 1]
+                      : ord.mensagensChat && ord.mensagensChat.length > 0
+                      ? {
+                          text: ord.mensagensChat[ord.mensagensChat.length - 1].texto,
+                          timestamp: ord.mensagensChat[ord.mensagensChat.length - 1].dataHora,
+                          sender: ord.mensagensChat[ord.mensagensChat.length - 1].remetente,
+                        }
+                      : null;
+
+                    return (
+                      <div
+                        key={ord.id}
+                        className="bg-white p-3.5 rounded-xl border border-stone-200 hover:border-amber-400/80 shadow-2xs transition-all space-y-2.5"
+                      >
+                        {/* Top row: Senha, status, tipo, badges */}
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-extrabold text-stone-900 bg-stone-100 px-2 py-0.5 rounded-md border border-stone-200">
+                              #{ord.senha}
+                            </span>
+                            <span className="font-extrabold text-xs text-stone-800">
+                              {ord.cliente}
+                            </span>
+                            {ord.whatsapp && (
+                              <span className="text-[11px] text-stone-500 font-mono">
+                                ({ord.whatsapp})
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            {unread > 0 && (
+                              <span className="px-2 py-0.5 bg-blue-600 text-white font-black text-[10px] rounded-full flex items-center gap-1 shadow-2xs animate-pulse">
+                                <MessageCircle size={11} /> {unread} nova{unread > 1 ? 's' : ''}
+                              </span>
+                            )}
+                            {isPendingCancel && (
+                              <span className="px-2 py-0.5 bg-red-600 text-white font-black text-[10px] rounded-full flex items-center gap-1 shadow-2xs animate-pulse uppercase">
+                                <AlertTriangle size={11} /> Cancelamento Pendente
+                              </span>
+                            )}
+                            <span className="px-2 py-0.5 bg-stone-100 text-stone-700 font-bold text-[10px] rounded uppercase">
+                              {ord.tipoPedido === 'delivery' ? '🛵 Delivery' : ord.tipoPedido === 'retirada' ? '🏪 Retirada' : '🍽️ Balcão'}
+                            </span>
+                            <span className={`px-2 py-0.5 text-[10px] font-bold rounded uppercase ${
+                              ord.status === 'Cancelado'
+                                ? 'bg-red-100 text-red-700'
+                                : ord.status === 'Entregue'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : ord.status === 'Preparando'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-stone-100 text-stone-700'
+                            }`}>
+                              {ord.status}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Cancellation Request Box if present */}
+                        {(ord.cancellationRequest || ord.solicitacaoCancelamento) && (
+                          <div className={`p-2.5 rounded-lg text-xs border ${
+                            isPendingCancel
+                              ? 'bg-red-50 border-red-200 text-red-900'
+                              : 'bg-stone-50 border-stone-200 text-stone-700'
+                          }`}>
+                            <div className="flex items-center justify-between font-bold text-[11px] mb-1">
+                              <span className="flex items-center gap-1">
+                                <AlertCircle size={13} className={isPendingCancel ? 'text-red-600' : 'text-stone-500'} />
+                                <span>Solicitação de Cancelamento ({ord.cancellationRequest?.status || ord.solicitacaoCancelamento?.status})</span>
+                              </span>
+                              <span className="text-[10px] opacity-75">
+                                {ord.cancellationRequest?.data || ord.solicitacaoCancelamento?.dataHora}
+                              </span>
+                            </div>
+                            <p className="italic text-[11px]">
+                              "{ord.cancellationRequest?.motivo || ord.solicitacaoCancelamento?.motivo}"
+                            </p>
+                          </div>
+                        )}
+
+                        {/* Last message preview */}
+                        {lastMsg && (
+                          <div className="p-2 rounded-lg bg-stone-50 border border-stone-200/80 text-xs flex items-center justify-between gap-2">
+                            <div className="truncate flex items-center gap-1.5 text-stone-700 text-[11px]">
+                              <span className="font-bold text-stone-900 shrink-0">
+                                {lastMsg.sender === 'operador' ? 'Você (PDV):' : `${ord.cliente}:`}
+                              </span>
+                              <span className="truncate italic">"{lastMsg.text}"</span>
+                            </div>
+                            <span className="text-[10px] text-stone-400 shrink-0">{lastMsg.timestamp}</span>
+                          </div>
+                        )}
+
+                        {/* Actions row */}
+                        <div className="flex items-center justify-between pt-1 border-t border-stone-100">
+                          <span className="text-xs font-bold text-stone-500">
+                            Total: <strong className="text-stone-900">R$ {ord.total.toFixed(2)}</strong>
+                          </span>
+
+                          <div className="flex items-center gap-2">
+                            {unread > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => markOrderChatMessagesAsRead(ord.id)}
+                                className="px-2.5 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                                title="Marcar mensagens deste pedido como lidas"
+                              >
+                                ✓ Marcar Lido
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowCentralMessagesModal(false);
+                                navigateToOrderInPdv(ord, false);
+                              }}
+                              className="px-3 py-1.5 bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-xs rounded-lg transition-colors cursor-pointer"
+                            >
+                              Ver Pedido no PDV
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowCentralMessagesModal(false);
+                                navigateToOrderInPdv(ord, true);
+                              }}
+                              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                            >
+                              <MessageCircle size={13} />
+                              <span>Abrir Chat</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
               </div>
             </div>
           </div>

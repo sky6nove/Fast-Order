@@ -38,6 +38,7 @@ import {
   Truck,
   Map,
   Home,
+  Compass,
 } from 'lucide-react';
 
 interface DeliveryViewProps {
@@ -3512,7 +3513,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
                     <a
                       href={`#acompanhar/${createdOrder.trackingToken || createdOrder.id}`}
-                      onClick={() => setIsCheckoutOpen(false)}
+                      onClick={() => setCheckoutStep(null)}
                       className="w-full py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-xs rounded-xl border border-stone-300 transition-colors flex items-center justify-center gap-2 tracking-wide text-center"
                     >
                       <Compass size={15} className="text-amber-800" />
