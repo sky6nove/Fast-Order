@@ -119,8 +119,29 @@ export interface Order {
   deliveryDriverId?: string;
   deliveryRouteOrder?: number;
   deliveryPaidToDriver?: boolean;
+  mensagensChat?: OrderChatMessage[];
+  chatMessages?: Array<{ id: string; sender: 'cliente' | 'operador' | 'sistema'; text: string; timestamp: string; read?: boolean }>;
+  solicitacaoCancelamento?: {
+    motivo: string;
+    dataHora: string;
+    status: 'pendente' | 'aceito' | 'recusado';
+  };
+  cancellationRequest?: {
+    motivo: string;
+    data: string;
+    status: 'pendente' | 'aprovado' | 'recusado';
+  };
   dataCriacao: string;
   dataAtualizacao: string;
+}
+
+export interface OrderChatMessage {
+  id: string;
+  remetente: 'cliente' | 'operador';
+  nomeRemetente: string;
+  texto: string;
+  dataHora: string;
+  lida?: boolean;
 }
 
 export interface DeliveryDriver {
@@ -314,6 +335,7 @@ export interface StoreSettings {
   pdvAdicionarSemVariacaoUmClique?: boolean;
   pdvBuscarClientePorNomeEmBranco?: boolean;
   alertaSonoroCozinha?: boolean;
+  alertaSonoroPixPendente?: boolean;
   imprimirAutoPdv?: boolean;
   regraCalculoMeiaMeia?: 'maior_valor' | 'media'; // Como calcular o preço da pizza 2 sabores
   turno?: ShiftSettings;

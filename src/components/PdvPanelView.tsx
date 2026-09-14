@@ -35,6 +35,7 @@ import {
   ExternalLink,
   ChevronDown,
   AlertCircle,
+  AlertTriangle,
   Megaphone,
   ShoppingBag,
   History,
@@ -46,6 +47,7 @@ import {
   Loader2,
   Copy,
   MessageSquare,
+  MessageCircle,
   Send
 } from 'lucide-react';
 
@@ -94,11 +96,47 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     settings,
     updateSettings,
     playCallSound,
+    playPixAlertSound,
+    sendOrderChatMessage,
+    respondOrderCancellation,
+    markOrderChatMessagesAsRead,
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<'novo' | 'ativo' | 'agendados' | 'historico'>('novo');
   const [autoAccept, setAutoAccept] = useState<boolean>(false);
   const [soundAlertEnabled, setSoundAlertEnabled] = useState<boolean>(true);
+  const [pixSoundAlertEnabled, setPixSoundAlertEnabled] = useState<boolean>(() => {
+    return settings.alertaSonoroPixPendente ?? true;
+  });
+
+  // Chat modal state in PDV
+  const [pdvChatOrder, setPdvChatOrder] = useState<Order | null>(null);
+  const [pdvChatInput, setPdvChatInput] = useState<string>('');
+  const pdvChatScrollRef = React.useRef<HTMLDivElement>(null);
+
+  const togglePixSoundAlert = () => {
+    const nextVal = !pixSoundAlertEnabled;
+    setPixSoundAlertEnabled(nextVal);
+    updateSettings({ alertaSonoroPixPendente: nextVal });
+  };
+
+  const handleOpenPdvChat = (ord: Order) => {
+    setPdvChatOrder(ord);
+    markOrderChatMessagesAsRead(ord.id);
+  };
+
+  const handleSendPdvChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pdvChatOrder || !pdvChatInput.trim()) return;
+    sendOrderChatMessage(pdvChatOrder.id, pdvChatInput.trim(), 'operador', 'Operador PDV');
+    setPdvChatInput('');
+  };
+
+  useEffect(() => {
+    if (pdvChatOrder && pdvChatScrollRef.current) {
+      pdvChatScrollRef.current.scrollTop = pdvChatScrollRef.current.scrollHeight;
+    }
+  }, [pdvChatOrder, orders]);
 
   // Shift status & PDV Menu Mode ('especial' vs 'completo')
   const shiftStatus = useMemo(() => {
@@ -998,6 +1036,16 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     (o) => (o.status === 'Preparando' || o.status === 'Pronto') && isInShift(o)
   );
 
+  // Unread chat messages from customers & pending cancellation requests across orders
+  const unreadChatCount = orders.reduce((sum, ord) => {
+    const unread = (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length;
+    return sum + unread;
+  }, 0);
+
+  const pendingCancellationOrders = orders.filter(
+    (ord) => ord.cancellationRequest?.status === 'pendente'
+  );
+
   // Active order category and badge helper for sorting & display
   // Order of categories:
   // 1. Preparando
@@ -1101,17 +1149,35 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   }, [newOrders, notifiedOrderIds, autoAccept, updateOrderStatus, settings]);
 
   // Repeat sound signal continuously while there are unaccepted new orders
+  // - If there are pending unconfirmed PIX orders and pixSoundAlertEnabled is true: plays the distinct 2-second PIX alert sound
+  // - Otherwise: plays the standard playCallSound
   useEffect(() => {
     if (!soundAlertEnabled || newOrders.length === 0) return;
 
-    playCallSound();
+    // Check if any of the new orders is an unconfirmed PIX order
+    const hasUnconfirmedPix = newOrders.some(
+      (o) =>
+        o.pagamentoPendente &&
+        (o.metodoPagamento === 'PIX' ||
+          (o.formaPagamentoDetalhe && o.formaPagamentoDetalhe.toUpperCase().includes('PIX')))
+    );
 
-    const soundInterval = setInterval(() => {
-      playCallSound();
-    }, 2500);
+    const triggerAlert = () => {
+      if (hasUnconfirmedPix && pixSoundAlertEnabled) {
+        playPixAlertSound();
+      } else {
+        playCallSound();
+      }
+    };
+
+    triggerAlert();
+
+    // PIX sound alert lasts 2 seconds, interval 3.5s; standard alert interval 2.5s
+    const intervalTime = hasUnconfirmedPix && pixSoundAlertEnabled ? 3500 : 2500;
+    const soundInterval = setInterval(triggerAlert, intervalTime);
 
     return () => clearInterval(soundInterval);
-  }, [soundAlertEnabled, newOrders.length, playCallSound]);
+  }, [soundAlertEnabled, pixSoundAlertEnabled, newOrders, playCallSound, playPixAlertSound]);
 
   // Set default selected order when tab changes
   useEffect(() => {
@@ -1341,6 +1407,29 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
             </div>
           </button>
 
+          {/* CHAT / MENSAGENS DOS CLIENTES - Alerta Balão no PDV (User Request) */}
+          {(unreadChatCount > 0 || pendingCancellationOrders.length > 0) && (
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-300 space-y-1.5 animate-pulse">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="flex items-center gap-1.5">
+                  <MessageCircle size={15} className="text-amber-400" />
+                  <span>Mensagens / Alertas</span>
+                </span>
+                <span className="px-2 py-0.5 bg-amber-500 text-stone-950 text-[10px] font-black rounded-full">
+                  {unreadChatCount + pendingCancellationOrders.length}
+                </span>
+              </div>
+              <div className="text-[11px] text-stone-300 leading-tight">
+                {unreadChatCount > 0 && (
+                  <div>💬 {unreadChatCount} nova{unreadChatCount > 1 ? 's' : ''} mensage{unreadChatCount > 1 ? 'ns' : 'm'} de cliente</div>
+                )}
+                {pendingCancellationOrders.length > 0 && (
+                  <div className="text-red-400 font-semibold">⚠️ {pendingCancellationOrders.length} pedido{pendingCancellationOrders.length > 1 ? 's' : ''} com pedido de cancelamento!</div>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="pt-4 pb-2">
             <div className="h-px bg-stone-800 my-2" />
           </div>
@@ -1428,16 +1517,36 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
         {/* Sidebar Footer Controls */}
         <div className="p-3 border-t border-stone-800 space-y-2 text-xs">
+          {/* Main Sound Alert Toggle */}
           <button
             onClick={() => setSoundAlertEnabled(!soundAlertEnabled)}
             className="w-full flex items-center justify-between px-3 py-2 bg-stone-800/60 hover:bg-stone-800 text-stone-300 rounded-lg transition-colors cursor-pointer"
           >
             <span className="flex items-center gap-2">
               {soundAlertEnabled ? <Volume2 size={15} className="text-emerald-400" /> : <VolumeX size={15} className="text-stone-500" />}
-              <span>Alerta Sonoro</span>
+              <span>Alerta Sonoro Geral</span>
             </span>
             <span className="text-[10px] uppercase font-bold text-stone-400">
               {soundAlertEnabled ? 'Ativo' : 'Muto'}
+            </span>
+          </button>
+
+          {/* PIX Unconfirmed Sound Alert Toggle (User Request) */}
+          <button
+            onClick={togglePixSoundAlert}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors cursor-pointer border ${
+              pixSoundAlertEnabled
+                ? 'bg-amber-950/40 hover:bg-amber-950/60 border-amber-800/60 text-amber-300'
+                : 'bg-stone-800/40 hover:bg-stone-800 border-stone-700/50 text-stone-400'
+            }`}
+            title="Ativar ou desativar o toque diferenciado de 2 segundos para pedidos PIX pendentes"
+          >
+            <span className="flex items-center gap-2 text-[11px]">
+              <QrCode size={14} className={pixSoundAlertEnabled ? 'text-amber-400' : 'text-stone-500'} />
+              <span>Som PIX Pendente</span>
+            </span>
+            <span className={`text-[10px] uppercase font-bold ${pixSoundAlertEnabled ? 'text-amber-400' : 'text-stone-500'}`}>
+              {pixSoundAlertEnabled ? 'Ativo (2s)' : 'Desativado'}
             </span>
           </button>
 
@@ -2475,6 +2584,10 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                     newOrders.map((ord) => {
                       const isSelected = selectedOrderId === ord.id;
                       const delay = getOrderDelayMinutes(ord, prepMinutes);
+                      const unreadMessages = (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length;
+                      const hasPendingCancel = ord.cancellationRequest?.status === 'pendente';
+                      const isPendingPix = ord.pagamentoPendente && (ord.metodoPagamento === 'PIX' || (ord.formaPagamentoDetalhe && ord.formaPagamentoDetalhe.toUpperCase().includes('PIX')));
+
                       return (
                         <div
                           key={ord.id}
@@ -2486,8 +2599,25 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           }`}
                         >
                           <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-base font-extrabold text-stone-900">{ord.senha}</span>
+                            <span className="text-base font-extrabold text-stone-900 flex items-center gap-1.5">
+                              {ord.senha}
+                              {isPendingPix && (
+                                <span className="px-1.5 py-0.5 bg-amber-500 text-stone-950 text-[9px] font-black rounded-md animate-pulse uppercase">
+                                  PIX Aguardando
+                                </span>
+                              )}
+                            </span>
                             <div className="flex items-center gap-1">
+                              {unreadMessages > 0 && (
+                                <span className="px-1.5 py-0.5 text-[9px] font-black rounded bg-blue-600 text-white flex items-center gap-0.5 shadow-2xs animate-bounce" title={`${unreadMessages} nova(s) mensagem(ns) no chat`}>
+                                  <MessageCircle size={10} /> {unreadMessages}
+                                </span>
+                              )}
+                              {hasPendingCancel && (
+                                <span className="px-1.5 py-0.5 text-[9px] font-black rounded bg-red-600 text-white uppercase flex items-center gap-0.5 shadow-2xs animate-pulse" title="Cliente solicitou cancelamento!">
+                                  <AlertTriangle size={10} /> Cancelar?
+                                </span>
+                              )}
                               {delay > 0 && (
                                 <span className="px-1.5 py-0.5 text-[9px] font-extrabold rounded bg-red-600 text-white uppercase flex items-center gap-1 shadow-2xs animate-pulse">
                                   <Clock size={9} /> +{delay} min
@@ -2532,6 +2662,9 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                       const isSelected = selectedOrderId === ord.id;
                       const category = getActiveOrderCategory(ord);
                       const delay = getOrderDelayMinutes(ord, prepMinutes);
+                      const unreadMessages = (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length;
+                      const hasPendingCancel = ord.cancellationRequest?.status === 'pendente';
+
                       return (
                         <div
                           key={ord.id}
@@ -2543,8 +2676,20 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           }`}
                         >
                           <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-base font-extrabold text-stone-900">{ord.senha}</span>
+                            <span className="text-base font-extrabold text-stone-900 flex items-center gap-1">
+                              {ord.senha}
+                            </span>
                             <div className="flex items-center gap-1">
+                              {unreadMessages > 0 && (
+                                <span className="px-1.5 py-0.5 text-[9px] font-black rounded bg-blue-600 text-white flex items-center gap-0.5 shadow-2xs animate-bounce" title={`${unreadMessages} nova(s) mensagem(ns) no chat`}>
+                                  <MessageCircle size={10} /> {unreadMessages}
+                                </span>
+                              )}
+                              {hasPendingCancel && (
+                                <span className="px-1.5 py-0.5 text-[9px] font-black rounded bg-red-600 text-white uppercase flex items-center gap-0.5 shadow-2xs animate-pulse" title="Cliente solicitou cancelamento!">
+                                  <AlertTriangle size={10} /> Cancelar?
+                                </span>
+                              )}
                               {delay > 0 && (
                                 <span className="px-1.5 py-0.5 text-[9px] font-extrabold rounded bg-red-600 text-white uppercase flex items-center gap-1 shadow-2xs animate-pulse">
                                   <Clock size={9} /> +{delay} min
@@ -2591,6 +2736,9 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                       const isSelected = selectedOrderId === ord.id;
                       const delay = getOrderDelayMinutes(ord, prepMinutes);
                       const isDueForPrep = isScheduledOrderDueForPrep(ord, prepMinutes);
+                      const unreadMessages = (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length;
+                      const hasPendingCancel = ord.cancellationRequest?.status === 'pendente';
+
                       return (
                         <div
                           key={ord.id}
@@ -2602,8 +2750,20 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           }`}
                         >
                           <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-base font-extrabold text-stone-900">{ord.senha}</span>
+                            <span className="text-base font-extrabold text-stone-900 flex items-center gap-1">
+                              {ord.senha}
+                            </span>
                             <div className="flex items-center gap-1">
+                              {unreadMessages > 0 && (
+                                <span className="px-1.5 py-0.5 text-[9px] font-black rounded bg-blue-600 text-white flex items-center gap-0.5 shadow-2xs animate-bounce" title={`${unreadMessages} nova(s) mensagem(ns) no chat`}>
+                                  <MessageCircle size={10} /> {unreadMessages}
+                                </span>
+                              )}
+                              {hasPendingCancel && (
+                                <span className="px-1.5 py-0.5 text-[9px] font-black rounded bg-red-600 text-white uppercase flex items-center gap-0.5 shadow-2xs animate-pulse" title="Cliente solicitou cancelamento!">
+                                  <AlertTriangle size={10} /> Cancelar?
+                                </span>
+                              )}
                               {delay > 0 && (
                                 <span className="px-1.5 py-0.5 text-[9px] font-extrabold rounded bg-red-600 text-white uppercase flex items-center gap-1 shadow-2xs animate-pulse">
                                   <Clock size={9} /> +{delay} min
@@ -2659,6 +2819,77 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
             <div className="flex-1 flex flex-col h-full bg-[#F8F8F9] overflow-y-auto p-6">
               {selectedOrder ? (
                 <div className="max-w-4xl w-full mx-auto space-y-6">
+                  {/* Cancellation Request Alert Banner (User Request) */}
+                  {selectedOrder.cancellationRequest && (
+                    <div
+                      className={`p-4 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md ${
+                        selectedOrder.cancellationRequest.status === 'pendente'
+                          ? 'bg-red-50 border-red-300 text-red-950 animate-pulse'
+                          : selectedOrder.cancellationRequest.status === 'aprovado'
+                          ? 'bg-stone-100 border-stone-300 text-stone-700'
+                          : 'bg-amber-50 border-amber-300 text-amber-900'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <AlertTriangle
+                          size={20}
+                          className={
+                            selectedOrder.cancellationRequest.status === 'pendente'
+                              ? 'text-red-600 shrink-0 mt-0.5'
+                              : 'text-stone-500 shrink-0 mt-0.5'
+                          }
+                        />
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-extrabold text-sm">
+                              {selectedOrder.cancellationRequest.status === 'pendente'
+                                ? '🚨 Solicitação de Cancelamento do Cliente'
+                                : selectedOrder.cancellationRequest.status === 'aprovado'
+                                ? 'Cancelamento Aprovado'
+                                : 'Cancelamento Recusado'}
+                            </span>
+                            <span className="text-[10px] uppercase font-bold px-1.5 py-0.2 rounded bg-white/80">
+                              Status: {selectedOrder.cancellationRequest.status}
+                            </span>
+                          </div>
+                          <p className="text-xs mt-1">
+                            <strong>Motivo informado:</strong> "{selectedOrder.cancellationRequest.motivo}"
+                          </p>
+                          <span className="text-[10px] opacity-75">
+                            Solicitado em: {selectedOrder.cancellationRequest.data}
+                          </span>
+                        </div>
+                      </div>
+
+                      {selectedOrder.cancellationRequest.status === 'pendente' && (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => respondOrderCancellation(selectedOrder.id, false, 'Cancelamento recusado: pedido já em produção')}
+                            className="px-3 py-1.5 bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+                          >
+                            Recusar Cancelamento
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => respondOrderCancellation(selectedOrder.id, true, 'Cancelamento aprovado pelo PDV')}
+                            className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow-sm transition-colors cursor-pointer"
+                          >
+                            Aprovar Cancelamento
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPdvChat(selectedOrder)}
+                            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center gap-1 transition-colors cursor-pointer shadow-sm"
+                          >
+                            <MessageCircle size={14} />
+                            <span>Abrir Chat</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Delay Alert Banner */}
                   {selectedOrder && getOrderDelayMinutes(selectedOrder, prepMinutes) > 0 && (
                     <div className="bg-red-600 text-white p-3.5 rounded-2xl flex items-center justify-between gap-3 shadow-md animate-pulse">
@@ -2953,6 +3184,29 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                       >
                         <Printer size={16} />
                         <span>Imprimir</span>
+                      </button>
+
+                      {/* Botão de Chat com o Cliente (User Request) */}
+                      <button
+                        onClick={() => handleOpenPdvChat(selectedOrder)}
+                        className={`px-4 py-2.5 font-bold rounded-xl text-xs flex items-center gap-2 transition-colors cursor-pointer shadow-sm ${
+                          (selectedOrder.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length > 0
+                            ? 'bg-blue-600 hover:bg-blue-500 text-white animate-pulse'
+                            : 'bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-300'
+                        }`}
+                        title="Abrir canal de mensagens em tempo real com o cliente"
+                      >
+                        <MessageCircle size={16} className={
+                          (selectedOrder.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length > 0
+                            ? 'text-white'
+                            : 'text-blue-600'
+                        } />
+                        <span>Chat com Cliente</span>
+                        {(selectedOrder.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length > 0 && (
+                          <span className="px-1.5 py-0.5 bg-white text-blue-700 text-[10px] font-black rounded-full">
+                            {(selectedOrder.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length}
+                          </span>
+                        )}
                       </button>
 
                       <button
@@ -4054,6 +4308,197 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
             </div>
           </div>
         )}
+
+        {/* PDV CHAT COM O CLIENTE MODAL (User Request) */}
+        {pdvChatOrder && (() => {
+          const currentOrderInList = orders.find((o) => o.id === pdvChatOrder.id) || pdvChatOrder;
+          const chatList = currentOrderInList.chatMessages || [];
+
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+              <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl border border-stone-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+                {/* Header */}
+                <div className="p-4 bg-stone-900 text-white flex items-center justify-between border-b border-stone-800">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-black text-sm">
+                      <MessageCircle size={20} />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-extrabold text-base">Chat com {currentOrderInList.cliente}</span>
+                        <span className="px-2 py-0.5 bg-amber-500 text-stone-950 text-[10px] font-black rounded-md">
+                          #{currentOrderInList.senha}
+                        </span>
+                      </div>
+                      <span className="text-xs text-stone-400">
+                        {currentOrderInList.whatsapp ? `WhatsApp: ${currentOrderInList.whatsapp}` : 'Canal direto do pedido'}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setPdvChatOrder(null)}
+                    className="p-2 text-stone-400 hover:text-white hover:bg-stone-800 rounded-xl transition-colors cursor-pointer"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                {/* Cancellation Alert Header if pending */}
+                {currentOrderInList.cancellationRequest && currentOrderInList.cancellationRequest.status === 'pendente' && (
+                  <div className="p-3 bg-red-50 border-b border-red-200 flex items-center justify-between gap-3 text-red-900">
+                    <div className="text-xs">
+                      <span className="font-bold flex items-center gap-1 text-red-700">
+                        <AlertTriangle size={14} /> Solicitação de cancelamento ativa:
+                      </span>
+                      <p className="italic text-red-800 font-medium">"{currentOrderInList.cancellationRequest.motivo}"</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          respondOrderCancellation(currentOrderInList.id, false, 'Cancelamento recusado pelo PDV');
+                        }}
+                        className="px-2.5 py-1 bg-stone-200 hover:bg-stone-300 text-stone-800 text-[11px] font-bold rounded-lg transition-colors cursor-pointer"
+                      >
+                        Recusar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          respondOrderCancellation(currentOrderInList.id, true, 'Cancelamento aprovado pelo PDV');
+                        }}
+                        className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold rounded-lg transition-colors cursor-pointer"
+                      >
+                        Aprovar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Messages List */}
+                <div
+                  ref={pdvChatScrollRef}
+                  className="flex-1 overflow-y-auto p-4 space-y-3 bg-stone-50 min-h-[300px] max-h-[420px]"
+                >
+                  {chatList.length === 0 ? (
+                    <div className="py-12 text-center text-stone-400 text-xs">
+                      <MessageCircle size={36} className="mx-auto mb-2 text-stone-300" />
+                      <p className="font-semibold text-stone-600">Nenhuma mensagem trocada ainda.</p>
+                      <p className="text-[11px] mt-1">
+                        Use o campo abaixo para enviar uma mensagem em tempo real para o cliente.
+                      </p>
+                    </div>
+                  ) : (
+                    chatList.map((msg) => {
+                      const isOperator = msg.sender === 'operador';
+                      const isSystem = msg.sender === 'sistema';
+
+                      if (isSystem) {
+                        return (
+                          <div key={msg.id} className="flex justify-center my-2">
+                            <span className="px-3 py-1 bg-stone-200/80 text-stone-700 text-[11px] font-medium rounded-full text-center max-w-[85%]">
+                              📢 {msg.text}
+                            </span>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`flex flex-col ${isOperator ? 'items-end' : 'items-start'}`}
+                        >
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <span className="text-[10px] font-bold text-stone-500">
+                              {isOperator ? 'Você (PDV)' : currentOrderInList.cliente}
+                            </span>
+                            <span className="text-[9px] text-stone-400">{msg.timestamp}</span>
+                          </div>
+                          <div
+                            className={`max-w-[80%] px-3.5 py-2.5 rounded-2xl text-xs shadow-2xs leading-relaxed ${
+                              isOperator
+                                ? 'bg-amber-500 text-stone-950 font-medium rounded-br-xs'
+                                : 'bg-white text-stone-800 border border-stone-200 rounded-bl-xs'
+                            }`}
+                          >
+                            {msg.text}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Quick responses */}
+                <div className="px-3 py-2 bg-stone-100/90 border-t border-stone-200 flex items-center gap-1.5 overflow-x-auto text-[11px]">
+                  <span className="text-stone-500 font-bold shrink-0 text-[10px] uppercase">Respostas Rápidas:</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sendOrderChatMessage(
+                        currentOrderInList.id,
+                        'Olá! Seu pedido já está sendo preparado com muito capricho! 🧑‍🍳',
+                        'operador',
+                        'Operador PDV'
+                      );
+                    }}
+                    className="px-2.5 py-1 bg-white hover:bg-stone-200 text-stone-700 font-medium rounded-lg border border-stone-200 shrink-0 cursor-pointer"
+                  >
+                    🧑‍🍳 Em preparo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sendOrderChatMessage(
+                        currentOrderInList.id,
+                        'Seu pagamento via PIX foi confirmado com sucesso! Obrigado.',
+                        'operador',
+                        'Operador PDV'
+                      );
+                    }}
+                    className="px-2.5 py-1 bg-white hover:bg-stone-200 text-stone-700 font-medium rounded-lg border border-stone-200 shrink-0 cursor-pointer"
+                  >
+                    ✅ PIX Confirmado
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sendOrderChatMessage(
+                        currentOrderInList.id,
+                        'Olá! O entregador já saiu com o seu pedido! 🛵',
+                        'operador',
+                        'Operador PDV'
+                      );
+                    }}
+                    className="px-2.5 py-1 bg-white hover:bg-stone-200 text-stone-700 font-medium rounded-lg border border-stone-200 shrink-0 cursor-pointer"
+                  >
+                    🛵 Saiu para entrega
+                  </button>
+                </div>
+
+                {/* Input Footer */}
+                <form onSubmit={handleSendPdvChat} className="p-3 bg-white border-t border-stone-200 flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Digite uma mensagem para o cliente..."
+                    value={pdvChatInput}
+                    onChange={(e) => setPdvChatInput(e.target.value)}
+                    className="flex-1 px-3.5 py-2 text-xs border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    autoFocus
+                  />
+                  <button
+                    type="submit"
+                    disabled={!pdvChatInput.trim()}
+                    className="px-4 py-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-stone-950 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <span>Enviar</span>
+                    <Send size={14} />
+                  </button>
+                </form>
+              </div>
+            </div>
+          );
+        })()}
       </main>
     </div>
   );

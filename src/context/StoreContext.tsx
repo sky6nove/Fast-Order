@@ -131,7 +131,14 @@ interface StoreContextType {
   setSoundEnabled: (enabled: boolean) => void;
 
   playCallSound: () => void;
+  playPixAlertSound: () => void;
   playChime: () => void;
+
+  // Chat & Solicitacao de Cancelamento
+  sendOrderChatMessage: (orderId: string, texto: string, remetente: 'cliente' | 'operador', nomeRemetente?: string) => void;
+  requestOrderCancellation: (orderId: string, motivo: string) => void;
+  respondOrderCancellation: (orderId: string, resposta: 'aceito' | 'recusado' | boolean, motivoCustom?: string) => void;
+  markOrderChatMessagesAsRead: (orderId: string) => void;
 }
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
@@ -630,6 +637,42 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       osc2.stop(now + 1.2);
     } catch {
       // Audio context might be restricted before user gesture
+    }
+  };
+
+  // Alerta sonoro DIFERENCIADO para pedidos com PIX pendente de confirmação (toque contínuo e pulsante de 2 segundos)
+  const playPixAlertSound = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+
+      // Sequência rítmica de 4 pulsos de alerta bem distintos (duração total: 2.0s)
+      const notes = [
+        { time: 0.0, freq: 784 },   // G5
+        { time: 0.5, freq: 987.77 }, // B5
+        { time: 1.0, freq: 784 },   // G5
+        { time: 1.5, freq: 1046.5 }, // C6
+      ];
+
+      notes.forEach((n) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle'; // Timbre diferente do sine tradicional (mais evidente e chamativo)
+        osc.frequency.setValueAtTime(n.freq, now + n.time);
+
+        gain.gain.setValueAtTime(0.35, now + n.time);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + n.time + 0.45);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(now + n.time);
+        osc.stop(now + n.time + 0.48);
+      });
+    } catch {
+      // Audio context may require user interaction
     }
   };
 
@@ -1217,6 +1260,173 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setOrders((prev) => prev.filter((o) => o.id !== orderId));
   };
 
+  // Chat & Cancelamento de Pedido
+  const sendOrderChatMessage = (
+    orderId: string,
+    texto: string,
+    remetente: 'cliente' | 'operador',
+    nomeRemetente?: string
+  ) => {
+    if (!texto.trim()) return;
+    isLocalDirtyRef.current = true;
+    const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const msgId = 'msg-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4);
+    const novaMensagem = {
+      id: msgId,
+      remetente,
+      nomeRemetente: nomeRemetente || (remetente === 'cliente' ? 'Cliente' : 'Atendente'),
+      texto: texto.trim(),
+      dataHora: nowStr,
+      lida: remetente === 'operador', // se o operador enviou, já é considerada lida pelo operador
+    };
+    const chatMsgFormat = {
+      id: msgId,
+      sender: remetente as 'cliente' | 'operador',
+      text: texto.trim(),
+      timestamp: nowStr,
+      read: remetente === 'operador',
+    };
+
+    setOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.id === orderId) {
+          return {
+            ...ord,
+            mensagensChat: [...(ord.mensagensChat || []), novaMensagem],
+            chatMessages: [...(ord.chatMessages || []), chatMsgFormat],
+            dataAtualizacao: nowStr,
+          };
+        }
+        return ord;
+      })
+    );
+  };
+
+  const requestOrderCancellation = (orderId: string, motivo: string) => {
+    if (!motivo.trim()) return;
+    isLocalDirtyRef.current = true;
+    const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+    const msgId = 'msg-' + Date.now();
+    const msgCancelamento = {
+      id: msgId,
+      remetente: 'cliente' as const,
+      nomeRemetente: 'Cliente (Solicitação de Cancelamento)',
+      texto: `⚠️ SOLICITAÇÃO DE CANCELAMENTO:\nMotivo: "${motivo.trim()}"`,
+      dataHora: nowStr,
+      lida: false,
+    };
+    const chatMsgFormat = {
+      id: msgId,
+      sender: 'cliente' as const,
+      text: `⚠️ SOLICITAÇÃO DE CANCELAMENTO:\nMotivo: "${motivo.trim()}"`,
+      timestamp: nowStr,
+      read: false,
+    };
+
+    setOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.id === orderId) {
+          return {
+            ...ord,
+            motivoCancelamento: motivo.trim(),
+            solicitacaoCancelamento: {
+              motivo: motivo.trim(),
+              dataHora: nowStr,
+              status: 'pendente',
+            },
+            cancellationRequest: {
+              motivo: motivo.trim(),
+              data: nowStr,
+              status: 'pendente',
+            },
+            mensagensChat: [...(ord.mensagensChat || []), msgCancelamento],
+            chatMessages: [...(ord.chatMessages || []), chatMsgFormat],
+            dataAtualizacao: nowStr,
+          };
+        }
+        return ord;
+      })
+    );
+  };
+
+  const respondOrderCancellation = (
+    orderId: string,
+    resposta: 'aceito' | 'recusado' | boolean,
+    motivoCustom?: string
+  ) => {
+    isLocalDirtyRef.current = true;
+    const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const isApproved = resposta === true || resposta === 'aceito';
+    const statusResp: 'aceito' | 'recusado' = isApproved ? 'aceito' : 'recusado';
+    const statusAlias: 'aprovado' | 'recusado' = isApproved ? 'aprovado' : 'recusado';
+
+    const textoMsg = motivoCustom
+      ? motivoCustom
+      : isApproved
+      ? '✅ Sua solicitação de cancelamento foi APROVADA pela loja. O pedido foi cancelado.'
+      : '❌ Sua solicitação de cancelamento não pôde ser aceita, pois o pedido já está em andamento avançado.';
+
+    const msgId = 'msg-' + Date.now();
+    const msgResposta = {
+      id: msgId,
+      remetente: 'operador' as const,
+      nomeRemetente: 'Atendente PDV',
+      texto: textoMsg,
+      dataHora: nowStr,
+      lida: true,
+    };
+    const chatMsgFormat = {
+      id: msgId,
+      sender: 'operador' as const,
+      text: textoMsg,
+      timestamp: nowStr,
+      read: true,
+    };
+
+    setOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.id === orderId) {
+          return {
+            ...ord,
+            status: isApproved ? 'Cancelado' : ord.status,
+            solicitacaoCancelamento: ord.solicitacaoCancelamento
+              ? { ...ord.solicitacaoCancelamento, status: statusResp }
+              : { motivo: 'Cancelamento via PDV', dataHora: nowStr, status: statusResp },
+            cancellationRequest: ord.cancellationRequest
+              ? { ...ord.cancellationRequest, status: statusAlias }
+              : { motivo: 'Cancelamento via PDV', data: nowStr, status: statusAlias },
+            mensagensChat: [...(ord.mensagensChat || []), msgResposta],
+            chatMessages: [...(ord.chatMessages || []), chatMsgFormat],
+            dataAtualizacao: nowStr,
+          };
+        }
+        return ord;
+      })
+    );
+  };
+
+  const markOrderChatMessagesAsRead = (orderId: string) => {
+    setOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.id === orderId) {
+          const updatedPt = ord.mensagensChat?.map((m) =>
+            m.remetente === 'cliente' ? { ...m, lida: true } : m
+          );
+          const updatedEn = ord.chatMessages?.map((m) =>
+            m.sender === 'cliente' ? { ...m, read: true } : m
+          );
+          return {
+            ...ord,
+            mensagensChat: updatedPt || ord.mensagensChat,
+            chatMessages: updatedEn || ord.chatMessages,
+          };
+        }
+        return ord;
+      })
+    );
+  };
+
   // User Authentication & Permissions Logic
   const login = (usernameInput: string, passwordInput: string): { success: boolean; message?: string } => {
     const cleanUser = usernameInput.trim().toLowerCase();
@@ -1537,7 +1747,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         soundEnabled,
         setSoundEnabled,
         playCallSound,
+        playPixAlertSound,
         playChime: playCallSound,
+        sendOrderChatMessage,
+        requestOrderCancellation,
+        respondOrderCancellation,
+        markOrderChatMessagesAsRead,
       }}
     >
       {children}

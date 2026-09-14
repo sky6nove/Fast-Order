@@ -1252,6 +1252,12 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     }
 
     msg += `*TOTAL:* R$ ${createdOrder.total.toFixed(2).replace('.', ',')}\n\n`;
+
+    const trackingUrl = createdOrder.trackingToken
+      ? `${window.location.origin}/#acompanhar/${createdOrder.trackingToken}`
+      : `${window.location.origin}/#acompanhar/${createdOrder.id}`;
+    msg += `📍 *Link de Acompanhamento em Tempo Real:*\n${trackingUrl}\n\n`;
+
     if (isOrderPaid) {
       msg += `Aguardando preparo da loja!`;
     } else if (paymentMethod === 'PIX') {
@@ -3494,7 +3500,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     </div>
                   </div>
 
-                  {/* WhatsApp Action Button */}
+                  {/* WhatsApp Action Button & Acompanhar Pedido */}
                   <div className="space-y-2">
                     <button
                       type="button"
@@ -3503,6 +3509,15 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     >
                       <MessageSquare size={16} /> Enviar Confirmação via WhatsApp
                     </button>
+
+                    <a
+                      href={`#acompanhar/${createdOrder.trackingToken || createdOrder.id}`}
+                      onClick={() => setIsCheckoutOpen(false)}
+                      className="w-full py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-xs rounded-xl border border-stone-300 transition-colors flex items-center justify-center gap-2 tracking-wide text-center"
+                    >
+                      <Compass size={15} className="text-amber-800" />
+                      <span>Acompanhar Pedido em Tempo Real</span>
+                    </a>
                   </div>
 
                   {gpsLocationUrl && (

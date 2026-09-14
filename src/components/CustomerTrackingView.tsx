@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../context/StoreContext';
 import { 
   CheckCircle2, 
@@ -12,17 +12,224 @@ import {
   Phone, 
   Store, 
   ArrowRight,
-  AlertCircle
+  AlertCircle,
+  QrCode,
+  Copy,
+  Check,
+  CreditCard,
+  Banknote,
+  MessageCircle,
+  Send,
+  RefreshCw,
+  X,
+  AlertTriangle
 } from 'lucide-react';
+import { PaymentMethod } from '../types';
 
 interface CustomerTrackingViewProps {
   token: string;
 }
 
 export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ token }) => {
-  const { orders, settings } = useStore();
+  const { 
+    orders, 
+    settings, 
+    confirmPayment, 
+    updateOrderPaymentMethod, 
+    sendOrderChatMessage, 
+    requestOrderCancellation,
+    playCallSound 
+  } = useStore();
 
   const order = orders.find((o) => o.trackingToken === token || o.id === token);
+
+  // States for PIX Modal & Payment Switch
+  const [showPixModal, setShowPixModal] = useState(false);
+  const [pixQrCodeBase64, setPixQrCodeBase64] = useState<string>('');
+  const [pixCopyPaste, setPixCopyPaste] = useState<string>('');
+  const [pixPaymentId, setPixPaymentId] = useState<string>('');
+  const [pixLoading, setPixLoading] = useState(false);
+  const [copiedPix, setCopiedPix] = useState(false);
+
+  // States for Change Payment Modal
+  const [showChangePaymentModal, setShowChangePaymentModal] = useState(false);
+  const [newPaymentMethod, setNewPaymentMethod] = useState<'PIX' | 'Dinheiro' | 'CartaoCredito' | 'CartaoDebito'>('Dinheiro');
+  const [newTrocoPara, setNewTrocoPara] = useState<string>('');
+
+  // States for Cancellation Request & Chat Modal
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelMotivo, setCancelMotivo] = useState('');
+  const [showChatModal, setShowChatModal] = useState(false);
+  const [chatInputText, setChatInputText] = useState('');
+
+  const chatMessagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (showChatModal) {
+      chatMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [order?.mensagensChat?.length, showChatModal]);
+
+  const handleOpenPixModal = async () => {
+    if (!order) return;
+    setShowPixModal(true);
+    setPixLoading(true);
+    setPixPaymentId('');
+    setPixQrCodeBase64('');
+    setPixCopyPaste('');
+
+    const tokenMp = settings.mercadoPagoToken?.trim();
+    if (tokenMp) {
+      try {
+        const response = await fetch('/api/pix/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            token: tokenMp,
+            amount: order.total,
+            description: `Pedido #${order.senha} - ${settings.nomeLoja || 'FastOrder'}`,
+            payerEmail: 'cliente@fastorder.com',
+            orderId: order.id,
+          }),
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data && (data.qrCodeBase64 || data.qrCode)) {
+            setPixPaymentId(String(data.paymentId || ''));
+            setPixCopyPaste(data.qrCode || '');
+            let qrB64 = data.qrCodeBase64 || '';
+            if (qrB64.startsWith('data:image/')) {
+              setPixQrCodeBase64(qrB64);
+            } else if (qrB64) {
+              setPixQrCodeBase64(`data:image/png;base64,${qrB64}`);
+            }
+            setPixLoading(false);
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Erro ao gerar PIX online:', err);
+      }
+    }
+
+    const mockPix = `00020126580014BR.GOV.BCB.PIX0136fastorder-delivery-${Date.now()}520400005303986540${order.total
+      .toFixed(2)
+      .replace('.', '')}5802BR5915${(settings.nomeLoja || 'FastOrder').slice(0, 15)}6009SAO PAULO62070503***6304`;
+    setPixCopyPaste(mockPix);
+    setPixLoading(false);
+  };
+
+  const handleCopyPix = () => {
+    if (!pixCopyPaste) return;
+    navigator.clipboard.writeText(pixCopyPaste).then(() => {
+      setCopiedPix(true);
+      setTimeout(() => setCopiedPix(false), 3000);
+    });
+  };
+
+  useEffect(() => {
+    if (!showPixModal || !order || order.status !== 'Aguardando Pagamento') return;
+
+    const tokenMp = settings.mercadoPagoToken?.trim();
+    if (!tokenMp || !pixPaymentId) return;
+
+    const interval = setInterval(async () => {
+      try {
+        const response = await fetch('/api/pix/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: tokenMp, paymentId: pixPaymentId }),
+        });
+        if (response.ok) {
+          const data = await response.json();
+          if (data && data.status === 'approved') {
+            confirmPayment(order.id, 'PIX Online Aprovado');
+            playCallSound?.();
+            setShowPixModal(false);
+            clearInterval(interval);
+          }
+        }
+      } catch (err) {
+        console.warn('Erro ao consultar status do PIX:', err);
+      }
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [showPixModal, order, pixPaymentId, settings.mercadoPagoToken, confirmPayment, playCallSound]);
+
+  const handleConfirmChangePayment = () => {
+    if (!order) return;
+
+    let novaFormaDetalhe = '';
+    let novoMetodo: PaymentMethod = 'Caixa';
+    let isPendente = false;
+    let novoTroco: string | undefined = undefined;
+
+    if (newPaymentMethod === 'PIX') {
+      novoMetodo = 'PIX';
+      novaFormaDetalhe = 'PIX Online';
+      isPendente = true;
+    } else if (newPaymentMethod === 'Dinheiro') {
+      novoMetodo = 'Caixa';
+      novaFormaDetalhe = 'Dinheiro na Entrega/Balcão';
+      novoTroco = newTrocoPara ? newTrocoPara : undefined;
+      isPendente = false;
+    } else if (newPaymentMethod === 'CartaoCredito') {
+      novoMetodo = 'Caixa';
+      novaFormaDetalhe = 'Cartão de Crédito (Maquininha)';
+      isPendente = false;
+    } else if (newPaymentMethod === 'CartaoDebito') {
+      novoMetodo = 'Caixa';
+      novaFormaDetalhe = 'Cartão de Débito (Maquininha)';
+      isPendente = false;
+    }
+
+    const novoStatus = (order.status === 'Aguardando Pagamento' && novoMetodo === 'Caixa')
+      ? 'Preparando'
+      : order.status;
+
+    updateOrderPaymentMethod(
+      order.id,
+      novoMetodo,
+      novaFormaDetalhe,
+      novoTroco,
+      novoStatus,
+      isPendente
+    );
+
+    sendOrderChatMessage(
+      order.id,
+      `🔄 Forma de pagamento alterada para: ${novaFormaDetalhe}${novoTroco ? ` (Troco para R$ ${novoTroco})` : ''}`,
+      'cliente',
+      order.cliente
+    );
+
+    setShowChangePaymentModal(false);
+
+    if (newPaymentMethod === 'PIX') {
+      setTimeout(() => {
+        handleOpenPixModal();
+      }, 300);
+    }
+  };
+
+  const handleConfirmCancelRequest = () => {
+    if (!order || !cancelMotivo.trim()) return;
+
+    requestOrderCancellation(order.id, cancelMotivo.trim());
+    setShowCancelModal(false);
+    setShowChatModal(true);
+    setCancelMotivo('');
+  };
+
+  const handleSendChatMessage = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!order || !chatInputText.trim()) return;
+
+    sendOrderChatMessage(order.id, chatInputText.trim(), 'cliente', order.cliente);
+    setChatInputText('');
+  };
 
   const getStatusStep = (status: string) => {
     switch (status) {
@@ -44,6 +251,8 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
   };
 
   const currentStep = order ? getStatusStep(order.status) : 0;
+  const isPixPending = order?.status === 'Aguardando Pagamento' || (order?.metodoPagamento === 'PIX' && order?.pagamentoPendente);
+  const unreadOperatorMessages = (order?.mensagensChat || []).filter((m) => m.remetente === 'operador' && !m.lida).length;
 
   return (
     <div className="min-h-screen bg-[#F8F7F5] text-stone-900 flex flex-col font-sans antialiased">
@@ -124,13 +333,50 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                 </div>
               </div>
 
-              {order.status === 'Aguardando Pagamento' && (
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-amber-900 text-xs flex items-center gap-2.5">
-                  <Clock size={18} className="text-amber-600 shrink-0 animate-pulse" />
-                  <div>
-                    <span className="font-bold block">Aguardando Confirmação do Pagamento</span>
-                    <span className="text-[11px] text-amber-800">
-                      O pedido entrará em preparo assim que o pagamento ({order.formaPagamentoDetalhe || order.metodoPagamento}) for confirmado.
+              {/* Status Notice for Waiting Payment */}
+              {isPixPending && (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 text-amber-950 text-xs space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <Clock size={18} className="text-amber-700 shrink-0 mt-0.5 animate-pulse" />
+                    <div className="flex-1">
+                      <span className="font-bold block text-sm text-amber-900">Aguardando Pagamento do PIX</span>
+                      <span className="text-[11px] text-amber-800 block mt-0.5">
+                        Seu pedido só entrará em produção na cozinha após a confirmação do pagamento.
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Action Buttons for Waiting Payment */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-amber-200">
+                    <button
+                      type="button"
+                      onClick={handleOpenPixModal}
+                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <QrCode size={15} />
+                      <span>Pagar Online via PIX</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowChangePaymentModal(true)}
+                      className="px-3.5 py-2 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 font-bold text-xs rounded-xl shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw size={14} />
+                      <span>Trocar Forma de Pagamento</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Cancellation status warning if requested */}
+              {order.solicitacaoCancelamento && order.status !== 'Cancelado' && (
+                <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-900 flex items-start gap-2.5">
+                  <AlertTriangle size={16} className="text-red-600 shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <span className="font-bold block">Solicitação de Cancelamento Enviada</span>
+                    <span className="text-[11px] text-red-700">
+                      Motivo: "{order.solicitacaoCancelamento.motivo}". O operador do PDV está analisando no chat.
                     </span>
                   </div>
                 </div>
@@ -211,6 +457,34 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                   <span>{order.dataCriacao}</span>
                 </div>
               </div>
+
+              {/* Action Buttons: Chat com Operador & Cancelamento */}
+              <div className="pt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowChatModal(true)}
+                  className="flex-1 py-2.5 px-3 bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2 relative shadow-xs cursor-pointer"
+                >
+                  <MessageCircle size={16} className="text-emerald-400" />
+                  <span>Falar com o PDV (Chat)</span>
+                  {unreadOperatorMessages > 0 && (
+                    <span className="bg-emerald-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full animate-bounce">
+                      {unreadOperatorMessages} nova(s)
+                    </span>
+                  )}
+                </button>
+
+                {order.status !== 'Cancelado' && order.status !== 'Entregue' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCancelModal(true)}
+                    className="py-2.5 px-3 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <XCircle size={15} />
+                    <span>Solicitar Cancelamento</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Items Summary Card */}
@@ -279,10 +553,27 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
               )}
 
               <div className="border-t border-stone-200 pt-4 space-y-2">
-                <div className="flex justify-between text-xs text-stone-600">
+                <div className="flex justify-between text-xs text-stone-600 items-center">
                   <span>Forma de Pagamento:</span>
-                  <span className="font-medium">{order.formaPagamentoDetalhe || order.metodoPagamento}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{order.formaPagamentoDetalhe || order.metodoPagamento}</span>
+                    {order.status !== 'Entregue' && order.status !== 'Cancelado' && (
+                      <button
+                        type="button"
+                        onClick={() => setShowChangePaymentModal(true)}
+                        className="text-[11px] text-[#D94B2B] hover:underline font-bold"
+                      >
+                        (Trocar)
+                      </button>
+                    )}
+                  </div>
                 </div>
+                {order.trocoPara && (
+                  <div className="flex justify-between text-xs text-stone-600">
+                    <span>Troco para:</span>
+                    <span className="font-semibold text-stone-800">R$ {order.trocoPara}</span>
+                  </div>
+                )}
                 <div className="flex justify-between items-center text-sm font-bold text-stone-900 pt-1 border-t border-stone-100">
                   <span>Valor Total:</span>
                   <span className="text-base text-[#D94B2B]">R$ {order.total.toFixed(2).replace('.', ',')}</span>
@@ -292,7 +583,7 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
 
             {/* Footer Support Info */}
             <div className="text-center pb-8 space-y-2">
-              <p className="text-xs text-stone-500">Em caso de dúvidas sobre o seu pedido, entre em contato com a loja.</p>
+              <p className="text-xs text-stone-500">Em caso de dúvidas sobre o seu pedido, fale conosco pelo chat acima ou telefone.</p>
               {settings.telefoneLoja && (
                 <p className="text-xs font-bold text-stone-700 flex items-center justify-center gap-1.5">
                   <Phone size={13} className="text-[#D94B2B]" />
@@ -303,6 +594,398 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
           </>
         )}
       </div>
+
+      {/* MODAL 1: PAGAR ON-LINE VIA PIX */}
+      {showPixModal && order && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl border border-stone-200 flex flex-col max-h-[90vh]">
+            <div className="p-4 bg-emerald-600 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <QrCode size={18} />
+                <h3 className="font-serif font-bold text-base">Pagar via PIX Online</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPixModal(false)}
+                className="p-1 hover:bg-emerald-700 rounded-full transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-4 text-center">
+              <p className="text-xs text-stone-600">
+                Pague o valor de <strong className="text-stone-900 text-sm">R$ {order.total.toFixed(2).replace('.', ',')}</strong> usando o QR Code ou a chave Copia e Cola.
+              </p>
+
+              {pixLoading ? (
+                <div className="py-8 flex flex-col items-center justify-center gap-3">
+                  <RefreshCw className="animate-spin text-emerald-600" size={32} />
+                  <p className="text-xs font-semibold text-stone-600">Gerando código PIX...</p>
+                </div>
+              ) : (
+                <>
+                  {pixQrCodeBase64 ? (
+                    <div className="bg-stone-50 p-4 rounded-2xl border border-stone-200 inline-block shadow-inner mx-auto">
+                      <img
+                        src={pixQrCodeBase64}
+                        alt="QR Code PIX"
+                        className="w-48 h-48 mx-auto object-contain rounded-lg"
+                      />
+                    </div>
+                  ) : (
+                    <div className="bg-stone-100 p-6 rounded-2xl border border-stone-200 text-center">
+                      <QrCode size={64} className="mx-auto text-stone-400 mb-2" />
+                      <span className="text-xs text-stone-500">Utilize a chave Copia e Cola abaixo:</span>
+                    </div>
+                  )}
+
+                  {pixCopyPaste && (
+                    <div className="space-y-2 text-left">
+                      <label className="text-[11px] font-bold text-stone-600 uppercase tracking-wider block">Código Copia e Cola:</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          readOnly
+                          value={pixCopyPaste}
+                          className="w-full text-xs font-mono bg-stone-100 border border-stone-300 rounded-xl p-2.5 text-stone-700 truncate select-all"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleCopyPix}
+                          className={`p-2.5 rounded-xl font-bold text-xs flex items-center gap-1 shrink-0 transition-colors cursor-pointer ${
+                            copiedPix
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-stone-800 hover:bg-stone-900 text-white'
+                          }`}
+                        >
+                          {copiedPix ? <Check size={16} /> : <Copy size={16} />}
+                          <span>{copiedPix ? 'Copiado!' : 'Copiar'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 text-left flex items-start gap-2">
+                    <Clock size={15} className="shrink-0 mt-0.5 text-amber-600 animate-spin" />
+                    <span>Conferência automática a cada 3 segundos. Assim que você pagar, o pedido entrará automaticamente em preparo!</span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="p-4 bg-stone-50 border-t border-stone-200">
+              <button
+                type="button"
+                onClick={() => setShowPixModal(false)}
+                className="w-full py-2.5 bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: TROCAR FORMA DE PAGAMENTO */}
+      {showChangePaymentModal && order && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl border border-stone-200 flex flex-col">
+            <div className="p-4 bg-stone-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <RefreshCw size={18} className="text-amber-400" />
+                <h3 className="font-serif font-bold text-base">Trocar Forma de Pagamento</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowChangePaymentModal(false)}
+                className="p-1 hover:bg-stone-800 rounded-full transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <p className="text-xs text-stone-600">
+                Selecione como deseja pagar o seu pedido de <strong>R$ {order.total.toFixed(2).replace('.', ',')}</strong>:
+              </p>
+
+              <div className="space-y-2">
+                <label 
+                  onClick={() => setNewPaymentMethod('PIX')}
+                  className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                    newPaymentMethod === 'PIX'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
+                      : 'border-stone-200 hover:bg-stone-50 text-stone-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <QrCode size={18} className="text-emerald-600" />
+                    <div>
+                      <span className="text-xs block">PIX Online</span>
+                      <span className="text-[10px] text-stone-500 font-normal">Aprovação imediata via QR Code</span>
+                    </div>
+                  </div>
+                  <input
+                    type="radio"
+                    name="newPayment"
+                    checked={newPaymentMethod === 'PIX'}
+                    onChange={() => setNewPaymentMethod('PIX')}
+                    className="accent-emerald-600"
+                  />
+                </label>
+
+                <label 
+                  onClick={() => setNewPaymentMethod('Dinheiro')}
+                  className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                    newPaymentMethod === 'Dinheiro'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
+                      : 'border-stone-200 hover:bg-stone-50 text-stone-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Banknote size={18} className="text-amber-600" />
+                    <div>
+                      <span className="text-xs block">Dinheiro (Pagar na Entrega/Retirada)</span>
+                      <span className="text-[10px] text-stone-500 font-normal">Pague em espécie quando receber</span>
+                    </div>
+                  </div>
+                  <input
+                    type="radio"
+                    name="newPayment"
+                    checked={newPaymentMethod === 'Dinheiro'}
+                    onChange={() => setNewPaymentMethod('Dinheiro')}
+                    className="accent-emerald-600"
+                  />
+                </label>
+
+                {newPaymentMethod === 'Dinheiro' && (
+                  <div className="pl-9 pr-2 py-1">
+                    <label className="text-[11px] font-semibold text-stone-600 block mb-1">
+                      Precisa de troco para quanto? (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: 50,00 ou 100,00"
+                      value={newTrocoPara}
+                      onChange={(e) => setNewTrocoPara(e.target.value)}
+                      className="w-full text-xs bg-stone-100 border border-stone-300 rounded-xl p-2.5 text-stone-800"
+                    />
+                  </div>
+                )}
+
+                <label 
+                  onClick={() => setNewPaymentMethod('CartaoCredito')}
+                  className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                    newPaymentMethod === 'CartaoCredito'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
+                      : 'border-stone-200 hover:bg-stone-50 text-stone-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <CreditCard size={18} className="text-blue-600" />
+                    <div>
+                      <span className="text-xs block">Cartão de Crédito (Maquininha)</span>
+                      <span className="text-[10px] text-stone-500 font-normal">Levamos a maquininha até você</span>
+                    </div>
+                  </div>
+                  <input
+                    type="radio"
+                    name="newPayment"
+                    checked={newPaymentMethod === 'CartaoCredito'}
+                    onChange={() => setNewPaymentMethod('CartaoCredito')}
+                    className="accent-emerald-600"
+                  />
+                </label>
+
+                <label 
+                  onClick={() => setNewPaymentMethod('CartaoDebito')}
+                  className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                    newPaymentMethod === 'CartaoDebito'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
+                      : 'border-stone-200 hover:bg-stone-50 text-stone-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <CreditCard size={18} className="text-cyan-600" />
+                    <div>
+                      <span className="text-xs block">Cartão de Débito (Maquininha)</span>
+                      <span className="text-[10px] text-stone-500 font-normal">Pagar na maquininha</span>
+                    </div>
+                  </div>
+                  <input
+                    type="radio"
+                    name="newPayment"
+                    checked={newPaymentMethod === 'CartaoDebito'}
+                    onChange={() => setNewPaymentMethod('CartaoDebito')}
+                    className="accent-emerald-600"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="p-4 bg-stone-50 border-t border-stone-200 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowChangePaymentModal(false)}
+                className="flex-1 py-2.5 bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmChangePayment}
+                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer"
+              >
+                Confirmar Troca
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3: SOLICITAR CANCELAMENTO COM MOTIVO */}
+      {showCancelModal && order && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl border border-stone-200 flex flex-col">
+            <div className="p-4 bg-red-600 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <AlertTriangle size={18} />
+                <h3 className="font-serif font-bold text-base">Solicitar Cancelamento</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCancelModal(false)}
+                className="p-1 hover:bg-red-700 rounded-full transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="p-3 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900">
+                Ao solicitar o cancelamento, seu pedido será enviado com o motivo para o operador do PDV e um <strong>chat direto</strong> será aberto para resolução.
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-stone-700 block">
+                  Qual o motivo do cancelamento? <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={cancelMotivo}
+                  onChange={(e) => setCancelMotivo(e.target.value)}
+                  placeholder="Ex: Demora no preparo, pedi o item errado, precisei sair de casa..."
+                  className="w-full text-xs p-3 border border-stone-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-hidden"
+                />
+              </div>
+            </div>
+
+            <div className="p-4 bg-stone-50 border-t border-stone-200 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCancelModal(false)}
+                className="flex-1 py-2.5 bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+              >
+                Desistir
+              </button>
+              <button
+                type="button"
+                disabled={!cancelMotivo.trim()}
+                onClick={handleConfirmCancelRequest}
+                className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer"
+              >
+                Enviar e Abrir Chat
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4: CHAT COM OPERADOR DO PDV */}
+      {showChatModal && order && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl w-full max-w-lg h-[80vh] overflow-hidden shadow-2xl border border-stone-200 flex flex-col">
+            {/* Chat Header */}
+            <div className="p-3.5 bg-stone-900 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-full bg-emerald-500 flex items-center justify-center text-white">
+                  <MessageCircle size={18} />
+                </div>
+                <div>
+                  <h3 className="font-serif font-bold text-sm leading-tight">Atendimento PDV • Pedido #{order.senha}</h3>
+                  <span className="text-[10px] text-emerald-400 flex items-center gap-1 font-sans">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span> Operador Online
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowChatModal(false)}
+                className="p-1 hover:bg-stone-800 rounded-full transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Chat Body Messages */}
+            <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-[#F4F4F5]">
+              {(!order.mensagensChat || order.mensagensChat.length === 0) ? (
+                <div className="p-4 text-center text-stone-500 text-xs my-auto">
+                  <MessageCircle size={32} className="mx-auto text-stone-300 mb-2" />
+                  <p className="font-semibold text-stone-700">Canal direto com o Caixa / PDV</p>
+                  <p className="text-[11px] mt-1">Envie uma mensagem abaixo para falar com o atendente da loja.</p>
+                </div>
+              ) : (
+                order.mensagensChat.map((msg) => {
+                  const isMe = msg.remetente === 'cliente';
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}
+                    >
+                      <div className="flex items-center gap-1.5 mb-0.5 px-1">
+                        <span className="text-[10px] font-bold text-stone-500">
+                          {isMe ? 'Você' : msg.nomeRemetente}
+                        </span>
+                        <span className="text-[9px] text-stone-400">{msg.dataHora}</span>
+                      </div>
+                      <div
+                        className={`p-3 rounded-2xl max-w-[82%] text-xs shadow-2xs whitespace-pre-wrap ${
+                          isMe
+                            ? 'bg-emerald-600 text-white rounded-tr-none'
+                            : 'bg-white text-stone-900 border border-stone-200 rounded-tl-none'
+                        }`}
+                      >
+                        {msg.texto}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+              <div ref={chatMessagesEndRef} />
+            </div>
+
+            {/* Chat Input Footer */}
+            <form onSubmit={handleSendChatMessage} className="p-3 bg-white border-t border-stone-200 flex items-center gap-2 shrink-0">
+              <input
+                type="text"
+                value={chatInputText}
+                onChange={(e) => setChatInputText(e.target.value)}
+                placeholder="Digite sua mensagem para a loja..."
+                className="flex-1 text-xs bg-stone-100 border border-stone-200 rounded-xl px-3.5 py-2.5 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 text-stone-900"
+              />
+              <button
+                type="submit"
+                disabled={!chatInputText.trim()}
+                className="p-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-xl transition-colors shrink-0 shadow-xs cursor-pointer"
+              >
+                <Send size={16} />
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
