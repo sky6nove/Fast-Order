@@ -1017,10 +1017,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
+          const isCancelling = status === 'Cancelado';
+          const cleanFormaPagamento = isCancelling && ord.formaPagamentoDetalhe
+            ? ord.formaPagamentoDetalhe.replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '').replace(/⏳/g, '').trim() || ord.metodoPagamento
+            : ord.formaPagamentoDetalhe;
+
           const updated = {
             ...ord,
             ...extraProps,
             status,
+            pagamentoPendente: isCancelling ? false : (extraProps?.pagamentoPendente ?? ord.pagamentoPendente),
+            formaPagamentoDetalhe: cleanFormaPagamento,
             dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
           };
           targetOrder = updated;
@@ -1316,37 +1323,45 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           // 1) forceDirect for true
           // 2) OU o pedido ainda está agendado / não aceito pelo operador na cozinha,
           //    status não está em produção (Preparando, Pronto, Entregue, Cancelado)
-          //    e o pagamento online não foi confirmado (pagamentoPendente === true ou status Aguardando Pagamento)
+          //    e o pagamento online não foi confirmado (sem aprovação de pagamento online)
           const isNotAcceptedByOperator =
             ord.status !== 'Preparando' &&
             ord.status !== 'Pronto' &&
+            ord.status !== 'Saiu para Entrega' &&
             ord.status !== 'Entregue' &&
             ord.status !== 'Cancelado';
 
-          const isOnlinePaymentUnconfirmed =
-            ord.pagamentoPendente === true || ord.status === 'Aguardando Pagamento';
+          const isOnlinePaymentApproved =
+            Boolean(ord.formaPagamentoDetalhe?.toLowerCase().includes('aprovado')) ||
+            Boolean((ord as any).pagamentoOnlineConfirmado);
 
-          const isScheduledOrInitial =
-            Boolean(ord.isAgendado || ord.agendadoPara) || ord.status === 'Aguardando Pagamento';
+          const isOnlinePaymentUnconfirmed = !isOnlinePaymentApproved;
+
+          const isScheduled = Boolean(ord.isAgendado || ord.agendadoPara);
+          const isPendingInitial = ord.status === 'Aguardando Pagamento' || ord.pagamentoPendente === true;
 
           const canCancelDirectly =
             forceDirect === true ||
-            (forceDirect !== false && isScheduledOrInitial && isNotAcceptedByOperator && isOnlinePaymentUnconfirmed);
+            (forceDirect !== false && (isScheduled || isPendingInitial) && isNotAcceptedByOperator && isOnlinePaymentUnconfirmed);
 
           if (canCancelDirectly) {
+            const cleanFormaPagamento = ord.formaPagamentoDetalhe
+              ? ord.formaPagamentoDetalhe.replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '').replace(/⏳/g, '').trim() || ord.metodoPagamento
+              : ord.metodoPagamento;
+
             const msgId = 'msg-' + Date.now();
             const msgDirect = {
               id: msgId,
               remetente: 'cliente' as const,
               nomeRemetente: 'Cliente (Cancelamento Direto)',
-              texto: `❌ PEDIDO CANCELADO PELO CLIENTE:\nMotivo: "${motivo.trim()}"\n(Cancelamento automático: pedido não iniciado na cozinha e pagamento online não confirmado)`,
+              texto: `❌ PEDIDO CANCELADO PELO CLIENTE:\nMotivo: "${motivo.trim()}"\n(Cancelamento direto pelo cliente: pedido não aceito pelo operador e pagamento online não confirmado)`,
               dataHora: nowStr,
               lida: true,
             };
             const chatMsgFormat = {
               id: msgId,
               sender: 'cliente' as const,
-              text: `❌ PEDIDO CANCELADO PELO CLIENTE:\nMotivo: "${motivo.trim()}"\n(Cancelamento automático: pedido não iniciado na cozinha e pagamento online não confirmado)`,
+              text: `❌ PEDIDO CANCELADO PELO CLIENTE:\nMotivo: "${motivo.trim()}"\n(Cancelamento direto pelo cliente: pedido não aceito pelo operador e pagamento online não confirmado)`,
               timestamp: nowStr,
               read: true,
             };
@@ -1355,6 +1370,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               ...ord,
               status: 'Cancelado' as OrderStatus,
               pagamentoPendente: false,
+              formaPagamentoDetalhe: cleanFormaPagamento,
               motivoCancelamento: motivo.trim(),
               solicitacaoCancelamento: {
                 motivo: motivo.trim(),
@@ -1460,9 +1476,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             m.sender === 'cliente' ? { ...m, read: true } : m
           );
 
+          const cleanFormaPagamento = isApproved && ord.formaPagamentoDetalhe
+            ? ord.formaPagamentoDetalhe.replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '').replace(/⏳/g, '').trim() || ord.metodoPagamento
+            : ord.formaPagamentoDetalhe;
+
           return {
             ...ord,
             status: isApproved ? 'Cancelado' : ord.status,
+            pagamentoPendente: isApproved ? false : ord.pagamentoPendente,
+            formaPagamentoDetalhe: cleanFormaPagamento,
             solicitacaoCancelamento: ord.solicitacaoCancelamento
               ? { ...ord.solicitacaoCancelamento, status: statusResp }
               : { motivo: 'Cancelamento via PDV', dataHora: nowStr, status: statusResp },

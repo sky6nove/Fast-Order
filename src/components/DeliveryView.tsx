@@ -39,6 +39,7 @@ import {
   Map,
   Home,
   Compass,
+  XCircle,
 } from 'lucide-react';
 
 interface DeliveryViewProps {
@@ -363,6 +364,17 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     }
     return false;
   }, [pixStatus, currentOrderInStore]);
+
+  const isOrderCancelled = useMemo(() => {
+    if (currentOrderInStore) {
+      return (
+        currentOrderInStore.status === 'Cancelado' ||
+        currentOrderInStore.solicitacaoCancelamento?.status === 'aceito' ||
+        currentOrderInStore.cancellationRequest?.status === 'aprovado'
+      );
+    }
+    return createdOrder?.status === 'Cancelado';
+  }, [currentOrderInStore, createdOrder]);
 
   // Scheduling state
   const [isAgendado, setIsAgendado] = useState<boolean>(false);
@@ -3293,7 +3305,24 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
               {checkoutStep === 'success' && createdOrder && (
                 <div className="text-center py-4 space-y-5">
                   {/* Top Status Icon & Header */}
-                  {isOrderPaid ? (
+                  {isOrderCancelled ? (
+                    <>
+                      <div className="w-16 h-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto shadow-inner ring-4 ring-red-50">
+                        <XCircle size={36} />
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold uppercase tracking-widest text-red-800 bg-red-100 px-3 py-1 rounded-full border border-red-300">
+                          Pedido Cancelado
+                        </span>
+                        <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-2">
+                          #{createdOrder.senha}
+                        </h2>
+                        <p className="text-xs text-red-700 font-semibold mt-1">
+                          Este pedido foi cancelado. Nenhuma cobrança pendente.
+                        </p>
+                      </div>
+                    </>
+                  ) : isOrderPaid ? (
                     <>
                       <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto shadow-inner ring-4 ring-emerald-50">
                         <CheckCircle2 size={36} />
@@ -3349,11 +3378,25 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                   {/* PIX Payment Section */}
                   {paymentMethod === 'PIX' && (
                     <div className={`p-4 rounded-2xl border transition-all space-y-3 ${
-                      isOrderPaid
+                      isOrderCancelled
+                        ? 'bg-red-50/80 border-red-200'
+                        : isOrderPaid
                         ? 'bg-emerald-50/80 border-emerald-300'
                         : 'bg-amber-50/80 border-amber-200'
                     }`}>
-                      {isOrderPaid ? (
+                      {isOrderCancelled ? (
+                        <div className="py-2 space-y-2 text-center">
+                          <div className="w-12 h-12 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto shadow-2xs">
+                            <XCircle size={26} />
+                          </div>
+                          <h4 className="text-sm font-bold text-red-900">
+                            Cobrança PIX Cancelada
+                          </h4>
+                          <p className="text-xs text-red-700">
+                            O pedido foi cancelado. O pagamento do PIX foi desativado e não é mais necessário.
+                          </p>
+                        </div>
+                      ) : isOrderPaid ? (
                         <div className="py-2 space-y-2 text-center">
                           <div className="w-12 h-12 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto shadow-2xs">
                             <CheckCircle2 size={26} />
@@ -3447,20 +3490,28 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     <div className="flex justify-between border-b border-stone-200/80 pb-2">
                       <span className="text-stone-500 font-medium">Forma de Pagamento:</span>
                       <span className="font-bold text-stone-900">
-                        {paymentMethod === 'PIX' ? 'PIX Online' : createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento}
+                        {paymentMethod === 'PIX'
+                          ? (isOrderCancelled ? 'PIX Online (Cancelado)' : 'PIX Online')
+                          : (isOrderCancelled
+                              ? (createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento).replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '').trim()
+                              : createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento)}
                       </span>
                     </div>
 
                     <div className="flex justify-between border-b border-stone-200/80 pb-2">
                       <span className="text-stone-500 font-medium">Status do Pagamento:</span>
                       <span className={`font-bold px-2 py-0.5 rounded-md text-[11px] ${
-                        isOrderPaid
+                        isOrderCancelled
+                          ? 'bg-red-100 text-red-800 border border-red-300'
+                          : isOrderPaid
                           ? 'bg-emerald-100 text-emerald-800'
                           : paymentMethod === 'PIX'
                           ? 'bg-amber-100 text-amber-900 border border-amber-300'
                           : 'bg-stone-200 text-stone-800'
                       }`}>
-                        {isOrderPaid
+                        {isOrderCancelled
+                          ? '❌ Cancelado'
+                          : isOrderPaid
                           ? '✅ Pago e Confirmado'
                           : paymentMethod === 'PIX'
                           ? '⏳ Aguardando Pagamento Real'

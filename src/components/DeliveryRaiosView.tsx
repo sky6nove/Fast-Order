@@ -7,6 +7,8 @@ import {
   isPointInHexagon,
   findMatchingHexagon,
   DEFAULT_HEXAGONS,
+  estimateHoneycombCount,
+  generateHexagonHoneycombGrid,
 } from '../utils/hexagonUtils';
 import {
   Compass,
@@ -40,6 +42,8 @@ import {
   Unlock,
   Move,
   Map,
+  Grid,
+  SlidersHorizontal,
 } from 'lucide-react';
 import L from 'leaflet';
 
@@ -178,6 +182,41 @@ export const DeliveryRaiosView: React.FC = () => {
   const [hexLat, setHexLat] = useState<number | null>(null);
   const [hexLon, setHexLon] = useState<number | null>(null);
   const [isSelectingHexCenterOnMap, setIsSelectingHexCenterOnMap] = useState(false);
+
+  // Honeycomb Auto-Fill Modal & Settings
+  const [showFillHoneycombModal, setShowFillHoneycombModal] = useState(false);
+  const [honeycombHexRadiusKm, setHoneycombHexRadiusKm] = useState<number>(1.0);
+  const [honeycombCircleRadiusKm, setHoneycombCircleRadiusKm] = useState<number>(5.0);
+  const [honeycombInitialActive, setHoneycombInitialActive] = useState(true);
+  const [honeycombReplaceMode, setHoneycombReplaceMode] = useState<'replace' | 'append'>('replace');
+
+  // Selected Hexagon on Map & Quick Price Editor
+  const [selectedHexId, setSelectedHexId] = useState<string | null>(null);
+  const [quickEditPrice, setQuickEditPrice] = useState<string>('');
+  const [quickEditName, setQuickEditName] = useState<string>('');
+  const [hexFilterStatus, setHexFilterStatus] = useState<'todos' | 'ativos' | 'inativos'>('todos');
+
+  // Selected hex helper
+  const selectedHex = useMemo(
+    () => hexagons.find((h) => h.id === selectedHexId) || null,
+    [hexagons, selectedHexId]
+  );
+
+  // Synchronize quick edit inputs when selectedHex changes
+  useEffect(() => {
+    if (selectedHex) {
+      setQuickEditPrice(selectedHex.taxa.toFixed(2));
+      setQuickEditName(selectedHex.nome);
+    }
+  }, [selectedHex]);
+
+  // Keep honeycomb circle radius in sync with maximum tier distance if tiers change
+  useEffect(() => {
+    if (tiers.length > 0) {
+      const maxDist = Math.max(...tiers.map((t) => t.distanciaKm));
+      setHoneycombCircleRadiusKm((prev) => (prev <= 0 ? maxDist : prev));
+    }
+  }, [tiers]);
 
   // View UI states
   const [isSaving, setIsSaving] = useState(false);
@@ -594,16 +633,34 @@ export const DeliveryRaiosView: React.FC = () => {
 
     hexagons.forEach((hex) => {
       const vertices = getHexagonVertices(hex.lat, hex.lon, hex.raioKm);
+      const isSelected = hex.id === selectedHexId;
+      const isEditing = hex.id === editingHexId;
 
       // Hexagon Polygon
       const polygon = L.polygon(vertices, {
-        color: hex.cor,
-        weight: hex.id === editingHexId ? 4 : 3,
-        opacity: hex.ativa ? 0.95 : 0.4,
-        fillColor: hex.cor,
-        fillOpacity: hex.ativa ? (hex.bloqueado ? 0.35 : 0.22) : 0.08,
-        dashArray: hex.bloqueado ? '8, 6' : (hex.ativa ? undefined : '5, 5'),
+        color: isSelected ? '#F59E0B' : hex.cor,
+        weight: isSelected ? 4 : isEditing ? 3.5 : hex.ativa ? 2.5 : 1.5,
+        opacity: isSelected ? 1 : hex.ativa ? 0.95 : 0.45,
+        fillColor: isSelected ? '#F59E0B' : hex.cor,
+        fillOpacity: isSelected
+          ? 0.35
+          : hex.ativa
+          ? (hex.bloqueado ? 0.35 : 0.22)
+          : 0.05,
+        dashArray: hex.bloqueado ? '8, 6' : (!hex.ativa ? '5, 5' : undefined),
       });
+
+      polygon.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        handleHexagonMapClick(hex);
+      });
+
+      polygon.bindTooltip(
+        `<strong>${hex.nome}</strong><br/>Taxa: R$ ${hex.taxa.toFixed(2).replace('.', ',')}<br/>${
+          hex.ativa ? '✓ Ativo (Clique para editar valor)' : '✕ Inativo (Clique para ativar)'
+        }`,
+        { sticky: true }
+      );
 
       polygon.addTo(hexGroup);
 
@@ -611,6 +668,8 @@ export const DeliveryRaiosView: React.FC = () => {
       const isAdicional = hex.tipoPreco === 'adicional';
       const badgeText = hex.bloqueado
         ? 'BLOQUEADO'
+        : !hex.ativa
+        ? `○ R$ ${hex.taxa.toFixed(2).replace('.', ',')}`
         : isAdicional
         ? `+R$ ${hex.taxa.toFixed(2).replace('.', ',')}`
         : `R$ ${hex.taxa.toFixed(2).replace('.', ',')}`;
@@ -622,24 +681,24 @@ export const DeliveryRaiosView: React.FC = () => {
             transform: translate(-50%, -50%);
             display: inline-flex;
             align-items: center;
-            background: #FFFFFF;
-            border: 2px solid ${hex.cor};
+            background: ${hex.ativa ? '#FFFFFF' : '#F1F5F9'};
+            border: ${isSelected ? '2.5px solid #F59E0B' : `1.5px solid ${hex.ativa ? hex.cor : '#94A3B8'}`};
             border-radius: 9999px;
-            box-shadow: 0 4px 14px rgba(0,0,0,0.22);
-            padding: 3px 8px;
-            gap: 6px;
+            box-shadow: ${isSelected ? '0 4px 14px rgba(245, 158, 11, 0.4)' : '0 2px 8px rgba(0,0,0,0.15)'};
+            padding: 2px 7px;
+            gap: 4px;
             white-space: nowrap;
             font-family: sans-serif;
-            cursor: grab;
-            ${hex.id === editingHexId ? 'ring: 3px solid #8B5CF6; scale: 1.08;' : ''}
+            cursor: pointer;
+            opacity: ${hex.ativa ? 1 : 0.75};
+            ${isSelected ? 'scale: 1.12; font-weight: bold;' : ''}
           ">
-            <span style="display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 4px; background: ${hex.cor}; color: white; font-size: 10px; font-weight: 900;">
-              ⬢
+            <span style="font-size: 9px; color: ${hex.ativa ? hex.cor : '#94A3B8'}; font-weight: 900;">
+              ${hex.ativa ? '⬢' : '○'}
             </span>
-            <span style="font-size: 11px; font-weight: 800; color: #1E293B;">
-              ${hex.nome}
-            </span>
-            <span style="font-size: 11px; font-weight: 900; color: ${hex.bloqueado ? '#DC2626' : hex.cor}; background: ${hex.cor}18; padding: 1px 6px; border-radius: 6px;">
+            <span style="font-size: 11px; font-weight: 800; color: ${
+              hex.ativa ? (hex.bloqueado ? '#DC2626' : '#1E293B') : '#64748B'
+            };">
               ${badgeText}
             </span>
           </div>
@@ -650,30 +709,13 @@ export const DeliveryRaiosView: React.FC = () => {
       const centerMarker = L.marker([hex.lat, hex.lon], {
         icon: centerIcon,
         draggable: true,
-        title: `Hexágono: ${hex.nome} (Arraste para mover o centro)`,
+        title: `Hexágono: ${hex.nome} (Clique para ativar/editar valor ou arraste o centro)`,
       });
 
-      centerMarker.bindPopup(`
-        <div style="font-family: sans-serif; padding: 4px; min-width: 190px;">
-          <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
-            <span style="font-size: 14px; color: ${hex.cor}; font-weight: 900;">⬢</span>
-            <strong style="font-size: 13px; color: #1E293B;">${hex.nome}</strong>
-          </div>
-          ${hex.descricao ? `<p style="font-size: 11px; color: #64748B; margin: 2px 0 6px 0;">${hex.descricao}</p>` : ''}
-          <div style="font-size: 11px; color: #334155; margin-bottom: 4px;">
-            <strong>Tipo:</strong> ${hex.tipoPreco === 'adicional' ? 'Sobretaxa de Dificuldade (+R$)' : 'Taxa Fixa Regional'}
-          </div>
-          <div style="font-size: 11px; color: #334155; margin-bottom: 4px;">
-            <strong>Valor:</strong> R$ ${hex.taxa.toFixed(2).replace('.', ',')}
-          </div>
-          <div style="font-size: 11px; color: #334155; margin-bottom: 6px;">
-            <strong>Raio de Cobertura:</strong> ${hex.raioKm} km
-          </div>
-          <div style="font-size: 10px; color: #64748B; font-style: italic;">
-            💡 Dica: Arraste este ponto para mover o hexágono no mapa.
-          </div>
-        </div>
-      `);
+      centerMarker.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        handleHexagonMapClick(hex);
+      });
 
       // Drag center to move hexagon
       centerMarker.on('dragend', (e) => {
@@ -683,7 +725,7 @@ export const DeliveryRaiosView: React.FC = () => {
 
       centerMarker.addTo(hexGroup);
     });
-  }, [hexagons, editingHexId]);
+  }, [hexagons, editingHexId, selectedHexId]);
 
   // Customer Pin & Connection Line
   useEffect(() => {
@@ -897,10 +939,149 @@ export const DeliveryRaiosView: React.FC = () => {
   };
 
   // Toggle Hexagon active status
-  const handleToggleHexagonActive = (hexId: string) => {
-    const updated = hexagons.map((h) => (h.id === hexId ? { ...h, ativa: !h.ativa } : h));
+  const handleToggleHexagonActive = (hexId: string, forceState?: boolean) => {
+    const updated = hexagons.map((h) =>
+      h.id === hexId ? { ...h, ativa: forceState !== undefined ? forceState : !h.ativa } : h
+    );
     setHexagons(updated);
     updateSettings({ deliveryHexagons: updated });
+    const target = updated.find((h) => h.id === hexId);
+    if (target) {
+      setSaveSuccessMsg(`${target.nome} ${target.ativa ? 'ATIVADO' : 'DESATIVADO'}`);
+      setTimeout(() => setSaveSuccessMsg(null), 2000);
+    }
+  };
+
+  // Hexagon click on map: activates if inactive, opens quick inspector
+  const handleHexagonMapClick = (hex: DeliveryHexagonZone) => {
+    setSelectedHexId(hex.id);
+    setQuickEditPrice(hex.taxa.toFixed(2));
+    setQuickEditName(hex.nome);
+
+    // If currently inactive, activate immediately: "ao clicar eles vai ativando"
+    if (!hex.ativa) {
+      const updated = hexagons.map((h) => (h.id === hex.id ? { ...h, ativa: true } : h));
+      setHexagons(updated);
+      updateSettings({ deliveryHexagons: updated });
+      setSaveSuccessMsg(`⬢ ${hex.nome} ATIVADO para entregas! (Taxa: R$ ${hex.taxa.toFixed(2).replace('.', ',')})`);
+      setTimeout(() => setSaveSuccessMsg(null), 2500);
+    }
+  };
+
+  // Quick price update for selected hexagon: "mas ao clicar nele deve ter a possibilidade de trocar o valor do hexágono selecionado"
+  const handleUpdateSelectedHexPrice = (newPriceNum: number) => {
+    if (!selectedHexId) return;
+    const rounded = Math.max(0, Math.round(newPriceNum * 100) / 100);
+    const updated = hexagons.map((h) =>
+      h.id === selectedHexId ? { ...h, taxa: rounded } : h
+    );
+    setHexagons(updated);
+    updateSettings({ deliveryHexagons: updated });
+    setQuickEditPrice(rounded.toFixed(2));
+    setSaveSuccessMsg(`Valor do hexágono atualizado para R$ ${rounded.toFixed(2).replace('.', ',')}`);
+    setTimeout(() => setSaveSuccessMsg(null), 2500);
+  };
+
+  const handleSaveQuickPrice = () => {
+    if (!selectedHexId) return;
+    const parsed = parseFloat(quickEditPrice.replace(',', '.'));
+    if (isNaN(parsed) || parsed < 0) {
+      alert('Informe um valor de taxa válido.');
+      return;
+    }
+    handleUpdateSelectedHexPrice(parsed);
+  };
+
+  const handleStepSelectedHexPrice = (delta: number) => {
+    if (!selectedHex) return;
+    handleUpdateSelectedHexPrice(Math.max(0, selectedHex.taxa + delta));
+  };
+
+  const handleRestoreHexRingPrice = (hex: DeliveryHexagonZone) => {
+    let targetPrice = hex.taxaOriginalAro;
+    if (targetPrice === undefined) {
+      const dist = haversineDistanceCoords(storeLat, storeLon, hex.lat, hex.lon);
+      const sortedTiers = [...tiers].sort((a, b) => a.distanciaKm - b.distanciaKm);
+      const matched = sortedTiers.find((t) => t.distanciaKm >= dist) || sortedTiers[sortedTiers.length - 1];
+      targetPrice = matched ? matched.taxa : 10;
+    }
+    handleUpdateSelectedHexPrice(targetPrice);
+    setSaveSuccessMsg(`Preço restaurado para o padrão do aro (R$ ${targetPrice.toFixed(2).replace('.', ',')})`);
+    setTimeout(() => setSaveSuccessMsg(null), 2500);
+  };
+
+  const handleExecuteGenerateHoneycomb = () => {
+    const generated = generateHexagonHoneycombGrid({
+      centerLat: storeLat,
+      centerLon: storeLon,
+      hexagonRadiusKm: honeycombHexRadiusKm,
+      circleRadiusKm: honeycombCircleRadiusKm,
+      tiers: tiers,
+      initialActive: honeycombInitialActive,
+    });
+
+    if (generated.length === 0) {
+      alert('Nenhum hexágono pôde ser gerado com estes parâmetros.');
+      return;
+    }
+
+    const finalList = honeycombReplaceMode === 'replace' ? generated : [...hexagons, ...generated];
+
+    setHexagons(finalList);
+    updateSettings({
+      deliveryHexagons: finalList,
+      deliveryModoZonas: 'hexagono',
+    });
+    setModoZonas('hexagono');
+    setShowFillHoneycombModal(false);
+    setActiveSideTab('hexagonos');
+
+    setSaveSuccessMsg(
+      `Grade gerada com ${generated.length} hexágonos cobrindo a área de ${honeycombCircleRadiusKm} km! Modo Somente Hexágono ativo.`
+    );
+    setTimeout(() => setSaveSuccessMsg(null), 4000);
+  };
+
+  const handleActivateAllHexagons = () => {
+    const updated = hexagons.map((h) => ({ ...h, ativa: true }));
+    setHexagons(updated);
+    updateSettings({ deliveryHexagons: updated });
+    setSaveSuccessMsg(`Todos os ${hexagons.length} hexágonos foram ATIVADOS!`);
+    setTimeout(() => setSaveSuccessMsg(null), 2500);
+  };
+
+  const handleDeactivateAllHexagons = () => {
+    const updated = hexagons.map((h) => ({ ...h, ativa: false }));
+    setHexagons(updated);
+    updateSettings({ deliveryHexagons: updated });
+    setSaveSuccessMsg(`Todos os ${hexagons.length} hexágonos foram DESATIVADOS!`);
+    setTimeout(() => setSaveSuccessMsg(null), 2500);
+  };
+
+  const handleResetAllHexagonsToRingPrices = () => {
+    const sortedTiers = [...tiers].sort((a, b) => a.distanciaKm - b.distanciaKm);
+    const updated = hexagons.map((h) => {
+      let defaultFee = h.taxaOriginalAro;
+      if (defaultFee === undefined) {
+        const dist = haversineDistanceCoords(storeLat, storeLon, h.lat, h.lon);
+        const matched = sortedTiers.find((t) => t.distanciaKm >= dist) || sortedTiers[sortedTiers.length - 1];
+        defaultFee = matched ? matched.taxa : 10;
+      }
+      return { ...h, taxa: defaultFee };
+    });
+    setHexagons(updated);
+    updateSettings({ deliveryHexagons: updated });
+    setSaveSuccessMsg(`Todos os hexágonos foram restaurados para o padrão de preço dos aros!`);
+    setTimeout(() => setSaveSuccessMsg(null), 3000);
+  };
+
+  const handleClearAllHexagons = () => {
+    if (!confirm('Deseja excluir todos os hexágonos cadastrados?')) return;
+    setHexagons([]);
+    updateSettings({ deliveryHexagons: [] });
+    setSelectedHexId(null);
+    setSaveSuccessMsg('Todos os hexágonos foram excluídos.');
+    setTimeout(() => setSaveSuccessMsg(null), 2500);
   };
 
   // Delete Hexagon
@@ -1239,7 +1420,7 @@ export const DeliveryRaiosView: React.FC = () => {
       <div className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
         {/* Left / Main: The Interactive Leaflet Map */}
         <div
-          className={`flex-1 h-full w-full relative transition-colors duration-300 ${
+          className={`flex-1 h-full w-full relative transition-colors duration-300 flex flex-col ${
             mapTheme === 'radar_vidro'
               ? 'glass-radar-container'
               : mapTheme === 'escuro'
@@ -1247,63 +1428,257 @@ export const DeliveryRaiosView: React.FC = () => {
               : 'bg-stone-100'
           }`}
         >
-          <div ref={mapContainerRef} className="w-full h-full" style={{ minHeight: '400px' }} />
-
-          {/* Floating Instruction Chip over Map */}
-          <div className="absolute top-3 left-3 z-[1000] pointer-events-none">
-            <div className="bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-xl shadow-md border border-stone-200/80 text-xs font-medium text-stone-700 flex items-center gap-2">
-              <span
-                className={`w-2.5 h-2.5 rounded-full shrink-0 animate-pulse ${
-                  modoZonas === 'hexagono'
-                    ? 'bg-purple-600'
-                    : modoZonas === 'hibrido'
-                    ? 'bg-emerald-600'
-                    : 'bg-amber-500'
-                }`}
-              />
-              <span>
-                💡 <strong>Clique no mapa</strong> para testar um pino de cliente ou use a busca ao lado.
-              </span>
+          {/* Top Banner when in Hexagon Only Mode */}
+          {modoZonas === 'hexagono' && (
+            <div className="bg-gradient-to-r from-purple-900 via-indigo-900 to-purple-950 text-white px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2 border-b border-purple-700/60 shrink-0 z-[1001] shadow-sm">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-purple-400 animate-ping shrink-0" />
+                <span className="font-black text-purple-200 uppercase tracking-wider text-[11px]">
+                  Modo Somente Hexágono:
+                </span>
+                <span className="text-purple-100 text-[11px] hidden sm:inline">
+                  O aro circula normalmente, mas a entrega é autorizada <strong>exclusivamente</strong> dentro dos hexágonos cadastrados!
+                </span>
+              </div>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setShowFillHoneycombModal(true)}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-900 font-extrabold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer transition-all hover:scale-105"
+                >
+                  <Sparkles size={13} className="text-stone-900" />
+                  <span>Preencher Círculo com Hexágonos</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Floating Mode Status Chip bottom-left */}
-          <div className="absolute bottom-4 left-4 z-[1000] bg-white/95 backdrop-blur-md p-3 rounded-2xl shadow-lg border border-stone-200/90 max-w-sm space-y-2">
-            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-stone-100">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-600 flex items-center gap-1.5">
-                <Layers size={13} className="text-amber-500" />
-                Modo: {modoZonas === 'aros' ? '⭕ Aros Padrão' : modoZonas === 'hexagono' ? '⬢ Somente Hexágono' : '⚡ Híbrido'}
-              </span>
-              <span className="text-[10px] font-semibold text-stone-400">
-                {hexagons.filter((h) => h.ativa).length} hexágono(s)
-              </span>
+          <div className="flex-1 w-full h-full relative">
+            <div ref={mapContainerRef} className="w-full h-full" style={{ minHeight: '400px' }} />
+
+            {/* Floating Instruction Chip over Map */}
+            <div className="absolute top-3 left-3 z-[1000] pointer-events-none">
+              <div className="bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-xl shadow-md border border-stone-200/80 text-xs font-medium text-stone-700 flex items-center gap-2">
+                <span
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 animate-pulse ${
+                    modoZonas === 'hexagono'
+                      ? 'bg-purple-600'
+                      : modoZonas === 'hibrido'
+                      ? 'bg-emerald-600'
+                      : 'bg-amber-500'
+                  }`}
+                />
+                <span>
+                  {modoZonas === 'hexagono'
+                    ? '⬢ Clique em qualquer hexágono para ativá-lo ou alterar seu valor.'
+                    : '💡 Clique no mapa para testar um pino de cliente ou use a busca ao lado.'}
+                </span>
+              </div>
             </div>
 
-            <p className="text-[11px] text-stone-500 leading-snug">
-              {modoZonas === 'aros' && 'O cálculo do frete é feito puramente pelos aros concêntricos em KM.'}
-              {modoZonas === 'hexagono' && 'O aro circula normalmente, mas SOMENTE entrega dentro dos hexágonos cadastrados!'}
-              {modoZonas === 'hibrido' && 'Calcula pelos aros, mas aplica o preço diferenciado se o pino entrar em um hexágono!'}
-            </p>
+            {/* Floating Selected Hexagon Inspector over Map */}
+            {selectedHex ? (
+              <div className="absolute bottom-4 left-4 z-[1000] bg-white/98 backdrop-blur-md p-3.5 rounded-2xl shadow-2xl border-2 border-amber-400 max-w-sm w-[340px] space-y-2.5 animate-fade-in">
+                <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-5 h-5 rounded-md flex items-center justify-center text-white text-[11px] font-black shrink-0 shadow-xs"
+                      style={{ backgroundColor: selectedHex.cor }}
+                    >
+                      ⬢
+                    </span>
+                    <div>
+                      <h4 className="text-xs font-bold text-stone-900 leading-tight">
+                        {selectedHex.nome}
+                      </h4>
+                      <span className="text-[10px] text-stone-500 block">
+                        {selectedHex.aroOrigem ? `${selectedHex.aroOrigem}` : 'Raio concêntrico'}
+                        {selectedHex.distanciaKm ? ` • ${selectedHex.distanciaKm.toFixed(1)} km da loja` : ''}
+                      </span>
+                    </div>
+                  </div>
 
-            {/* Quick badges of active hexagons */}
-            <div className="flex flex-wrap gap-1 pt-1">
-              {hexagons
-                .filter((h) => h.ativa)
-                .map((h) => (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleHexagonActive(selectedHex.id)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer ${
+                        selectedHex.ativa
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
+                          : 'bg-stone-100 text-stone-500 border-stone-300 hover:bg-stone-200'
+                      }`}
+                      title="Ativar/Desativar este hexágono para entregas"
+                    >
+                      {selectedHex.ativa ? '✓ Ativo' : '✕ Inativo'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedHexId(null)}
+                      className="text-stone-400 hover:text-stone-700 p-1 cursor-pointer"
+                      title="Fechar inspetor"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Price Override Controls */}
+                <div className="bg-amber-50/70 p-2.5 rounded-xl border border-amber-200/80 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-stone-800 flex items-center gap-1">
+                      <DollarSign size={13} className="text-amber-600" />
+                      Valor da Entrega:
+                    </span>
+                    {selectedHex.taxaOriginalAro !== undefined &&
+                      Math.abs(selectedHex.taxa - selectedHex.taxaOriginalAro) > 0.01 && (
+                        <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-200 text-amber-900">
+                          Preço Alterado
+                        </span>
+                      )}
+                  </div>
+
+                  {/* Price input + Quick Steppers */}
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex-1">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-stone-400">
+                        R$
+                      </span>
+                      <input
+                        type="text"
+                        value={quickEditPrice}
+                        onChange={(e) => setQuickEditPrice(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleSaveQuickPrice();
+                          }
+                        }}
+                        className="w-full pl-8 pr-2 py-1 rounded-lg border border-amber-300 text-sm font-black text-stone-900 bg-white focus:ring-1 focus:ring-amber-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleSaveQuickPrice}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-900 font-bold text-xs cursor-pointer shadow-xs transition-colors"
+                    >
+                      Salvar
+                    </button>
+                  </div>
+
+                  {/* Increment / Decrement Stepper Buttons */}
+                  <div className="grid grid-cols-4 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleStepSelectedHexPrice(-1.0)}
+                      className="py-1 px-1.5 rounded bg-white hover:bg-stone-50 border border-stone-200 text-[10px] font-bold text-stone-700 cursor-pointer text-center"
+                      title="Diminuir R$ 1,00"
+                    >
+                      - R$ 1,00
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStepSelectedHexPrice(-0.5)}
+                      className="py-1 px-1.5 rounded bg-white hover:bg-stone-50 border border-stone-200 text-[10px] font-bold text-stone-700 cursor-pointer text-center"
+                      title="Diminuir R$ 0,50"
+                    >
+                      - R$ 0,50
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStepSelectedHexPrice(+0.5)}
+                      className="py-1 px-1.5 rounded bg-white hover:bg-stone-50 border border-stone-200 text-[10px] font-bold text-stone-700 cursor-pointer text-center"
+                      title="Aumentar R$ 0,50"
+                    >
+                      + R$ 0,50
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStepSelectedHexPrice(+1.0)}
+                      className="py-1 px-1.5 rounded bg-white hover:bg-stone-50 border border-stone-200 text-[10px] font-bold text-stone-700 cursor-pointer text-center"
+                      title="Aumentar R$ 1,00"
+                    >
+                      + R$ 1,00
+                    </button>
+                  </div>
+
+                  {/* Restore Circle Ring Pattern Button */}
+                  {selectedHex.taxaOriginalAro !== undefined &&
+                    Math.abs(selectedHex.taxa - selectedHex.taxaOriginalAro) > 0.01 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRestoreHexRingPrice(selectedHex)}
+                        className="w-full py-1 px-2 rounded-lg bg-amber-100/70 hover:bg-amber-100 text-amber-900 border border-amber-300/80 text-[10px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <RotateCcw size={11} />
+                        <span>
+                          Restaurar Preço Padrão do Aro (R$ {selectedHex.taxaOriginalAro.toFixed(2).replace('.', ',')})
+                        </span>
+                      </button>
+                    )}
+                </div>
+
+                <div className="flex items-center justify-between text-[10px] text-stone-500 pt-0.5">
                   <button
-                    key={h.id}
                     type="button"
-                    onClick={() => handleFocusHexagon(h)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border transition-transform hover:scale-105"
-                    style={{ borderColor: h.cor, backgroundColor: `${h.cor}15`, color: h.cor }}
-                    title={`Focar em ${h.nome}`}
+                    onClick={() => handleOpenEditHexagon(selectedHex)}
+                    className="text-purple-700 hover:text-purple-900 font-bold flex items-center gap-1 cursor-pointer"
                   >
-                    <span>⬢</span>
-                    <span>{h.nome}:</span>
-                    <span>{h.bloqueado ? 'BLOQ' : h.tipoPreco === 'adicional' ? `+R$${h.taxa.toFixed(2)}` : `R$${h.taxa.toFixed(2)}`}</span>
+                    <Edit2 size={11} />
+                    <span>Editar Detalhes</span>
                   </button>
-                ))}
-            </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteHexagon(selectedHex.id)}
+                    className="text-stone-400 hover:text-red-600 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 size={11} />
+                    <span>Excluir</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Floating Mode Status Chip bottom-left when nothing is selected */
+              <div className="absolute bottom-4 left-4 z-[1000] bg-white/95 backdrop-blur-md p-3 rounded-2xl shadow-lg border border-stone-200/90 max-w-sm space-y-2">
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-stone-100">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-stone-600 flex items-center gap-1.5">
+                    <Layers size={13} className="text-amber-500" />
+                    Modo: {modoZonas === 'aros' ? '⭕ Aros Padrão' : modoZonas === 'hexagono' ? '⬢ Somente Hexágono' : '⚡ Híbrido'}
+                  </span>
+                  <span className="text-[10px] font-semibold text-stone-400">
+                    {hexagons.filter((h) => h.ativa).length} hexágono(s) ativo(s)
+                  </span>
+                </div>
+
+                <p className="text-[11px] text-stone-500 leading-snug">
+                  {modoZonas === 'aros' && 'O frete é calculado puramente pelos aros concêntricos em KM.'}
+                  {modoZonas === 'hexagono' && 'O aro circula normalmente, mas SOMENTE entrega dentro dos hexágonos cadastrados! Clique em qualquer hexágono para ativá-lo ou alterar seu valor.'}
+                  {modoZonas === 'hibrido' && 'Calcula pelos aros, mas aplica o preço diferenciado se o pino entrar em um hexágono!'}
+                </p>
+
+                {/* Quick actions row */}
+                <div className="flex items-center gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowFillHoneycombModal(true)}
+                    className="flex-1 py-1 px-2 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Grid size={11} />
+                    <span>Preencher com Hexágonos</span>
+                  </button>
+                  {hexagons.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveSideTab('hexagonos')}
+                      className="py-1 px-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-[10px] font-bold cursor-pointer transition-colors"
+                    >
+                      Gerenciar ({hexagons.length})
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1805,16 +2180,27 @@ export const DeliveryRaiosView: React.FC = () => {
                   </p>
                 </div>
 
-                {/* Button / Form to Add / Edit Hexagon */}
+                {/* Action Buttons: Auto-Fill Honeycomb Grid & Manual Add */}
                 {!isCreatingHexagon ? (
-                  <button
-                    type="button"
-                    onClick={handleOpenCreateHexagon}
-                    className="w-full py-2.5 px-3 rounded-xl border-2 border-dashed border-purple-300 hover:border-purple-400 bg-purple-50/40 text-purple-800 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    <Plus size={16} />
-                    <span>Criar Nova Zona Hexagonal</span>
-                  </button>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowFillHoneycombModal(true)}
+                      className="w-full py-3 px-3.5 rounded-xl bg-gradient-to-r from-purple-700 via-purple-600 to-indigo-700 hover:from-purple-800 hover:to-indigo-800 text-white text-xs font-black transition-all cursor-pointer shadow-md flex items-center justify-center gap-2 hover:scale-[1.01]"
+                    >
+                      <Sparkles size={16} className="text-amber-300" />
+                      <span>Preencher Círculo com Grade de Hexágonos</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleOpenCreateHexagon}
+                      className="w-full py-2 px-3 rounded-xl border border-dashed border-purple-300 hover:border-purple-400 bg-purple-50/40 text-purple-800 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <Plus size={15} />
+                      <span>+ Criar Hexágono Manual</span>
+                    </button>
+                  </div>
                 ) : (
                   <form onSubmit={handleSaveHexagon} className="bg-stone-50 p-3.5 rounded-xl border border-purple-300 space-y-3 shadow-sm">
                     <div className="flex items-center justify-between">
@@ -2006,145 +2392,291 @@ export const DeliveryRaiosView: React.FC = () => {
                   </form>
                 )}
 
+                {/* Mass Actions & Filters Bar */}
+                {hexagons.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between gap-1 text-[10px]">
+                      <div className="flex items-center gap-1 bg-stone-100 p-0.5 rounded-lg">
+                        <button
+                          type="button"
+                          onClick={() => setHexFilterStatus('todos')}
+                          className={`px-2 py-1 rounded-md font-bold transition-colors ${
+                            hexFilterStatus === 'todos' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-500'
+                          }`}
+                        >
+                          Todos ({hexagons.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setHexFilterStatus('ativos')}
+                          className={`px-2 py-1 rounded-md font-bold transition-colors ${
+                            hexFilterStatus === 'ativos' ? 'bg-emerald-50 text-emerald-800 shadow-2xs' : 'text-stone-500'
+                          }`}
+                        >
+                          Ativos ({hexagons.filter((h) => h.ativa).length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setHexFilterStatus('inativos')}
+                          className={`px-2 py-1 rounded-md font-bold transition-colors ${
+                            hexFilterStatus === 'inativos' ? 'bg-stone-200 text-stone-800 shadow-2xs' : 'text-stone-500'
+                          }`}
+                        >
+                          Inativos ({hexagons.filter((h) => !h.ativa).length})
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleResetAllHexagonsToRingPrices}
+                        className="text-purple-700 hover:text-purple-900 font-bold px-1.5 py-1 rounded hover:bg-purple-50 transition-colors"
+                        title="Restaura todos os valores para as taxas originais dos aros"
+                      >
+                        Restaurar Preços
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[10px] text-stone-500 px-0.5">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleActivateAllHexagons}
+                          className="hover:text-emerald-700 font-semibold cursor-pointer underline"
+                        >
+                          Ativar Todos
+                        </button>
+                        <span>•</span>
+                        <button
+                          type="button"
+                          onClick={handleDeactivateAllHexagons}
+                          className="hover:text-amber-700 font-semibold cursor-pointer underline"
+                        >
+                          Desativar Todos
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleClearAllHexagons}
+                        className="text-stone-400 hover:text-red-600 font-semibold cursor-pointer underline"
+                      >
+                        Limpar Grade
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* List of Configured Hexagons */}
                 <div className="space-y-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 block">
-                    Hexágonos Cadastrados ({hexagons.length})
-                  </span>
-
                   {hexagons.length === 0 ? (
-                    <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 text-center text-xs text-stone-500">
-                      Nenhum hexágono cadastrado. Clique no botão acima para delimitar áreas especiais.
+                    <div className="p-4 rounded-xl bg-stone-50 border border-stone-200 text-center text-xs text-stone-500 space-y-2">
+                      <Hexagon size={24} className="mx-auto text-stone-300" />
+                      <p>Nenhum hexágono cadastrado no momento.</p>
+                      <button
+                        type="button"
+                        onClick={() => setShowFillHoneycombModal(true)}
+                        className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                      >
+                        Preencher Círculo Automaticamente
+                      </button>
                     </div>
                   ) : (
-                    hexagons.map((hex) => (
-                      <div
-                        key={hex.id}
-                        className={`p-3 rounded-xl border transition-all ${
-                          hex.id === editingHexId
-                            ? 'bg-purple-50/60 border-purple-400 ring-2 ring-purple-400/30'
-                            : hex.ativa
-                            ? 'bg-white border-stone-200 shadow-2xs hover:border-stone-300'
-                            : 'bg-stone-50 border-stone-200 opacity-60'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2 mb-1.5">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="w-4 h-4 rounded-md flex items-center justify-center text-white text-[10px] font-black shrink-0"
-                              style={{ backgroundColor: hex.cor }}
-                            >
-                              ⬢
-                            </span>
-                            <div>
-                              <span className="text-xs font-bold text-stone-900 block">{hex.nome}</span>
-                              {hex.descricao && (
-                                <span className="text-[10px] text-stone-500 block leading-tight">{hex.descricao}</span>
-                              )}
-                            </div>
-                          </div>
+                    hexagons
+                      .filter((hex) => {
+                        if (hexFilterStatus === 'ativos') return hex.ativa;
+                        if (hexFilterStatus === 'inativos') return !hex.ativa;
+                        return true;
+                      })
+                      .map((hex) => {
+                        const isSelected = hex.id === selectedHexId;
+                        const isModified =
+                          hex.taxaOriginalAro !== undefined &&
+                          Math.abs(hex.taxa - hex.taxaOriginalAro) > 0.01;
 
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleHexagonActive(hex.id)}
-                              className={`p-1 rounded-md transition-colors cursor-pointer ${
-                                hex.ativa ? 'text-emerald-600 hover:bg-emerald-50' : 'text-stone-400 hover:bg-stone-100'
-                              }`}
-                              title={hex.ativa ? 'Desativar hexágono' : 'Ativar hexágono'}
-                            >
-                              <Check size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleFocusHexagon(hex)}
-                              className="p-1 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
-                              title="Focar no mapa"
-                            >
-                              <Crosshair size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditHexagon(hex)}
-                              className="p-1 rounded-md text-stone-400 hover:text-purple-700 hover:bg-purple-50 transition-colors cursor-pointer"
-                              title="Editar"
-                            >
-                              <Edit2 size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteHexId(confirmDeleteHexId === hex.id ? null : hex.id)}
-                              className={`p-1 rounded-md transition-colors cursor-pointer ${
-                                confirmDeleteHexId === hex.id
-                                  ? 'text-red-700 bg-red-100'
-                                  : 'text-stone-400 hover:text-red-600 hover:bg-red-50'
-                              }`}
-                              title="Excluir hexágono"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Hexagon Details Pill Row */}
-                        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
-                          <span
-                            className="font-bold px-2 py-0.5 rounded-md border"
-                            style={{
-                              borderColor: `${hex.cor}60`,
-                              backgroundColor: `${hex.cor}15`,
-                              color: hex.cor,
+                        return (
+                          <div
+                            key={hex.id}
+                            onClick={() => {
+                              setSelectedHexId(hex.id);
+                              handleFocusHexagon(hex);
                             }}
+                            className={`p-3 rounded-xl border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-amber-50/70 border-amber-400 ring-2 ring-amber-400/40 shadow-sm'
+                                : hex.id === editingHexId
+                                ? 'bg-purple-50/60 border-purple-400 ring-2 ring-purple-400/30'
+                                : hex.ativa
+                                ? 'bg-white border-stone-200 shadow-2xs hover:border-stone-300 hover:bg-stone-50/50'
+                                : 'bg-stone-50 border-stone-200 opacity-60'
+                            }`}
                           >
-                            {hex.bloqueado
-                              ? '🚨 BLOQUEADO'
-                              : hex.tipoPreco === 'adicional'
-                              ? `+R$ ${hex.taxa.toFixed(2).replace('.', ',')} (Sobretaxa)`
-                              : `R$ ${hex.taxa.toFixed(2).replace('.', ',')} (Fixo)`}
-                          </span>
+                            <div className="flex items-start justify-between gap-2 mb-1.5">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className="w-4 h-4 rounded-md flex items-center justify-center text-white text-[10px] font-black shrink-0"
+                                  style={{ backgroundColor: hex.cor }}
+                                >
+                                  ⬢
+                                </span>
+                                <div>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-xs font-bold text-stone-900 block">{hex.nome}</span>
+                                    {isModified && (
+                                      <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-200">
+                                        Personalizado
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="text-[10px] text-stone-400 block leading-tight">
+                                    {hex.aroOrigem ? `${hex.aroOrigem}` : 'Aro correspondente'}
+                                    {hex.distanciaKm ? ` • ${hex.distanciaKm.toFixed(1)} km` : ''}
+                                  </span>
+                                </div>
+                              </div>
 
-                          <span className="bg-stone-100 text-stone-700 px-2 py-0.5 rounded-md font-semibold">
-                            Raio: {hex.raioKm} km
-                          </span>
-
-                          {hex.tempoMin && (
-                            <span className="bg-stone-100 text-stone-600 px-2 py-0.5 rounded-md">
-                              ~{hex.tempoMin} min
-                            </span>
-                          )}
-
-                          <span className="text-stone-400 font-mono text-[9px] ml-auto">
-                            Arrastável no mapa
-                          </span>
-                        </div>
-
-                        {/* Inline Delete Confirmation */}
-                        {confirmDeleteHexId === hex.id && (
-                          <div className="mt-2.5 pt-2 border-t border-red-200/70 flex items-center justify-between gap-2 bg-red-50/90 -mx-3 -mb-3 p-2.5 rounded-b-xl animate-in fade-in">
-                            <div className="text-red-800 font-bold text-[11px] flex items-center gap-1.5">
-                              <AlertTriangle size={13} className="text-red-600 shrink-0" />
-                              <span>Excluir este hexágono?</span>
+                              <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleHexagonActive(hex.id)}
+                                  className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                    hex.ativa
+                                      ? 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100'
+                                      : 'text-stone-400 hover:bg-stone-200'
+                                  }`}
+                                  title={hex.ativa ? 'Desativar este hexágono' : 'Ativar este hexágono'}
+                                >
+                                  <Check size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleFocusHexagon(hex)}
+                                  className="p-1 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+                                  title="Focar no mapa"
+                                >
+                                  <Crosshair size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditHexagon(hex)}
+                                  className="p-1 rounded-md text-stone-400 hover:text-purple-700 hover:bg-purple-50 transition-colors cursor-pointer"
+                                  title="Editar"
+                                >
+                                  <Edit2 size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteHexId(confirmDeleteHexId === hex.id ? null : hex.id)}
+                                  className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                    confirmDeleteHexId === hex.id
+                                      ? 'text-red-700 bg-red-100'
+                                      : 'text-stone-400 hover:text-red-600 hover:bg-red-50'
+                                  }`}
+                                  title="Excluir hexágono"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteHexagon(hex.id)}
-                                className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white rounded-md font-bold text-[11px] cursor-pointer shadow-xs transition-colors"
-                              >
-                                Sim, Excluir
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteHexId(null)}
-                                className="px-2 py-1 bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 rounded-md font-medium text-[11px] cursor-pointer transition-colors"
-                              >
-                                Cancelar
-                              </button>
+
+                            {/* Hexagon Details Pill Row & Quick Price Adjuster */}
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 text-[10px]">
+                              <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                                <span
+                                  className="font-bold px-2 py-0.5 rounded-md border"
+                                  style={{
+                                    borderColor: `${hex.cor}60`,
+                                    backgroundColor: `${hex.cor}15`,
+                                    color: hex.cor,
+                                  }}
+                                >
+                                  {hex.bloqueado
+                                    ? '🚨 BLOQUEADO'
+                                    : hex.tipoPreco === 'adicional'
+                                    ? `+R$ ${hex.taxa.toFixed(2).replace('.', ',')}`
+                                    : `R$ ${hex.taxa.toFixed(2).replace('.', ',')}`}
+                                </span>
+
+                                {/* Quick Stepper buttons inline in sidebar */}
+                                <div className="flex items-center gap-0.5 bg-stone-100 rounded-md p-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const updated = hexagons.map((h) =>
+                                        h.id === hex.id ? { ...h, taxa: Math.max(0, h.taxa - 1) } : h
+                                      );
+                                      setHexagons(updated);
+                                      updateSettings({ deliveryHexagons: updated });
+                                    }}
+                                    className="px-1.5 py-0.5 rounded bg-white hover:bg-stone-50 text-[9px] font-bold text-stone-700 border border-stone-200"
+                                    title="Reduzir R$ 1,00"
+                                  >
+                                    -1
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const updated = hexagons.map((h) =>
+                                        h.id === hex.id ? { ...h, taxa: h.taxa + 1 } : h
+                                      );
+                                      setHexagons(updated);
+                                      updateSettings({ deliveryHexagons: updated });
+                                    }}
+                                    className="px-1.5 py-0.5 rounded bg-white hover:bg-stone-50 text-[9px] font-bold text-stone-700 border border-stone-200"
+                                    title="Aumentar R$ 1,00"
+                                  >
+                                    +1
+                                  </button>
+                                </div>
+
+                                {isModified && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRestoreHexRingPrice(hex)}
+                                    className="text-[9px] font-bold text-amber-800 hover:underline flex items-center gap-0.5"
+                                    title="Restaurar valor original do aro"
+                                  >
+                                    <RotateCcw size={9} />
+                                    <span>Padrão (R$ {hex.taxaOriginalAro?.toFixed(2).replace('.', ',')})</span>
+                                  </button>
+                                )}
+                              </div>
+
+                              <span className="bg-stone-100 text-stone-700 px-2 py-0.5 rounded-md font-semibold">
+                                {hex.raioKm} km
+                              </span>
                             </div>
+
+                            {/* Inline Delete Confirmation */}
+                            {confirmDeleteHexId === hex.id && (
+                              <div
+                                className="mt-2.5 pt-2 border-t border-red-200/70 flex items-center justify-between gap-2 bg-red-50/90 -mx-3 -mb-3 p-2.5 rounded-b-xl animate-in fade-in"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <div className="text-red-800 font-bold text-[11px] flex items-center gap-1.5">
+                                  <AlertTriangle size={13} className="text-red-600 shrink-0" />
+                                  <span>Excluir este hexágono?</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteHexagon(hex.id)}
+                                    className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white rounded-md font-bold text-[11px] cursor-pointer shadow-xs transition-colors"
+                                  >
+                                    Sim, Excluir
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteHexId(null)}
+                                    className="px-2 py-1 bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 rounded-md font-medium text-[11px] cursor-pointer transition-colors"
+                                  >
+                                    Cancelar
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    ))
+                        );
+                      })
                   )}
                 </div>
               </div>
@@ -2152,6 +2684,209 @@ export const DeliveryRaiosView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Modal: Preencher Círculo com Grade de Hexágonos */}
+      {showFillHoneycombModal && (
+        <div className="fixed inset-0 z-[2000] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-white rounded-2xl shadow-2xl border border-stone-200 max-w-lg w-full overflow-hidden flex flex-col max-h-[90vh]">
+            {/* Modal Header */}
+            <div className="bg-gradient-to-r from-purple-800 via-indigo-800 to-purple-900 text-white p-4 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center text-amber-300">
+                  <Sparkles size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-white">Preencher Círculo com Hexágonos</h3>
+                  <p className="text-[11px] text-purple-200">
+                    Gera malha contínua no círculo e herda o padrão de preços dos aros concêntricos.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowFillHoneycombModal(false)}
+                className="text-purple-200 hover:text-white p-1 rounded-lg transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-4 space-y-4 overflow-y-auto">
+              {/* Radius of Hexagons */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-stone-800 flex items-center justify-between">
+                  <span>Tamanho de cada Hexágono (Raio em KM):</span>
+                  <span className="text-purple-700 font-black">{honeycombHexRadiusKm} km</span>
+                </label>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[0.5, 0.8, 1.0, 1.5, 2.0].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setHoneycombHexRadiusKm(r)}
+                      className={`py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer text-center ${
+                        honeycombHexRadiusKm === r
+                          ? 'bg-purple-600 text-white border-purple-600 shadow-2xs'
+                          : 'bg-stone-50 hover:bg-stone-100 text-stone-700 border-stone-200'
+                      }`}
+                    >
+                      {r} km
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <span className="text-[11px] text-stone-500">Ou digite um valor customizado:</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.2"
+                    max="10"
+                    value={honeycombHexRadiusKm}
+                    onChange={(e) => setHoneycombHexRadiusKm(Math.max(0.2, parseFloat(e.target.value) || 0.5))}
+                    className="w-20 px-2 py-1 rounded-lg border border-stone-300 text-xs font-bold text-stone-800 bg-white"
+                  />
+                  <span className="text-xs text-stone-600">km</span>
+                </div>
+              </div>
+
+              {/* Coverage Circle Area */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-stone-800 flex items-center justify-between">
+                  <span>Área do Círculo a Preencher (Raio da Loja):</span>
+                  <span className="text-purple-700 font-black">{honeycombCircleRadiusKm} km</span>
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {tiers.map((t) => (
+                    <button
+                      key={t.distanciaKm}
+                      type="button"
+                      onClick={() => setHoneycombCircleRadiusKm(t.distanciaKm)}
+                      className={`py-1.5 px-3 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                        honeycombCircleRadiusKm === t.distanciaKm
+                          ? 'bg-purple-600 text-white border-purple-600 shadow-2xs'
+                          : 'bg-stone-50 hover:bg-stone-100 text-stone-700 border-stone-200'
+                      }`}
+                    >
+                      {t.nome || `Até ${t.distanciaKm} km`}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <span className="text-[11px] text-stone-500">Ou limite customizado:</span>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    max="50"
+                    value={honeycombCircleRadiusKm}
+                    onChange={(e) => setHoneycombCircleRadiusKm(Math.max(0.5, parseFloat(e.target.value) || 5))}
+                    className="w-20 px-2 py-1 rounded-lg border border-stone-300 text-xs font-bold text-stone-800 bg-white"
+                  />
+                  <span className="text-xs text-stone-600">km</span>
+                </div>
+              </div>
+
+              {/* Initial Activation Option */}
+              <div className="space-y-1.5 bg-stone-50 p-3 rounded-xl border border-stone-200">
+                <span className="text-xs font-bold text-stone-800 block">Status Inicial dos Hexágonos:</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setHoneycombInitialActive(true)}
+                    className={`p-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer text-left ${
+                      honeycombInitialActive
+                        ? 'bg-emerald-50 text-emerald-900 border-emerald-400 ring-2 ring-emerald-400/30 shadow-2xs'
+                        : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
+                    }`}
+                  >
+                    <span className="block font-black">✓ Ativar Todos Imediatamente</span>
+                    <span className="text-[10px] font-normal text-stone-500 block leading-tight">
+                      Pronto para entrega imediata em toda a malha.
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setHoneycombInitialActive(false)}
+                    className={`p-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer text-left ${
+                      !honeycombInitialActive
+                        ? 'bg-purple-50 text-purple-900 border-purple-400 ring-2 ring-purple-400/30 shadow-2xs'
+                        : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
+                    }`}
+                  >
+                    <span className="block font-black">○ Iniciar Inativos</span>
+                    <span className="text-[10px] font-normal text-stone-500 block leading-tight">
+                      Hexágonos aparecem no mapa e vão sendo ativados ao clicar!
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Replace vs Append */}
+              <div className="flex items-center justify-between text-xs bg-stone-50 p-2.5 rounded-xl border border-stone-200">
+                <span className="font-semibold text-stone-700">Se já existirem hexágonos:</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setHoneycombReplaceMode('replace')}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
+                      honeycombReplaceMode === 'replace' ? 'bg-purple-700 text-white' : 'text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    Substituir Grade
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHoneycombReplaceMode('append')}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
+                      honeycombReplaceMode === 'append' ? 'bg-purple-700 text-white' : 'text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    Somar aos Existentes
+                  </button>
+                </div>
+              </div>
+
+              {/* Estimation Badge & Info */}
+              <div className="bg-purple-50 p-3 rounded-xl border border-purple-200 text-xs text-purple-900 space-y-1">
+                <div className="flex items-center justify-between font-bold">
+                  <span className="flex items-center gap-1.5">
+                    <Layers size={14} className="text-purple-700" />
+                    <span>Estimativa de Geração:</span>
+                  </span>
+                  <span className="text-sm font-black text-purple-800">
+                    ~{estimateHoneycombCount(honeycombCircleRadiusKm, honeycombHexRadiusKm)} hexágonos
+                  </span>
+                </div>
+                <p className="text-[11px] text-purple-800/80 leading-relaxed">
+                  💡 No modo <strong>Somente Hexágono</strong>, os aros concêntricos continuam visíveis normalmente no mapa, mas a entrega só é permitida dentro dos hexágonos ativos. Cada hexágono herda o preço do seu aro e você pode clicar nele para ativar ou trocar o valor a qualquer momento.
+                </p>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 bg-stone-50 border-t border-stone-200 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowFillHoneycombModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-stone-600 hover:bg-stone-200 transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleExecuteGenerateHoneycomb}
+                className="px-5 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-purple-700 to-indigo-700 hover:from-purple-800 hover:to-indigo-800 text-white shadow-md transition-all cursor-pointer flex items-center gap-1.5 hover:scale-105"
+              >
+                <Sparkles size={14} className="text-amber-300" />
+                <span>Gerar Grade de Hexágonos</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

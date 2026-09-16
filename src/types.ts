@@ -275,6 +275,9 @@ export interface DeliveryHexagonZone {
   bloqueado?: boolean; // Se verdadeiro, não realiza entregas nesta zona
   cor: string; // Cor do hexágono no mapa
   ativa: boolean;
+  distanciaKm?: number; // Distância do centro da loja em KM
+  aroOrigem?: string; // Identificador ou nome do aro concêntrico de origem
+  taxaOriginalAro?: number; // Preço original herdado do aro correspondente
 }
 
 export interface StoreSettings {

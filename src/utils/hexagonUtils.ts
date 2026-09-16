@@ -127,3 +127,127 @@ export const DEFAULT_HEXAGONS: DeliveryHexagonZone[] = [
     ativa: true,
   },
 ];
+
+export interface GenerateHoneycombOptions {
+  centerLat: number;
+  centerLon: number;
+  hexagonRadiusKm: number; // Raio do hexágono individual (ex: 1.0 km)
+  circleRadiusKm: number; // Raio máximo do círculo a preencher (ex: 5.0 km)
+  tiers: DeliveryRadiusTier[]; // Aros concêntricos para herdar preços e tempos
+  initialActive?: boolean; // Se começam ativos ou inativos (para ativar ao clicar)
+  namePrefix?: string;
+}
+
+/**
+ * Estimates how many hexagons will be generated for a circle radius and hexagon radius
+ */
+export function estimateHoneycombCount(circleRadiusKm: number, hexagonRadiusKm: number): number {
+  if (hexagonRadiusKm <= 0 || circleRadiusKm <= 0) return 0;
+  // Area of circle = PI * R^2; Area of regular hexagon = (3 * sqrt(3) / 2) * r^2 (~2.598 * r^2)
+  const hexArea = 2.598 * hexagonRadiusKm * hexagonRadiusKm;
+  const circleArea = Math.PI * circleRadiusKm * circleRadiusKm;
+  return Math.max(1, Math.round(circleArea / hexArea));
+}
+
+/**
+ * Generates a seamless honeycomb hexagonal grid that tiles the area of a circle.
+ * Each hexagon adopts the base fee (taxa) and estimated time of the concentric ring (tier) it falls into.
+ */
+export function generateHexagonHoneycombGrid(options: GenerateHoneycombOptions): DeliveryHexagonZone[] {
+  const {
+    centerLat,
+    centerLon,
+    hexagonRadiusKm,
+    circleRadiusKm,
+    tiers,
+    initialActive = true,
+  } = options;
+
+  const R_EARTH = 6371; // Earth radius in km
+  const r = Math.max(0.1, hexagonRadiusKm);
+  const maxR = Math.max(r, circleRadiusKm);
+
+  const latRad = (centerLat * Math.PI) / 180;
+  const kmToLat = 180 / (Math.PI * R_EARTH);
+  const kmToLon = 180 / (Math.PI * R_EARTH * Math.cos(latRad));
+
+  // Flat-topped regular hexagon step sizes
+  const deltaX = 1.5 * r; // Horizontal spacing between columns
+  const deltaY = Math.sqrt(3) * r; // Vertical spacing between rows in the same column
+  const halfDeltaY = deltaY / 2; // Vertical offset for alternate columns
+
+  const maxCols = Math.ceil((maxR + r) / deltaX);
+  const maxRows = Math.ceil((maxR + r) / deltaY);
+
+  const sortedTiers = [...tiers].sort((a, b) => a.distanciaKm - b.distanciaKm);
+  const fallbackTier: DeliveryRadiusTier = sortedTiers[sortedTiers.length - 1] || {
+    distanciaKm: maxR,
+    taxa: 12.0,
+    tempoMin: 50,
+    cor: '#8B5CF6',
+    nome: 'Aro Padrão',
+  };
+
+  const results: DeliveryHexagonZone[] = [];
+  const timestamp = Date.now().toString(36);
+  let hexIndex = 1;
+
+  for (let col = -maxCols; col <= maxCols; col++) {
+    const xKm = col * deltaX;
+    const colOffset = Math.abs(col) % 2 === 1 ? halfDeltaY : 0;
+
+    for (let row = -maxRows; row <= maxRows; row++) {
+      const yKm = row * deltaY + colOffset;
+      const distFromCenterKm = Math.sqrt(xKm * xKm + yKm * yKm);
+
+      // Only include hexagons whose center or boundary is within the circle coverage area
+      if (distFromCenterKm > maxR + r * 0.15) {
+        continue;
+      }
+
+      const hexLat = centerLat + yKm * kmToLat;
+      const hexLon = centerLon + xKm * kmToLon;
+
+      const realDistKm = haversineDistanceCoords(centerLat, centerLon, hexLat, hexLon);
+      const roundedDist = Math.round(realDistKm * 10) / 10;
+
+      // Find matching concentric ring (tier) for price inheritance
+      const matchedTier = sortedTiers.find((t) => t.distanciaKm >= realDistKm) || fallbackTier;
+      const tierIndex = matchedTier ? sortedTiers.indexOf(matchedTier) + 1 : sortedTiers.length;
+      const tierName = matchedTier?.nome || `Aro ${tierIndex} (até ${matchedTier?.distanciaKm || roundedDist} km)`;
+
+      const hexId = `hex-grid-${col}_${row}-${timestamp}`;
+      const hexName = `⬢ Hex #${hexIndex} (${roundedDist} km)`;
+
+      results.push({
+        id: hexId,
+        nome: hexName,
+        descricao: `Hexágono no ${tierName} (${roundedDist} km da loja)`,
+        lat: hexLat,
+        lon: hexLon,
+        raioKm: r,
+        taxa: matchedTier ? matchedTier.taxa : fallbackTier.taxa,
+        tipoPreco: 'fixo',
+        tempoMin: matchedTier ? matchedTier.tempoMin : fallbackTier.tempoMin,
+        bloqueado: false,
+        cor: matchedTier?.cor || '#8B5CF6',
+        ativa: initialActive,
+        distanciaKm: roundedDist,
+        aroOrigem: tierName,
+        taxaOriginalAro: matchedTier ? matchedTier.taxa : fallbackTier.taxa,
+      });
+
+      hexIndex++;
+    }
+  }
+
+  // Sort by distance from store so the closest hexagons appear first in lists
+  results.sort((a, b) => (a.distanciaKm || 0) - (b.distanciaKm || 0));
+
+  // Re-number names neatly in order of distance
+  return results.map((h, idx) => ({
+    ...h,
+    nome: `⬢ Hexágono #${idx + 1} (${h.distanciaKm} km)`,
+  }));
+}
+

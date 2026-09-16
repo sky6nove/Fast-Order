@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
 import { 
   CheckCircle2, 
@@ -65,12 +65,18 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
 
   const chatMessagesEndRef = useRef<HTMLDivElement>(null);
 
+  const isOrderCancelled = Boolean(
+    order?.status === 'Cancelado' ||
+    order?.solicitacaoCancelamento?.status === 'aceito' ||
+    order?.cancellationRequest?.status === 'aprovado'
+  );
+
   useEffect(() => {
-    if (order?.status === 'Cancelado') {
+    if (isOrderCancelled) {
       setShowPixModal(false);
       setShowChangePaymentModal(false);
     }
-  }, [order?.status]);
+  }, [isOrderCancelled]);
 
   useEffect(() => {
     if (showChatModal) {
@@ -79,7 +85,7 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
   }, [order?.mensagensChat?.length, showChatModal]);
 
   const handleOpenPixModal = async () => {
-    if (!order) return;
+    if (!order || isOrderCancelled) return;
     setShowPixModal(true);
     setPixLoading(true);
     setPixPaymentId('');
@@ -222,15 +228,29 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
     }
   };
 
-  const isDirectCancellationEligible = Boolean(
+  const isOnlinePaymentConfirmed = Boolean(
+    order?.formaPagamentoDetalhe?.toLowerCase().includes('aprovado') ||
+    (order as any)?.pagamentoOnlineConfirmado
+  );
+
+  const isNotAcceptedByOperator = Boolean(
     order &&
-    order.status !== 'Cancelado' &&
     order.status !== 'Preparando' &&
     order.status !== 'Pronto' &&
     order.status !== 'Saiu para Entrega' &&
     order.status !== 'Entregue' &&
-    (order.pagamentoPendente === true || order.status === 'Aguardando Pagamento') &&
-    (order.isAgendado || Boolean(order.agendadoPara) || order.status === 'Aguardando Pagamento')
+    order.status !== 'Cancelado'
+  );
+
+  const isScheduled = Boolean(order?.isAgendado || order?.agendadoPara);
+  const isWaitingPayment = order?.status === 'Aguardando Pagamento' || order?.pagamentoPendente === true;
+
+  const isDirectCancellationEligible = Boolean(
+    order &&
+    !isOrderCancelled &&
+    isNotAcceptedByOperator &&
+    !isOnlinePaymentConfirmed &&
+    (isScheduled || isWaitingPayment)
   );
 
   const handleConfirmCancelRequest = () => {
@@ -243,6 +263,8 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
         requestOrderCancellation(order.id, cancelMotivo.trim(), true);
       }
       setShowCancelModal(false);
+      setShowPixModal(false);
+      setShowChangePaymentModal(false);
       setCancelMotivo('');
     } else {
       requestOrderCancellation(order.id, cancelMotivo.trim());
@@ -281,8 +303,19 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
 
   const currentStep = order ? getStatusStep(order.status) : 0;
   const isPixPending =
-    order?.status !== 'Cancelado' &&
+    !isOrderCancelled &&
     (order?.status === 'Aguardando Pagamento' || (order?.metodoPagamento === 'PIX' && order?.pagamentoPendente));
+
+  const displayPaymentDetail = useMemo(() => {
+    if (!order) return '';
+    const raw = order.formaPagamentoDetalhe || order.metodoPagamento || '';
+    if (isOrderCancelled) {
+      const clean = raw.replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '').replace(/⏳/g, '').trim();
+      return clean ? `${clean} (Cancelado)` : 'PIX Online (Cancelado)';
+    }
+    return raw;
+  }, [order?.formaPagamentoDetalhe, order?.metodoPagamento, isOrderCancelled]);
+
   const unreadOperatorMessages = (order?.mensagensChat || []).filter((m) => m.remetente === 'operador' && !m.lida).length;
 
   return (
@@ -347,25 +380,25 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                 <div className="text-right">
                   <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider block">Status Atual</span>
                   <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold mt-1 ${
-                    order.status === 'Cancelado' ? 'bg-red-50 text-red-700 border border-red-200' :
+                    isOrderCancelled ? 'bg-red-50 text-red-700 border border-red-200' :
                     order.status === 'Entregue' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
                     order.status === 'Aguardando Pagamento' ? 'bg-amber-50 text-amber-800 border border-amber-300' :
                     order.status === 'Pronto' || order.status === 'Saiu para Entrega' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
                     'bg-stone-100 text-stone-700 border border-stone-200'
                   }`}>
-                    {order.status === 'Cancelado' && <XCircle size={13} />}
-                    {order.status === 'Entregue' && <CheckCircle2 size={13} />}
-                    {order.status === 'Aguardando Pagamento' && <Clock size={13} className="text-amber-600" />}
-                    {order.status === 'Pronto' && <ChefHat size={13} />}
-                    {order.status === 'Saiu para Entrega' && <Bike size={13} />}
-                    {order.status === 'Preparando' && <Clock size={13} />}
-                    <span>{order.status}</span>
+                    {isOrderCancelled && <XCircle size={13} />}
+                    {!isOrderCancelled && order.status === 'Entregue' && <CheckCircle2 size={13} />}
+                    {!isOrderCancelled && order.status === 'Aguardando Pagamento' && <Clock size={13} className="text-amber-600" />}
+                    {!isOrderCancelled && order.status === 'Pronto' && <ChefHat size={13} />}
+                    {!isOrderCancelled && order.status === 'Saiu para Entrega' && <Bike size={13} />}
+                    {!isOrderCancelled && order.status === 'Preparando' && <Clock size={13} />}
+                    <span>{isOrderCancelled ? 'Cancelado' : order.status}</span>
                   </span>
                 </div>
               </div>
 
-              {/* Status Notice for Waiting Payment */}
-              {isPixPending && (
+              {/* Status Notice for Waiting Payment (strictly hidden if cancelled) */}
+              {isPixPending && !isOrderCancelled && (
                 <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 text-amber-950 text-xs space-y-2.5">
                   <div className="flex items-start gap-2.5">
                     <Clock size={18} className="text-amber-700 shrink-0 mt-0.5 animate-pulse" />
@@ -400,23 +433,38 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                 </div>
               )}
 
-              {/* Cancellation status warning if requested */}
-              {order.solicitacaoCancelamento && order.status !== 'Cancelado' && (
-                <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-900 flex items-start gap-2.5">
-                  <AlertTriangle size={16} className="text-red-600 shrink-0 mt-0.5" />
+              {/* Cancellation status warning if requested and pending operator */}
+              {order.solicitacaoCancelamento && order.solicitacaoCancelamento.status === 'pendente' && !isOrderCancelled && (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-900 flex items-start gap-2.5">
+                  <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
                   <div className="flex-1">
                     <span className="font-bold block">Solicitação de Cancelamento Enviada</span>
-                    <span className="text-[11px] text-red-700">
+                    <span className="text-[11px] text-amber-800">
                       Motivo: "{order.solicitacaoCancelamento.motivo}". O operador do PDV está analisando no chat.
                     </span>
                   </div>
                 </div>
               )}
 
-              {order.status === 'Cancelado' ? (
-                <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-center text-red-800 text-xs space-y-1">
-                  <p className="font-bold">Este pedido foi cancelado.</p>
-                  {order.motivoCancelamento && <p>Motivo: {order.motivoCancelamento}</p>}
+              {isOrderCancelled ? (
+                <div className="bg-red-50 border border-red-200 rounded-2xl p-5 text-center text-red-900 space-y-2">
+                  <div className="w-12 h-12 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto shadow-xs">
+                    <XCircle size={26} />
+                  </div>
+                  <h3 className="font-serif font-bold text-base text-red-900">Pedido Cancelado</h3>
+                  <p className="text-xs text-red-800">
+                    Este pedido foi cancelado e não entrará em produção. Nenhuma cobrança foi efetuada.
+                  </p>
+                  {order.motivoCancelamento && (
+                    <div className="bg-white/80 border border-red-200 rounded-xl p-2.5 text-xs text-stone-700 max-w-md mx-auto">
+                      <span className="font-semibold text-stone-600">Motivo:</span> {order.motivoCancelamento}
+                    </div>
+                  )}
+                  {order.isAgendado && order.agendadoPara && (
+                    <p className="text-[11px] text-stone-500">
+                      Horário agendado: {order.agendadoPara}
+                    </p>
+                  )}
                 </div>
               ) : (
                 /* Timeline Progress */
@@ -505,7 +553,7 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                   )}
                 </button>
 
-                {order.status !== 'Cancelado' && order.status !== 'Entregue' && (
+                {!isOrderCancelled && order.status !== 'Entregue' && (
                   <button
                     type="button"
                     onClick={() => setShowCancelModal(true)}
@@ -587,8 +635,8 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                 <div className="flex justify-between text-xs text-stone-600 items-center">
                   <span>Forma de Pagamento:</span>
                   <div className="flex items-center gap-2">
-                    <span className="font-medium">{order.formaPagamentoDetalhe || order.metodoPagamento}</span>
-                    {order.status !== 'Entregue' && order.status !== 'Cancelado' && (
+                    <span className="font-medium">{displayPaymentDetail}</span>
+                    {!isOrderCancelled && order.status !== 'Entregue' && (
                       <button
                         type="button"
                         onClick={() => setShowChangePaymentModal(true)}
@@ -599,6 +647,12 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                     )}
                   </div>
                 </div>
+                {isOrderCancelled && (
+                  <div className="flex justify-between text-xs text-red-700 bg-red-50 p-2.5 rounded-xl border border-red-200 font-semibold items-center">
+                    <span>Status do Pagamento:</span>
+                    <span className="font-bold">Cancelado (Sem cobrança)</span>
+                  </div>
+                )}
                 {order.trocoPara && (
                   <div className="flex justify-between text-xs text-stone-600">
                     <span>Troco para:</span>
@@ -903,7 +957,7 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                     <span>Cancelamento Direto Disponível</span>
                   </div>
                   <p className="text-[11px] text-amber-800 leading-relaxed">
-                    Como o seu pedido ainda não foi aceito pelo operador e o pagamento online não foi confirmado, você pode cancelar o pedido imediatamente sem precisar de aprovação manual da loja.
+                    Como o seu pedido está agendado / ainda não foi aceito pelo operador e o pagamento online não foi confirmado, você pode cancelar o pedido diretamente sem precisar de aprovação da loja.
                   </p>
                 </div>
               ) : (
