@@ -168,6 +168,14 @@ export const DeliveryRaiosView: React.FC = () => {
   const [newRingTempo, setNewRingTempo] = useState('40');
   const [newRingCor, setNewRingCor] = useState(DEFAULT_RING_COLORS[0]);
 
+  // Active Ring (Aro) Edit state
+  const [editingTierKm, setEditingTierKm] = useState<number | null>(null);
+  const [editTierKmInput, setEditTierKmInput] = useState<string>('');
+  const [editTierTaxaInput, setEditTierTaxaInput] = useState<string>('');
+  const [editTierTempoInput, setEditTierTempoInput] = useState<string>('');
+  const [editTierCorInput, setEditTierCorInput] = useState<string>('');
+  const [editTierNomeInput, setEditTierNomeInput] = useState<string>('');
+
   // Hexagon Form / Edit state
   const [isCreatingHexagon, setIsCreatingHexagon] = useState(false);
   const [editingHexId, setEditingHexId] = useState<string | null>(null);
@@ -614,8 +622,14 @@ export const DeliveryRaiosView: React.FC = () => {
         interactive: true,
       });
 
+      labelMarker.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        handleStartEditRing(tier);
+        setActiveSideTab('aros');
+      });
+
       labelMarker.bindTooltip(
-        `<strong>${tier.nome || `Aro de ${tier.distanciaKm} km`}</strong><br/>Taxa: R$ ${tier.taxa.toFixed(2).replace('.', ',')}<br/>Tempo: ${tier.tempoMin} min`,
+        `<strong>${tier.nome || `Aro de ${tier.distanciaKm} km`}</strong><br/>Taxa: R$ ${tier.taxa.toFixed(2).replace('.', ',')}<br/>Tempo: ${tier.tempoMin} min<br/><span style="color:#f59e0b;font-weight:bold;font-size:10px;">✎ Clique para editar este aro</span>`,
         { direction: 'top' }
       );
 
@@ -657,59 +671,79 @@ export const DeliveryRaiosView: React.FC = () => {
 
       polygon.bindTooltip(
         `<strong>${hex.nome}</strong><br/>Taxa: R$ ${hex.taxa.toFixed(2).replace('.', ',')}<br/>${
-          hex.ativa ? '✓ Ativo (Clique para editar valor)' : '✕ Inativo (Clique para ativar)'
+          hex.ativa ? '✓ Ativo (Clique para selecionar/editar)' : '✕ Inativo (Clique para ativar)'
         }`,
         { sticky: true }
       );
 
       polygon.addTo(hexGroup);
 
-      // Center Handle Badge
-      const isAdicional = hex.tipoPreco === 'adicional';
-      const badgeText = hex.bloqueado
-        ? 'BLOQUEADO'
-        : !hex.ativa
-        ? `○ R$ ${hex.taxa.toFixed(2).replace('.', ',')}`
-        : isAdicional
-        ? `+R$ ${hex.taxa.toFixed(2).replace('.', ',')}`
-        : `R$ ${hex.taxa.toFixed(2).replace('.', ',')}`;
-
-      const centerIcon = L.divIcon({
-        className: 'custom-hex-center-handle',
-        html: `
-          <div style="
-            transform: translate(-50%, -50%);
-            display: inline-flex;
-            align-items: center;
-            background: ${hex.ativa ? '#FFFFFF' : '#F1F5F9'};
-            border: ${isSelected ? '2.5px solid #F59E0B' : `1.5px solid ${hex.ativa ? hex.cor : '#94A3B8'}`};
-            border-radius: 9999px;
-            box-shadow: ${isSelected ? '0 4px 14px rgba(245, 158, 11, 0.4)' : '0 2px 8px rgba(0,0,0,0.15)'};
-            padding: 2px 7px;
-            gap: 4px;
-            white-space: nowrap;
-            font-family: sans-serif;
-            cursor: pointer;
-            opacity: ${hex.ativa ? 1 : 0.75};
-            ${isSelected ? 'scale: 1.12; font-weight: bold;' : ''}
-          ">
-            <span style="font-size: 9px; color: ${hex.ativa ? hex.cor : '#94A3B8'}; font-weight: 900;">
-              ${hex.ativa ? '⬢' : '○'}
-            </span>
-            <span style="font-size: 11px; font-weight: 800; color: ${
-              hex.ativa ? (hex.bloqueado ? '#DC2626' : '#1E293B') : '#64748B'
-            };">
-              ${badgeText}
-            </span>
-          </div>
-        `,
-        iconSize: [0, 0],
-      });
+      // Center Handle: Clean and discrete, WITHOUT the price text cluttering the map visual
+      const centerIcon = isSelected
+        ? L.divIcon({
+            className: 'custom-hex-center-handle-selected',
+            html: `
+              <div style="
+                transform: translate(-50%, -50%);
+                display: inline-flex;
+                align-items: center;
+                background: #FFFFFF;
+                border: 2px solid #F59E0B;
+                border-radius: 9999px;
+                box-shadow: 0 4px 12px rgba(245, 158, 11, 0.45);
+                padding: 2px 8px;
+                gap: 4px;
+                white-space: nowrap;
+                font-family: sans-serif;
+                cursor: pointer;
+              ">
+                <span style="font-size: 10px; color: #F59E0B; font-weight: 900;">⬢</span>
+                <span style="font-size: 11px; font-weight: 800; color: #1E293B;">${hex.nome}</span>
+              </div>
+            `,
+            iconSize: [0, 0],
+          })
+        : L.divIcon({
+            className: 'custom-hex-center-handle',
+            html: hex.bloqueado
+              ? `
+                <div style="
+                  transform: translate(-50%, -50%);
+                  width: 16px;
+                  height: 16px;
+                  border-radius: 50%;
+                  background: #EF4444;
+                  border: 2px solid #FFFFFF;
+                  box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  color: #FFFFFF;
+                  font-size: 9px;
+                  font-weight: 900;
+                  cursor: pointer;
+                " title="Área Bloqueada">✕</div>
+              `
+              : `
+                <div style="
+                  transform: translate(-50%, -50%);
+                  width: 10px;
+                  height: 10px;
+                  border-radius: 50%;
+                  background: ${hex.ativa ? hex.cor : '#94A3B8'};
+                  border: 1.5px solid #FFFFFF;
+                  box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+                  opacity: ${hex.ativa ? 0.85 : 0.35};
+                  cursor: pointer;
+                "></div>
+              `,
+            iconSize: [0, 0],
+          });
 
       const centerMarker = L.marker([hex.lat, hex.lon], {
         icon: centerIcon,
         draggable: true,
-        title: `Hexágono: ${hex.nome} (Clique para ativar/editar valor ou arraste o centro)`,
+        title: `Hexágono: ${hex.nome} (Clique para selecionar/editar)`,
       });
 
       centerMarker.on('click', (e) => {
@@ -906,8 +940,94 @@ export const DeliveryRaiosView: React.FC = () => {
     const updated = tiers.filter((t) => t.distanciaKm !== distanciaKm);
     setTiers(updated);
     updateSettings({ deliveryTiers: updated });
+    if (editingTierKm === distanciaKm) {
+      setEditingTierKm(null);
+    }
     setSaveSuccessMsg('Aro de entrega removido!');
     setTimeout(() => setSaveSuccessMsg(null), 2500);
+  };
+
+  // Start Editing an Active Ring (Aro)
+  const handleStartEditRing = (tier: DeliveryRadiusTier) => {
+    setEditingTierKm(tier.distanciaKm);
+    setEditTierKmInput(tier.distanciaKm.toString());
+    setEditTierTaxaInput(tier.taxa.toFixed(2));
+    setEditTierTempoInput(tier.tempoMin.toString());
+    setEditTierCorInput(tier.cor || DEFAULT_RING_COLORS[0]);
+    setEditTierNomeInput(tier.nome || `Aro (Até ${tier.distanciaKm} km)`);
+  };
+
+  // Cancel Editing Ring
+  const handleCancelEditRing = () => {
+    setEditingTierKm(null);
+  };
+
+  // Save Edited Active Ring
+  const handleSaveEditRing = () => {
+    if (editingTierKm === null) return;
+    const newKm = parseFloat(editTierKmInput.replace(',', '.'));
+    const newTaxa = parseFloat(editTierTaxaInput.replace(',', '.'));
+    const newTempo = parseInt(editTierTempoInput, 10);
+
+    if (isNaN(newKm) || newKm <= 0) {
+      alert('Por favor, informe uma distância válida maior que 0.');
+      return;
+    }
+    if (isNaN(newTaxa) || newTaxa < 0) {
+      alert('Por favor, informe uma taxa de entrega válida.');
+      return;
+    }
+
+    // Conflict check if distance was changed to another existing tier's distance
+    const hasConflict = tiers.some((t) => Math.abs(t.distanciaKm - newKm) < 0.05 && Math.abs(t.distanciaKm - editingTierKm) >= 0.05);
+    if (hasConflict) {
+      alert(`Já existe um aro configurado para ${newKm} KM. Escolha uma distância diferente.`);
+      return;
+    }
+
+    const updated = tiers.map((t) => {
+      if (Math.abs(t.distanciaKm - editingTierKm) < 0.05) {
+        return {
+          ...t,
+          distanciaKm: newKm,
+          taxa: newTaxa,
+          tempoMin: isNaN(newTempo) || newTempo <= 0 ? 40 : newTempo,
+          cor: editTierCorInput || t.cor,
+          nome: editTierNomeInput.trim() || `Aro (Até ${newKm} km)`,
+        };
+      }
+      return t;
+    }).sort((a, b) => a.distanciaKm - b.distanciaKm);
+
+    setTiers(updated);
+    updateSettings({ deliveryTiers: updated });
+    setEditingTierKm(null);
+    setSaveSuccessMsg(`Aro de ${newKm} KM atualizado com sucesso!`);
+    setTimeout(() => setSaveSuccessMsg(null), 3000);
+  };
+
+  // Delete all inactive hexagons in one click
+  const handleRemoveInactiveHexagons = () => {
+    const inactives = hexagons.filter((h) => !h.ativa);
+    if (inactives.length === 0) {
+      alert('Não há hexágonos inativos no momento.');
+      return;
+    }
+
+    if (!confirm(`Deseja remover definitivamente todos os ${inactives.length} hexágono(s) inativo(s)?`)) {
+      return;
+    }
+
+    const remaining = hexagons.filter((h) => h.ativa);
+    setHexagons(remaining);
+    updateSettings({ deliveryHexagons: remaining });
+
+    if (selectedHexId && inactives.some((h) => h.id === selectedHexId)) {
+      setSelectedHexId(null);
+    }
+
+    setSaveSuccessMsg(`${inactives.length} hexágono(s) inativo(s) removido(s) com sucesso!`);
+    setTimeout(() => setSaveSuccessMsg(null), 3000);
   };
 
   const handleLoadPreset = (preset: 'foody' | 'urbano') => {
@@ -1658,7 +1778,7 @@ export const DeliveryRaiosView: React.FC = () => {
                 </p>
 
                 {/* Quick actions row */}
-                <div className="flex items-center gap-1.5 pt-1">
+                <div className="flex items-center gap-1.5 pt-1 flex-wrap">
                   <button
                     type="button"
                     onClick={() => setShowFillHoneycombModal(true)}
@@ -1667,6 +1787,17 @@ export const DeliveryRaiosView: React.FC = () => {
                     <Grid size={11} />
                     <span>Preencher com Hexágonos</span>
                   </button>
+                  {hexagons.some((h) => !h.ativa) && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveInactiveHexagons}
+                      className="py-1 px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                      title="Remover definitivamente todos os hexágonos inativos"
+                    >
+                      <Trash2 size={11} />
+                      <span>Remover Inativos ({hexagons.filter((h) => !h.ativa).length})</span>
+                    </button>
+                  )}
                   {hexagons.length > 0 && (
                     <button
                       type="button"
@@ -2064,12 +2195,139 @@ export const DeliveryRaiosView: React.FC = () => {
                 </form>
 
                 {/* List of Configured Rings */}
-                <div className="space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 block">
-                    Aros Ativos ({tiers.length})
-                  </span>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 block">
+                      Aros Ativos ({tiers.length})
+                    </span>
+                    <span className="text-[10px] text-amber-600 font-medium">
+                      Clique no lápis para editar
+                    </span>
+                  </div>
+
                   {tiers.map((tier, idx) => {
                     const color = tier.cor || DEFAULT_RING_COLORS[idx % DEFAULT_RING_COLORS.length];
+                    const isEditingThisTier = editingTierKm === tier.distanciaKm;
+
+                    if (isEditingThisTier) {
+                      return (
+                        <div
+                          key={`editing-${tier.distanciaKm}`}
+                          className="p-3 rounded-xl bg-amber-50/90 border-2 border-amber-400 shadow-sm space-y-3 animate-fade-in"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+                              <Edit2 size={13} className="text-amber-700" />
+                              <span>Editar Aro: {tier.distanciaKm} KM</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleCancelEditRing}
+                              className="text-stone-400 hover:text-stone-700 p-0.5 cursor-pointer"
+                              title="Cancelar edição"
+                            >
+                              <X size={15} />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] font-bold text-stone-600 uppercase">Distância (KM)</label>
+                              <div className="relative mt-0.5">
+                                <input
+                                  type="number"
+                                  step="0.1"
+                                  min="0.5"
+                                  max="100"
+                                  value={editTierKmInput}
+                                  onChange={(e) => setEditTierKmInput(e.target.value)}
+                                  className="w-full pl-2 pr-7 py-1.5 rounded-lg border border-stone-300 text-xs font-bold bg-white focus:outline-none focus:ring-1 focus:ring-amber-500"
+                                />
+                                <span className="absolute right-2 top-1.5 text-[10px] text-stone-400 font-bold">KM</span>
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="text-[10px] font-bold text-stone-600 uppercase">Taxa de Frete (R$)</label>
+                              <div className="relative mt-0.5">
+                                <span className="absolute left-2 top-1.5 text-[10px] text-stone-400 font-bold">R$</span>
+                                <input
+                                  type="number"
+                                  step="0.5"
+                                  min="0"
+                                  value={editTierTaxaInput}
+                                  onChange={(e) => setEditTierTaxaInput(e.target.value)}
+                                  className="w-full pl-7 pr-2 py-1.5 rounded-lg border border-stone-300 text-xs font-bold bg-white focus:outline-none focus:ring-1 focus:ring-amber-500"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[10px] font-bold text-stone-600 uppercase">Tempo Médio (min)</label>
+                              <input
+                                type="number"
+                                min="5"
+                                max="300"
+                                value={editTierTempoInput}
+                                onChange={(e) => setEditTierTempoInput(e.target.value)}
+                                className="w-full px-2 py-1.5 rounded-lg border border-stone-300 text-xs font-bold bg-white mt-0.5 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[10px] font-bold text-stone-600 uppercase">Nome / Rótulo</label>
+                              <input
+                                type="text"
+                                value={editTierNomeInput}
+                                onChange={(e) => setEditTierNomeInput(e.target.value)}
+                                placeholder={`Aro ${idx + 1}`}
+                                className="w-full px-2 py-1.5 rounded-lg border border-stone-300 text-xs bg-white mt-0.5 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Color Selector */}
+                          <div>
+                            <label className="text-[10px] font-bold text-stone-600 uppercase block mb-1">Cor do Aro</label>
+                            <div className="flex flex-wrap gap-1.5">
+                              {DEFAULT_RING_COLORS.map((c) => (
+                                <button
+                                  key={c}
+                                  type="button"
+                                  onClick={() => setEditTierCorInput(c)}
+                                  style={{ backgroundColor: c }}
+                                  className={`w-5 h-5 rounded-full transition-transform cursor-pointer ${
+                                    editTierCorInput === c ? 'ring-2 ring-stone-900 ring-offset-1 scale-110' : 'opacity-80 hover:opacity-100 hover:scale-105'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Save & Cancel */}
+                          <div className="flex items-center justify-end gap-2 pt-1 border-t border-amber-200">
+                            <button
+                              type="button"
+                              onClick={handleCancelEditRing}
+                              className="px-2.5 py-1 text-xs font-semibold text-stone-600 hover:text-stone-900 bg-white border border-stone-200 rounded-lg cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSaveEditRing}
+                              className="px-3 py-1 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg flex items-center gap-1 shadow-xs cursor-pointer"
+                            >
+                              <Check size={13} />
+                              <span>Salvar Alterações</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    }
+
                     return (
                       <div
                         key={tier.distanciaKm}
@@ -2079,25 +2337,33 @@ export const DeliveryRaiosView: React.FC = () => {
                           <span className="w-3.5 h-3.5 rounded-full shrink-0 shadow-xs" style={{ backgroundColor: color }} />
                           <div>
                             <span className="text-xs font-bold text-stone-900">
-                              Até {tier.distanciaKm.toLocaleString('pt-BR', { minimumFractionDigits: tier.distanciaKm % 1 === 0 ? 0 : 1 })} KM
+                              {tier.nome || `Até ${tier.distanciaKm.toLocaleString('pt-BR', { minimumFractionDigits: tier.distanciaKm % 1 === 0 ? 0 : 1 })} KM`}
                             </span>
                             <span className="text-[10px] text-stone-400 block">
-                              Prazo ~{tier.tempoMin} min
+                              Prazo ~{tier.tempoMin} min • Raio {tier.distanciaKm} km
                             </span>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-1.5">
                           <span className="text-xs font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
                             R$ {tier.taxa.toFixed(2).replace('.', ',')}
                           </span>
                           <button
                             type="button"
+                            onClick={() => handleStartEditRing(tier)}
+                            className="text-stone-400 hover:text-amber-600 hover:bg-amber-50 p-1.5 rounded-lg transition-colors cursor-pointer"
+                            title="Editar este aro ativo"
+                          >
+                            <Edit2 size={13} />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleRemoveRing(tier.distanciaKm)}
-                            className="text-stone-300 hover:text-red-600 transition-colors p-1 cursor-pointer"
+                            className="text-stone-300 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition-colors cursor-pointer"
                             title="Remover aro"
                           >
-                            <Trash2 size={14} />
+                            <Trash2 size={13} />
                           </button>
                         </div>
                       </div>
@@ -2436,7 +2702,7 @@ export const DeliveryRaiosView: React.FC = () => {
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-between text-[10px] text-stone-500 px-0.5">
+                    <div className="flex items-center justify-between text-[10px] text-stone-500 px-0.5 pt-0.5 border-t border-stone-100 flex-wrap gap-2">
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
@@ -2455,14 +2721,44 @@ export const DeliveryRaiosView: React.FC = () => {
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={handleClearAllHexagons}
-                        className="text-stone-400 hover:text-red-600 font-semibold cursor-pointer underline"
-                      >
-                        Limpar Grade
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {hexagons.some((h) => !h.ativa) && (
+                          <button
+                            type="button"
+                            onClick={handleRemoveInactiveHexagons}
+                            className="text-red-600 hover:text-red-800 bg-red-50 hover:bg-red-100 border border-red-200 px-2 py-0.5 rounded font-bold cursor-pointer flex items-center gap-1 transition-colors"
+                            title="Remover todos os hexágonos inativos da grade"
+                          >
+                            <Trash2 size={11} />
+                            <span>Remover Inativos ({hexagons.filter((h) => !h.ativa).length})</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleClearAllHexagons}
+                          className="text-stone-400 hover:text-red-600 font-semibold cursor-pointer underline"
+                        >
+                          Limpar Grade
+                        </button>
+                      </div>
                     </div>
+
+                    {/* Dedicated Inactive Filter Helper Banner */}
+                    {hexFilterStatus === 'inativos' && hexagons.some((h) => !h.ativa) && (
+                      <div className="p-2.5 rounded-xl bg-red-50/80 border border-red-200 flex items-center justify-between gap-2 animate-fade-in mt-1">
+                        <div className="text-[11px] text-red-900 leading-tight">
+                          <strong className="font-bold">{hexagons.filter((h) => !h.ativa).length}</strong> hexágono(s) inativo(s) encontrados.
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleRemoveInactiveHexagons}
+                          className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-lg flex items-center gap-1 shadow-2xs transition-colors cursor-pointer shrink-0"
+                        >
+                          <Trash2 size={12} />
+                          <span>Excluir Todos Inativos</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
