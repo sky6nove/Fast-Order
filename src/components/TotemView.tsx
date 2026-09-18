@@ -112,22 +112,19 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          apiUrl: settings.evolutionApiUrl,
-          apiKey: settings.evolutionApiKey,
-          instance: settings.evolutionInstance,
           phone: customerWhatsapp,
           message,
         }),
       });
 
       const data = await res.json();
-      if (data.success && data.method === 'evolution') {
+      if (data.success && data.method === 'baileys') {
         setTotemWaMsg('Enviado com sucesso via WhatsApp!');
       } else if (data.waLink) {
         window.open(data.waLink, '_blank');
         setTotemWaMsg('WhatsApp Web aberto para envio!');
       } else {
-        setTotemWaMsg('Link WhatsApp gerado!');
+        setTotemWaMsg('Enviado via WhatsApp!');
       }
     } catch (err) {
       console.error('Erro ao enviar WhatsApp:', err);

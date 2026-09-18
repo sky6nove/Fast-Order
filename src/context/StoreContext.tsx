@@ -91,8 +91,10 @@ interface StoreContextType {
     trocoPara?: string,
     status?: OrderStatus,
     pagamentoPendente?: boolean,
-    saiuParaEntrega?: boolean
+    saiuParaEntrega?: boolean,
+    trocaFormaPagamento?: Order['trocaFormaPagamento']
   ) => void;
+  dismissTrocaFormaPagamento: (orderId: string) => void;
   updateOrderAddress: (
     orderId: string,
     enderecoEntrega: NonNullable<Order['enderecoEntrega']>
@@ -999,9 +1001,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          apiUrl: settings.evolutionApiUrl,
-          apiKey: settings.evolutionApiKey,
-          instance: settings.evolutionInstance,
           phone: whatsapp,
           message: msg,
         }),
@@ -1089,9 +1088,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            apiUrl: settings.evolutionApiUrl,
-            apiKey: settings.evolutionApiKey,
-            instance: settings.evolutionInstance,
             phone: targetOrder.whatsapp,
             message: msg,
           }),
@@ -1223,8 +1219,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     trocoPara?: string,
     status?: OrderStatus,
     pagamentoPendente?: boolean,
-    saiuParaEntrega?: boolean
+    saiuParaEntrega?: boolean,
+    trocaFormaPagamento?: Order['trocaFormaPagamento']
   ) => {
+    isLocalDirtyRef.current = true;
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
@@ -1236,7 +1234,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             status: status !== undefined ? status : ord.status,
             pagamentoPendente: pagamentoPendente !== undefined ? pagamentoPendente : ord.pagamentoPendente,
             saiuParaEntrega: saiuParaEntrega !== undefined ? saiuParaEntrega : (status === 'Entregue' ? true : ord.saiuParaEntrega),
+            trocaFormaPagamento: trocaFormaPagamento !== undefined ? trocaFormaPagamento : ord.trocaFormaPagamento,
             dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+          };
+        }
+        return ord;
+      })
+    );
+  };
+
+  const dismissTrocaFormaPagamento = (orderId: string) => {
+    isLocalDirtyRef.current = true;
+    setOrders((prev) =>
+      prev.map((ord) => {
+        if (ord.id === orderId && ord.trocaFormaPagamento) {
+          return {
+            ...ord,
+            trocaFormaPagamento: {
+              ...ord.trocaFormaPagamento,
+              visualizado: true,
+            },
           };
         }
         return ord;
@@ -1835,6 +1852,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         allowPrepPayOnDelivery,
         markOutForDelivery,
         updateOrderPaymentMethod,
+        dismissTrocaFormaPagamento,
         updateOrderAddress,
         assignOrderDriver,
         updateOrderRouteOrder,

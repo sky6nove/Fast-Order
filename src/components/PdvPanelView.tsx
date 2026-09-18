@@ -3,7 +3,7 @@ import { useStore } from '../context/StoreContext';
 import { Order, OrderStatus, PaymentMethod, Product, Category, OrderItem, SelectedComplement, ComplementGroup, Ingredient } from '../types';
 import { printOrderReceipt } from '../utils/printer';
 import { isOrderInCurrentShift, parseOrderDate } from './OrdersView';
-import { isScheduledOrderDueForPrep, getOrderDelayMinutes } from '../utils/orderUtils';
+import { isScheduledOrderDueForPrep, getOrderDelayMinutes, isOrderFullyPaid } from '../utils/orderUtils';
 import { getAvailableProductsForCurrentShift, getCurrentShiftStatus } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { getDeliveryRadiusInfo } from '../utils/addressUtils';
@@ -93,6 +93,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     confirmPayment,
     markOutForDelivery,
     allowPrepPayOnDelivery,
+    dismissTrocaFormaPagamento,
     settings,
     updateSettings,
     playCallSound,
@@ -327,22 +328,19 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          apiUrl: settings.evolutionApiUrl,
-          apiKey: settings.evolutionApiKey,
-          instance: settings.evolutionInstance,
           phone: cashierWaPhone,
           message,
         }),
       });
 
       const data = await res.json();
-      if (data.success && data.method === 'evolution') {
+      if (data.success && data.method === 'baileys') {
         setWaSuccessMsg('Enviado com sucesso via WhatsApp!');
       } else if (data.waLink) {
         window.open(data.waLink, '_blank');
         setWaSuccessMsg('WhatsApp Web aberto para envio!');
       } else {
-        setWaSuccessMsg('Link WhatsApp gerado!');
+        setWaSuccessMsg('Enviado via WhatsApp!');
       }
     } catch (err) {
       console.error('Erro ao enviar WhatsApp:', err);
@@ -2758,13 +2756,18 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           <div className="flex items-center justify-between text-[11px] text-stone-500">
                             <div className="flex items-center gap-1.5 overflow-hidden">
                               <span className="shrink-0">{ord.itens.length} {ord.itens.length === 1 ? 'item' : 'itens'}</span>
-                              {!ord.pagamentoPendente ? (
+                              {isOrderFullyPaid(ord) ? (
                                 <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 text-[9px] font-extrabold rounded truncate max-w-[130px]" title={`Pago via ${ord.formaPagamentoDetalhe || ord.metodoPagamento}`}>
                                   ✓ PAGO: {ord.formaPagamentoDetalhe || ord.metodoPagamento}
                                 </span>
                               ) : (
                                 <span className="px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[9px] font-extrabold rounded truncate max-w-[130px]" title={`Pendente (${ord.formaPagamentoDetalhe || ord.metodoPagamento})`}>
                                   ⚠️ PGTO: {ord.formaPagamentoDetalhe || ord.metodoPagamento}
+                                </span>
+                              )}
+                              {ord.trocaFormaPagamento && !ord.trocaFormaPagamento.visualizado && (
+                                <span className="px-1.5 py-0.5 bg-orange-500 text-white text-[8px] font-black rounded uppercase tracking-wider animate-pulse shrink-0" title="Cliente solicitou troca de pagamento">
+                                  🔄 Troca
                                 </span>
                               )}
                             </div>
@@ -2837,13 +2840,18 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           <div className="flex items-center justify-between text-[11px] text-stone-500">
                             <div className="flex items-center gap-1.5 overflow-hidden">
                               <span className="shrink-0">{ord.tipoPedido === 'delivery' ? '🛵 Delivery' : ord.tipoPedido === 'retirada' ? '🏪 Retirada' : '🍽️ Balcão'}</span>
-                              {!ord.pagamentoPendente ? (
+                              {isOrderFullyPaid(ord) ? (
                                 <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 text-[9px] font-extrabold rounded truncate max-w-[130px]" title={`Pago via ${ord.formaPagamentoDetalhe || ord.metodoPagamento}`}>
                                   ✓ PAGO: {ord.formaPagamentoDetalhe || ord.metodoPagamento}
                                 </span>
                               ) : (
                                 <span className="px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[9px] font-extrabold rounded truncate max-w-[130px]" title={`Pendente (${ord.formaPagamentoDetalhe || ord.metodoPagamento})`}>
                                   ⚠️ PGTO: {ord.formaPagamentoDetalhe || ord.metodoPagamento}
+                                </span>
+                              )}
+                              {ord.trocaFormaPagamento && !ord.trocaFormaPagamento.visualizado && (
+                                <span className="px-1.5 py-0.5 bg-orange-500 text-white text-[8px] font-black rounded uppercase tracking-wider animate-pulse shrink-0" title="Cliente solicitou troca de pagamento">
+                                  🔄 Troca
                                 </span>
                               )}
                             </div>
@@ -2927,13 +2935,18 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           <div className="flex items-center justify-between text-[11px] text-stone-500">
                             <div className="flex items-center gap-1.5 overflow-hidden">
                               <span className="shrink-0">{ord.tipoPedido === 'delivery' ? '🛵 Delivery' : ord.tipoPedido === 'retirada' ? '🏪 Retirada' : '🍽️ Balcão'}</span>
-                              {!ord.pagamentoPendente ? (
+                              {isOrderFullyPaid(ord) ? (
                                 <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 text-[9px] font-extrabold rounded truncate max-w-[120px]" title={`Pago via ${ord.formaPagamentoDetalhe || ord.metodoPagamento}`}>
                                   ✓ PAGO
                                 </span>
                               ) : (
                                 <span className="px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[9px] font-extrabold rounded truncate max-w-[120px]" title={`Pendente (${ord.formaPagamentoDetalhe || ord.metodoPagamento})`}>
                                   ⚠️ PGTO
+                                </span>
+                              )}
+                              {ord.trocaFormaPagamento && !ord.trocaFormaPagamento.visualizado && (
+                                <span className="px-1.5 py-0.5 bg-orange-500 text-white text-[8px] font-black rounded uppercase tracking-wider animate-pulse shrink-0" title="Cliente solicitou troca de pagamento">
+                                  🔄 Troca
                                 </span>
                               )}
                             </div>
@@ -3068,15 +3081,15 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                         <span className="px-3 py-1 bg-stone-100 text-stone-800 text-xs font-bold rounded-full uppercase">
                           {selectedOrder.tipoPedido === 'delivery' ? '🛵 Entrega' : selectedOrder.tipoPedido === 'retirada' ? '🏪 Retirada Balcão' : '🍽️ Local'}
                         </span>
-                        {selectedOrder.pagamentoPendente ? (
-                          <span className="px-3 py-1 bg-amber-100 text-amber-800 text-xs font-bold rounded-full flex items-center gap-1">
-                            <AlertCircle size={13} />
-                            Pendente Pagamento ({selectedOrder.formaPagamentoDetalhe || selectedOrder.metodoPagamento})
-                          </span>
-                        ) : (
+                        {isOrderFullyPaid(selectedOrder) ? (
                           <span className="px-3 py-1 bg-emerald-100 text-emerald-800 text-xs font-bold rounded-full flex items-center gap-1 border border-emerald-300">
                             <CheckCircle2 size={13} />
                             PEDIDO PAGO ({selectedOrder.formaPagamentoDetalhe || selectedOrder.metodoPagamento})
+                          </span>
+                        ) : (
+                          <span className="px-3 py-1 bg-amber-100 text-amber-800 text-xs font-bold rounded-full flex items-center gap-1 border border-amber-300">
+                            <AlertCircle size={13} />
+                            Pendente Pagamento ({selectedOrder.formaPagamentoDetalhe || selectedOrder.metodoPagamento})
                           </span>
                         )}
                       </div>
@@ -3100,6 +3113,58 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                         </button>
                       </div>
                     </div>
+
+                    {/* Alerta de solicitação de troca de forma de pagamento pelo cliente */}
+                    {selectedOrder.trocaFormaPagamento && (
+                      <div className={`mb-5 p-4 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
+                        !selectedOrder.trocaFormaPagamento.visualizado
+                          ? 'bg-amber-50 border-amber-400 text-amber-950 shadow-xs ring-2 ring-amber-400/40'
+                          : 'bg-stone-100 border-stone-300 text-stone-800'
+                      }`}>
+                        <div className="flex items-start gap-3">
+                          <div className={`p-2 rounded-xl text-white shrink-0 mt-0.5 ${
+                            !selectedOrder.trocaFormaPagamento.visualizado ? 'bg-amber-600 animate-bounce' : 'bg-stone-600'
+                          }`}>
+                            <RefreshCw size={18} />
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-extrabold text-sm text-stone-900">
+                                🔄 O CLIENTE ALTEROU A FORMA DE PAGAMENTO
+                              </span>
+                              {!selectedOrder.trocaFormaPagamento.visualizado && (
+                                <span className="bg-red-600 text-white text-[10px] font-black uppercase px-2 py-0.5 rounded-full animate-pulse">
+                                  Novo Aviso
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-stone-800 mt-1 space-y-0.5">
+                              <p>
+                                Solicitado pelo acompanhamento às <strong>{selectedOrder.trocaFormaPagamento.dataHora}</strong>.
+                              </p>
+                              <p className="font-semibold">
+                                De: <span className="line-through text-stone-500">{selectedOrder.trocaFormaPagamento.formaAntiga}</span>
+                                {' ➔ '}
+                                Para: <strong className="text-stone-950 underline">{selectedOrder.trocaFormaPagamento.novaForma}</strong>
+                                {selectedOrder.trocaFormaPagamento.novoTroco ? ` (Troco para R$ ${selectedOrder.trocaFormaPagamento.novoTroco})` : ''}
+                              </p>
+                              <p className="font-black text-amber-900 text-xs mt-1">
+                                ⚠️ ATENÇÃO: PAGAMENTO PENDENTE DE RECEBIMENTO. Cobrar R$ {selectedOrder.total.toFixed(2).replace('.', ',')} na entrega ou balcão!
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                        {!selectedOrder.trocaFormaPagamento.visualizado && (
+                          <button
+                            type="button"
+                            onClick={() => dismissTrocaFormaPagamento(selectedOrder.id)}
+                            className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer shrink-0"
+                          >
+                            Ciente
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                     {/* Timeline Stepper */}
                     <div className="border-t border-stone-100 pt-5">
@@ -3218,11 +3283,11 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           </span>
                         </div>
 
-                        {selectedOrder.pagamentoPendente ? (
+                        {!isOrderFullyPaid(selectedOrder) ? (
                           <div className="flex items-center justify-between pt-1 border-t border-stone-200/60">
                             <span className="text-[11px] font-extrabold text-amber-700 flex items-center gap-1">
                               <AlertCircle size={13} />
-                              PGTO PENDENTE
+                              PGTO PENDENTE (A COBRAR)
                             </span>
                             {selectedOrder.status !== 'Entregue' && selectedOrder.status !== 'Cancelado' && (
                               <button
@@ -3359,7 +3424,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                         </button>
                       )}
 
-                      {selectedOrder.pagamentoPendente && selectedOrder.status !== 'Entregue' && selectedOrder.status !== 'Cancelado' && (
+                      {!isOrderFullyPaid(selectedOrder) && selectedOrder.status !== 'Entregue' && selectedOrder.status !== 'Cancelado' && (
                         <button
                           onClick={() => openCashierPaymentModal(selectedOrder, false)}
                           className="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs flex items-center gap-2 transition-colors cursor-pointer shadow-sm uppercase tracking-wider"
@@ -3403,7 +3468,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           </button>
                         </>
                       ) : selectedOrder.status === 'Pronto' ? (
-                        selectedOrder.pagamentoPendente ? (
+                        !isOrderFullyPaid(selectedOrder) ? (
                           <button
                             onClick={() => openCashierPaymentModal(selectedOrder, true)}
                             className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold rounded-xl text-xs transition-colors cursor-pointer shadow-md uppercase tracking-wider flex items-center gap-2"

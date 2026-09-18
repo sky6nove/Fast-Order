@@ -131,6 +131,13 @@ export interface Order {
     data: string;
     status: 'pendente' | 'aprovado' | 'recusado';
   };
+  trocaFormaPagamento?: {
+    formaAntiga: string;
+    novaForma: string;
+    novoTroco?: string;
+    dataHora: string;
+    visualizado?: boolean;
+  };
   dataCriacao: string;
   dataAtualizacao: string;
 }
@@ -301,9 +308,9 @@ export interface StoreSettings {
   whatsappTextoPronto?: string;
   whatsappTextoConcluido?: string;
   whatsappTextoCancelado?: string;
-  evolutionApiUrl: string;
-  evolutionApiKey: string;
-  evolutionInstance: string;
+  evolutionApiUrl?: string;
+  evolutionApiKey?: string;
+  evolutionInstance?: string;
   tempoPreparoMinutos?: number;
   permitirPreparoAntesPagamento: boolean;
   caixaAceitaPix: boolean;

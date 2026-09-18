@@ -156,7 +156,7 @@ export const ManualView: React.FC = () => {
       subtitle: 'Ajustes estruturais do sistema e periféricos.',
       points: [
         'Configuração de impressoras térmicas (Totem, Caixa, Cozinha) com modo automático ou manual.',
-        'Credenciais de API (Mercado Pago para PIX, Evolution API para WhatsApp).',
+        'Credenciais de API (Mercado Pago para PIX) e Conexão Direta WhatsApp (QR Code).',
         'Controle de horários de funcionamento, taxas de entrega por raio e opções de faturamento.',
       ],
     },

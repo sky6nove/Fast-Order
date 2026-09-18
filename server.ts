@@ -425,7 +425,7 @@ async function startServer() {
 
   app.post('/api/whatsapp/send', async (req, res) => {
     try {
-      const { apiUrl, apiKey, instance, phone, message } = req.body;
+      const { phone, message } = req.body;
 
       if (!phone || !message) {
         return res.status(400).json({ error: 'Número de WhatsApp ou mensagem ausente.' });
@@ -436,54 +436,18 @@ async function startServer() {
         cleanPhone = `55${cleanPhone}`;
       }
 
-      // 1. Try Baileys direct session if connected
+      // 1. Send via direct Baileys QR Code connection if connected
       if (waConnectionStatus === 'connected' && waSocket) {
         try {
           const jid = `${cleanPhone}@s.whatsapp.net`;
           await waSocket.sendMessage(jid, { text: message });
           return res.json({ success: true, method: 'baileys' });
         } catch (baileysErr: any) {
-          console.warn('Erro enviando via Baileys, tentando fallback:', baileysErr?.message);
+          console.warn('Erro enviando via Conexão Direta WhatsApp:', baileysErr?.message);
         }
       }
 
-      // 2. Try Evolution API if configured
-      if (
-        apiUrl &&
-        apiKey &&
-        instance &&
-        !apiUrl.toLowerCase().includes('sua-evolution.com') &&
-        !apiUrl.toLowerCase().includes('exemplo.com') &&
-        !apiKey.toLowerCase().includes('sua api key') &&
-        !instance.toLowerCase().includes('minha-instancia')
-      ) {
-        const cleanUrl = apiUrl.trim().replace(/\/$/, '');
-        const targetUrl = `${cleanUrl}/message/sendText/${instance.trim()}`;
-
-        try {
-          const evoResponse = await fetch(targetUrl, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'apikey': apiKey.trim(),
-            },
-            body: JSON.stringify({
-              number: cleanPhone,
-              options: { delay: 1200, presence: 'composing' },
-              textMessage: { text: message },
-              text: message,
-            }),
-          });
-
-          const evoData = await evoResponse.json().catch(() => ({}));
-
-          if (evoResponse.ok) {
-            return res.json({ success: true, method: 'evolution', data: evoData });
-          }
-        } catch (evoErr: any) {}
-      }
-
-      // 3. Fallback to wa.me link
+      // 2. Fallback to direct wa.me link
       return res.json({
         success: true,
         method: 'wame',

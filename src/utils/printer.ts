@@ -1,6 +1,7 @@
 import QRCode from 'qrcode';
 import { Order, StoreSettings, Product } from '../types';
 import { getOrderAttentionItems, getOrderUniqueAlertIcons } from './alertIcons';
+import { isOrderFullyPaid } from './orderUtils';
 
 export async function printOrderReceipt(
   order: Order,
@@ -86,10 +87,7 @@ export async function printOrderReceipt(
     })
     .join('');
 
-  const isPaid =
-    order.status === 'Pago' ||
-    order.status === 'Entregue' ||
-    (!order.pagamentoPendente && order.status !== 'Aguardando Pagamento');
+  const isPaid = isOrderFullyPaid(order);
 
   const paymentMethodText = order.formaPagamentoDetalhe || order.metodoPagamento || 'A combinar';
 
@@ -109,6 +107,14 @@ export async function printOrderReceipt(
     }
   }
 
+  const trocaNoticeHtml = order.trocaFormaPagamento
+    ? `<div style="margin-top: 6px; padding: 4px; border: 1px dashed #000; font-size: 10px; font-weight: 900; background: #fff; text-align: left;">
+        ⚠️ FORMA ALTERADA PELO CLIENTE (${order.trocaFormaPagamento.dataHora}):<br/>
+        De: ${order.trocaFormaPagamento.formaAntiga}<br/>
+        Para: ${order.trocaFormaPagamento.novaForma}
+       </div>`
+    : '';
+
   const paymentBoxHtml = isPaid
     ? `<div style="margin-top: 10px; padding: 8px; border: 2px solid #000; text-align: center; font-size: 14px; font-weight: 900; background: #e0e0e0; text-transform: uppercase;">
         (NÃO COBRAR - PEDIDO PAGO)
@@ -116,6 +122,7 @@ export async function printOrderReceipt(
     : `<div style="margin-top: 10px; padding: 8px; border: 2px dashed #000; text-align: center; font-size: 13px; font-weight: 900; background: #fafafa;">
         <div style="font-size: 14px; font-weight: 900; text-transform: uppercase;">Cobrar do cliente (${paymentMethodText})</div>
         ${trocoHtml}
+        ${trocaNoticeHtml}
        </div>`;
 
   printWindow.document.write(`

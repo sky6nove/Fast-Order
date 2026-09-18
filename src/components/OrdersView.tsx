@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Order, OrderStatus, StoreSettings } from '../types';
-import { isScheduledOrderDueForPrep, getOrderDelayMinutes } from '../utils/orderUtils';
+import { isScheduledOrderDueForPrep, getOrderDelayMinutes, isOrderFullyPaid } from '../utils/orderUtils';
 import { printOrderReceipt } from '../utils/printer';
 import { formatDeliveryAddress, getGoogleMapsAddressQuery } from '../utils/addressUtils';
 import {
@@ -42,6 +42,7 @@ import {
   Truck,
   SlidersHorizontal,
   Layers,
+  RefreshCw,
 } from 'lucide-react';
 
 export function parseOrderDate(dateStr: string): Date {
@@ -317,10 +318,7 @@ export const OrdersView: React.FC = () => {
     setEditMethod(ord.metodoPagamento || 'PIX');
     setEditDetail(ord.formaPagamentoDetalhe || ord.metodoPagamento || '');
     setEditTroco(ord.trocoPara || '');
-    const paid =
-      ord.status === 'Pago' ||
-      ord.status === 'Entregue' ||
-      (!ord.pagamentoPendente && ord.status !== 'Aguardando Pagamento');
+    const paid = isOrderFullyPaid(ord);
     setEditIsPaid(paid);
   };
 
@@ -535,22 +533,19 @@ export const OrdersView: React.FC = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          apiUrl: settings.evolutionApiUrl,
-          apiKey: settings.evolutionApiKey,
-          instance: settings.evolutionInstance,
           phone: cashierWaPhone,
           message,
         }),
       });
 
       const data = await res.json();
-      if (data.success && data.method === 'evolution') {
+      if (data.success && data.method === 'baileys') {
         setWaSuccessMsg('Enviado com sucesso via WhatsApp!');
       } else if (data.waLink) {
         window.open(data.waLink, '_blank');
         setWaSuccessMsg('WhatsApp Web aberto para envio!');
       } else {
-        setWaSuccessMsg('Link WhatsApp gerado!');
+        setWaSuccessMsg('Enviado via WhatsApp!');
       }
     } catch (err) {
       console.error('Erro ao enviar WhatsApp:', err);
@@ -1691,19 +1686,30 @@ export const OrdersView: React.FC = () => {
                   )}
                   <span
                     className={`inline-block mt-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
-                      selectedOrder.status === 'Pago' ||
-                      selectedOrder.status === 'Entregue' ||
-                      (!selectedOrder.pagamentoPendente && selectedOrder.status !== 'Aguardando Pagamento')
+                      isOrderFullyPaid(selectedOrder)
                         ? 'bg-emerald-100 text-emerald-900 border border-emerald-200'
                         : 'bg-amber-100 text-amber-900 border border-amber-200'
                     }`}
                   >
-                    {selectedOrder.status === 'Pago' ||
-                    selectedOrder.status === 'Entregue' ||
-                    (!selectedOrder.pagamentoPendente && selectedOrder.status !== 'Aguardando Pagamento')
+                    {isOrderFullyPaid(selectedOrder)
                       ? 'NÃO COBRAR - PEDIDO PAGO'
                       : `COBRAR DO CLIENTE (${selectedOrder.formaPagamentoDetalhe || selectedOrder.metodoPagamento})`}
                   </span>
+
+                  {selectedOrder.trocaFormaPagamento && (
+                    <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-start gap-2">
+                      <RefreshCw size={14} className="text-amber-700 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-extrabold block">🔄 Forma alterada pelo cliente às {selectedOrder.trocaFormaPagamento.dataHora}:</span>
+                        <span className="text-[11px] block text-stone-700">
+                          De: <span className="line-through">{selectedOrder.trocaFormaPagamento.formaAntiga}</span> ➔ Para: <strong>{selectedOrder.trocaFormaPagamento.novaForma}</strong>
+                        </span>
+                        <span className="text-[11px] font-bold text-amber-900 block mt-0.5">
+                          ⚠️ ATENÇÃO: PAGAMENTO PENDENTE DE RECEBIMENTO (R$ {selectedOrder.total.toFixed(2).replace('.', ',')})!
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {!isEditingPayment && (

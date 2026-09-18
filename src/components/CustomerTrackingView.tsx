@@ -175,33 +175,47 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
   const handleConfirmChangePayment = () => {
     if (!order) return;
 
+    // Se o pedido já estiver concluído ou pago, impede alteração direta sem falar com atendente
+    const jaEstaPago = !order.pagamentoPendente && order.status !== 'Aguardando Pagamento';
+    if (jaEstaPago) {
+      alert('Este pedido já consta como pago no sistema. Para qualquer alteração, por favor envie uma mensagem pelo chat.');
+      setShowChangePaymentModal(false);
+      return;
+    }
+
     let novaFormaDetalhe = '';
     let novoMetodo: PaymentMethod = 'Caixa';
-    let isPendente = false;
+    // CRÍTICO: Toda troca solicitada pelo cliente no acompanhamento continua estritamente PENDENTE até o recebimento
+    const isPendente = true;
     let novoTroco: string | undefined = undefined;
 
     if (newPaymentMethod === 'PIX') {
       novoMetodo = 'PIX';
-      novaFormaDetalhe = 'PIX Online';
-      isPendente = true;
+      novaFormaDetalhe = 'PIX Online (Aguardando Pagamento)';
     } else if (newPaymentMethod === 'Dinheiro') {
       novoMetodo = 'Caixa';
-      novaFormaDetalhe = 'Dinheiro na Entrega/Balcão';
-      novoTroco = newTrocoPara ? newTrocoPara : undefined;
-      isPendente = false;
+      novoTroco = newTrocoPara.trim() ? newTrocoPara.trim() : undefined;
+      novaFormaDetalhe = novoTroco
+        ? `Dinheiro (Troco para R$ ${novoTroco}) - A Cobrar`
+        : 'Dinheiro (A Cobrar na Entrega/Balcão)';
     } else if (newPaymentMethod === 'CartaoCredito') {
       novoMetodo = 'Caixa';
-      novaFormaDetalhe = 'Cartão de Crédito (Maquininha)';
-      isPendente = false;
+      novaFormaDetalhe = 'Cartão de Crédito (Maquininha na Entrega/Balcão)';
     } else if (newPaymentMethod === 'CartaoDebito') {
       novoMetodo = 'Caixa';
-      novaFormaDetalhe = 'Cartão de Débito (Maquininha)';
-      isPendente = false;
+      novaFormaDetalhe = 'Cartão de Débito (Maquininha na Entrega/Balcão)';
     }
 
-    const novoStatus = (order.status === 'Aguardando Pagamento' && novoMetodo === 'Caixa')
-      ? 'Preparando'
-      : order.status;
+    // NUNCA pular o aceite do PDV forçando para 'Preparando'. Se estava em Aguardando Pagamento, permanece.
+    const novoStatus = order.status;
+
+    const trocaInfo = {
+      formaAntiga: order.formaPagamentoDetalhe || order.metodoPagamento,
+      novaForma: novaFormaDetalhe,
+      novoTroco,
+      dataHora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+      visualizado: false,
+    };
 
     updateOrderPaymentMethod(
       order.id,
@@ -209,12 +223,14 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
       novaFormaDetalhe,
       novoTroco,
       novoStatus,
-      isPendente
+      isPendente,
+      undefined,
+      trocaInfo
     );
 
     sendOrderChatMessage(
       order.id,
-      `🔄 Forma de pagamento alterada para: ${novaFormaDetalhe}${novoTroco ? ` (Troco para R$ ${novoTroco})` : ''}`,
+      `🔄 SOLICITAÇÃO: Cliente trocou a forma de pagamento de "${trocaInfo.formaAntiga}" para "${novaFormaDetalhe}". ⚠️ ATENÇÃO: PAGAMENTO PENDENTE A COBRAR (R$ ${order.total.toFixed(2).replace('.', ',')})!`,
       'cliente',
       order.cliente
     );
@@ -636,17 +652,45 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                   <span>Forma de Pagamento:</span>
                   <div className="flex items-center gap-2">
                     <span className="font-medium">{displayPaymentDetail}</span>
-                    {!isOrderCancelled && order.status !== 'Entregue' && (
+                    {!isOrderCancelled && order.status !== 'Entregue' && (order.pagamentoPendente || order.status === 'Aguardando Pagamento') && (
                       <button
                         type="button"
                         onClick={() => setShowChangePaymentModal(true)}
-                        className="text-[11px] text-[#D94B2B] hover:underline font-bold"
+                        className="text-[11px] text-[#D94B2B] hover:underline font-bold cursor-pointer"
                       >
                         (Trocar)
                       </button>
                     )}
                   </div>
                 </div>
+
+                {/* Status explícito do pagamento */}
+                {!isOrderCancelled && (
+                  <div className="flex justify-between text-xs items-center">
+                    <span className="text-stone-500">Status do Pagamento:</span>
+                    {order.pagamentoPendente || order.status === 'Aguardando Pagamento' ? (
+                      <span className="text-[11px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-200 flex items-center gap-1">
+                        <Clock size={11} />
+                        Pendente (A Cobrar R$ {order.total.toFixed(2).replace('.', ',')})
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1">
+                        <CheckCircle2 size={11} />
+                        Pago e Confirmado
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {order.trocaFormaPagamento && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 flex items-start gap-1.5">
+                    <RefreshCw size={13} className="text-amber-700 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">Forma alterada pelo cliente:</span>{' '}
+                      <span>{order.trocaFormaPagamento.novaForma} às {order.trocaFormaPagamento.dataHora}</span>
+                    </div>
+                  </div>
+                )}
                 {isOrderCancelled && (
                   <div className="flex justify-between text-xs text-red-700 bg-red-50 p-2.5 rounded-xl border border-red-200 font-semibold items-center">
                     <span>Status do Pagamento:</span>
@@ -791,6 +835,16 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
             </div>
 
             <div className="p-6 space-y-4">
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 flex items-start gap-2">
+                <AlertTriangle size={15} className="text-amber-700 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <span className="font-bold block">Atenção ao pagamento:</span>
+                  <span className="text-[11px] text-amber-800 block leading-tight">
+                    Ao escolher <strong>Dinheiro</strong> ou <strong>Cartão (Maquininha)</strong>, o status permanecerá <strong>PENDENTE</strong> e o pagamento será cobrado presencialmente na entrega ou balcão.
+                  </span>
+                </div>
+              </div>
+
               <p className="text-xs text-stone-600">
                 Selecione como deseja pagar o seu pedido de <strong>R$ {order.total.toFixed(2).replace('.', ',')}</strong>:
               </p>

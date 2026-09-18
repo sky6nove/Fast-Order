@@ -250,6 +250,12 @@ export const DeliveryRaiosView: React.FC = () => {
     isSelectingHexRef.current = isSelectingHexCenterOnMap;
   }, [isSelectingHexCenterOnMap]);
 
+  // Ref to track activeSideTab inside map click listener
+  const activeSideTabRef = useRef(activeSideTab);
+  useEffect(() => {
+    activeSideTabRef.current = activeSideTab;
+  }, [activeSideTab]);
+
   // Sync Store GPS with Address
   const syncStoreWithRealAddress = async (force: boolean = false) => {
     if (!realStoreAddress || isGeocodingStore) return;
@@ -476,8 +482,12 @@ export const DeliveryRaiosView: React.FC = () => {
           return;
         }
 
-        // Regular click: customer pin simulation
-        calculateResultForCoords(lat, lng, `Ponto no Mapa (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+        // Regular click: only simulate pin if currently in the 'simulador' tab
+        if (activeSideTabRef.current === 'simulador') {
+          calculateResultForCoords(lat, lng, `Ponto no Mapa (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+        } else if (activeSideTabRef.current === 'hexagonos') {
+          setSelectedHexId(null);
+        }
       });
     }
 
@@ -761,12 +771,12 @@ export const DeliveryRaiosView: React.FC = () => {
     });
   }, [hexagons, editingHexId, selectedHexId]);
 
-  // Customer Pin & Connection Line
+  // Customer Pin & Connection Line (only visible when in 'simulador' tab)
   useEffect(() => {
     const map = leafletMapRef.current;
     if (!map) return;
 
-    if (!customerPin) {
+    if (!customerPin || activeSideTab !== 'simulador') {
       if (customerMarkerRef.current) {
         customerMarkerRef.current.remove();
         customerMarkerRef.current = null;
@@ -826,7 +836,7 @@ export const DeliveryRaiosView: React.FC = () => {
         }
       ).addTo(map);
     }
-  }, [customerPin, storeLat, storeLon]);
+  }, [customerPin, storeLat, storeLon, activeSideTab]);
 
   // Geocode address in simulation
   const handleSearchCustomerAddress = async (e?: React.FormEvent) => {
