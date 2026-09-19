@@ -140,3 +140,28 @@ export function isOrderFullyPaid(order?: Order | null): boolean {
 
   return false;
 }
+
+/**
+ * Generates an 8-digit random numerical locator code (e.g. "84920153").
+ */
+export function generateCodigoLocalizador(): string {
+  return Math.floor(10000000 + Math.random() * 90000000).toString();
+}
+
+/**
+ * Returns the 8-digit locator code of an order.
+ * If not present, generates a stable 8-digit code derived from the order ID/ticket.
+ */
+export function getOrderCodigoLocalizador(order?: Order | null): string {
+  if (!order) return '';
+  if (order.codigoLocalizador && /^\d{8}$/.test(order.codigoLocalizador)) {
+    return order.codigoLocalizador;
+  }
+  let hash = 0;
+  const str = order.id || order.senha || 'order';
+  for (let i = 0; i < str.length; i++) {
+    hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+  }
+  const stable = ((hash % 90000000) + 10000000).toString();
+  return stable;
+}

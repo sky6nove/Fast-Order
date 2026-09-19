@@ -12,6 +12,7 @@ import qrcodeLib from 'qrcode';
 // Persistence directory and file path
 const DATA_DIR = path.join(process.cwd(), 'data');
 const STATE_FILE_PATH = path.join(DATA_DIR, 'store_state.json');
+const STATE_BAK_PATH = path.join(DATA_DIR, 'store_state.json.bak');
 
 // WhatsApp Baileys State
 let waSocket: any = null;
@@ -113,26 +114,83 @@ if (!fs.existsSync(DATA_DIR)) {
 // In-memory state mirror
 let storeState: any = null;
 let lastUpdated = Date.now();
+let lastFileMtime = 0;
+
+function tryParseJson(str: string | null | undefined): any {
+  if (!str || typeof str !== 'string') return null;
+  const trimmed = str.trim();
+  if (trimmed.length < 2) return null;
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+}
 
 function loadStoreStateFromDisk() {
   try {
     if (fs.existsSync(STATE_FILE_PATH)) {
-      const raw = fs.readFileSync(STATE_FILE_PATH, 'utf-8');
-      storeState = JSON.parse(raw);
-      if (storeState?._updatedAt) {
-        lastUpdated = storeState._updatedAt;
+      const stats = fs.statSync(STATE_FILE_PATH);
+      if (stats.size > 2) {
+        // If we already have fresh in-memory state and the file hasn't changed, skip re-reading
+        if (storeState && stats.mtimeMs <= lastFileMtime) {
+          return;
+        }
+        const raw = fs.readFileSync(STATE_FILE_PATH, 'utf-8');
+        const parsed = tryParseJson(raw);
+        if (parsed && typeof parsed === 'object') {
+          storeState = parsed;
+          lastFileMtime = stats.mtimeMs;
+          if (storeState?._updatedAt) {
+            lastUpdated = storeState._updatedAt;
+          }
+          return;
+        }
+      }
+    }
+
+    // Fallback: If primary file is missing, empty (0 bytes), or corrupt, load from backup
+    if (fs.existsSync(STATE_BAK_PATH)) {
+      const bakStats = fs.statSync(STATE_BAK_PATH);
+      if (bakStats.size > 2) {
+        const bakRaw = fs.readFileSync(STATE_BAK_PATH, 'utf-8');
+        const parsedBak = tryParseJson(bakRaw);
+        if (parsedBak && typeof parsedBak === 'object') {
+          storeState = parsedBak;
+          if (storeState?._updatedAt) {
+            lastUpdated = storeState._updatedAt;
+          }
+          // Self-heal: re-create primary file from valid backup
+          try {
+            fs.writeFileSync(STATE_FILE_PATH, bakRaw, 'utf-8');
+            lastFileMtime = Date.now();
+          } catch {}
+          return;
+        }
       }
     }
   } catch (err) {
-    console.warn('Não foi possível ler store_state.json:', err);
+    console.warn('Aviso ao sincronizar store_state.json com disco:', err);
   }
 }
 
 // Load initial state from disk if exists
 loadStoreStateFromDisk();
 
-// Helper to save state to disk safely
+// Queue and serialization to avoid race conditions and concurrent write file locks
+let isWritingState = false;
+let hasPendingWrite = false;
+
+// Helper to save state to disk atomically using temporary file + rename
 async function saveStoreStateToDisk() {
+  if (isWritingState) {
+    hasPendingWrite = true;
+    return;
+  }
+  isWritingState = true;
+  hasPendingWrite = false;
+
   try {
     if (!fs.existsSync(DATA_DIR)) {
       await fs.promises.mkdir(DATA_DIR, { recursive: true });
@@ -141,9 +199,37 @@ async function saveStoreStateToDisk() {
       ...storeState,
       _updatedAt: lastUpdated,
     };
-    await fs.promises.writeFile(STATE_FILE_PATH, JSON.stringify(dataToSave, null, 2), 'utf-8');
+    const jsonStr = JSON.stringify(dataToSave, null, 2);
+
+    // 1. Write to unique temporary file
+    const tmpPath = path.join(
+      DATA_DIR,
+      `store_state_${Date.now()}_${Math.random().toString(36).substring(2, 9)}.tmp`
+    );
+    await fs.promises.writeFile(tmpPath, jsonStr, 'utf-8');
+
+    // 2. Make backup of existing valid file before replacing
+    if (fs.existsSync(STATE_FILE_PATH)) {
+      try {
+        const stats = await fs.promises.stat(STATE_FILE_PATH);
+        if (stats.size > 10) {
+          await fs.promises.copyFile(STATE_FILE_PATH, STATE_BAK_PATH);
+        }
+      } catch {}
+    }
+
+    // 3. Atomically rename temp file to STATE_FILE_PATH
+    await fs.promises.rename(tmpPath, STATE_FILE_PATH);
+    lastFileMtime = Date.now();
   } catch (err) {
     console.error('Erro ao gravar store_state.json:', err);
+  } finally {
+    isWritingState = false;
+    if (hasPendingWrite) {
+      setTimeout(() => {
+        saveStoreStateToDisk();
+      }, 50);
+    }
   }
 }
 
@@ -277,6 +363,9 @@ async function startServer() {
         try {
           if (fs.existsSync(STATE_FILE_PATH)) {
             fs.unlinkSync(STATE_FILE_PATH);
+          }
+          if (fs.existsSync(STATE_BAK_PATH)) {
+            fs.unlinkSync(STATE_BAK_PATH);
           }
         } catch (e) {}
       }

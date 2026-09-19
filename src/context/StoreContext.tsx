@@ -23,6 +23,7 @@ import {
   INITIAL_SETTINGS,
   INITIAL_USERS,
 } from '../data/initialData';
+import { generateCodigoLocalizador, getOrderCodigoLocalizador } from '../utils/orderUtils';
 
 interface StoreContextType {
   categories: Category[];
@@ -170,35 +171,46 @@ const getTabFromHash = (): string => {
   }
 };
 
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw || typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === 'undefined' || trimmed === 'null') return fallback;
+  try {
+    return JSON.parse(trimmed);
+  } catch (e) {
+    console.warn('Erro ao decodificar JSON armazenado localmente:', e);
+    return fallback;
+  }
+}
+
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [categories, setCategories] = useState<Category[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.CATEGORIES);
-    return saved ? JSON.parse(saved) : INITIAL_CATEGORIES;
+    return safeJsonParse<Category[]>(localStorage.getItem(STORAGE_KEYS.CATEGORIES), INITIAL_CATEGORIES);
   });
 
   const [ingredients, setIngredients] = useState<Ingredient[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.INGREDIENTS);
-    return saved ? JSON.parse(saved) : INITIAL_INGREDIENTS;
+    return safeJsonParse<Ingredient[]>(localStorage.getItem(STORAGE_KEYS.INGREDIENTS), INITIAL_INGREDIENTS);
   });
 
   const [complementGroups, setComplementGroups] = useState<ComplementGroup[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.COMPLEMENT_GROUPS);
-    return saved ? JSON.parse(saved) : INITIAL_COMPLEMENT_GROUPS;
+    return safeJsonParse<ComplementGroup[]>(localStorage.getItem(STORAGE_KEYS.COMPLEMENT_GROUPS), INITIAL_COMPLEMENT_GROUPS);
   });
 
   const [products, setProducts] = useState<Product[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
-    return saved ? JSON.parse(saved) : INITIAL_PRODUCTS;
+    return safeJsonParse<Product[]>(localStorage.getItem(STORAGE_KEYS.PRODUCTS), INITIAL_PRODUCTS);
   });
 
   const [orders, setOrders] = useState<Order[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.ORDERS);
-    return saved ? JSON.parse(saved) : INITIAL_ORDERS;
+    const loaded = safeJsonParse<Order[]>(localStorage.getItem(STORAGE_KEYS.ORDERS), INITIAL_ORDERS);
+    return loaded.map((ord) => ({
+      ...ord,
+      codigoLocalizador: ord.codigoLocalizador || getOrderCodigoLocalizador(ord),
+    }));
   });
 
   const [settings, setSettings] = useState<StoreSettings>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.SETTINGS);
-    const parsed = saved ? { ...INITIAL_SETTINGS, ...JSON.parse(saved) } : INITIAL_SETTINGS;
+    const parsed = saved ? { ...INITIAL_SETTINGS, ...safeJsonParse(saved, {}) } : INITIAL_SETTINGS;
     if (!parsed.enderecoLoja || parsed.enderecoLoja.trim() === 'Rua Niterói, 668 - vila') {
       parsed.enderecoLoja = INITIAL_SETTINGS.enderecoLoja || 'Rua Niterói, 668 - Vila Vera Cruz, Mongaguá - SP';
     }
@@ -219,7 +231,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.USERS);
       if (saved) {
-        const parsed = JSON.parse(saved);
+        const parsed = safeJsonParse<AppUser[]>(saved, []);
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed.map((u: AppUser) => {
             if (u.role === 'admin') {
@@ -246,8 +258,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const savedUser = localStorage.getItem(STORAGE_KEYS.CURRENT_USER);
       if (savedUser) {
-        const parsed = JSON.parse(savedUser);
-        return parsed;
+        return safeJsonParse<AppUser | null>(savedUser, null);
       }
     } catch (e) {
       console.warn('Erro ao carregar sessão:', e);
@@ -592,16 +603,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Sync state across browser tabs
   useEffect(() => {
     const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEYS.ORDERS && e.newValue) {
-        setOrders(JSON.parse(e.newValue));
-      } else if (e.key === STORAGE_KEYS.SETTINGS && e.newValue) {
-        setSettings(JSON.parse(e.newValue));
-      } else if (e.key === STORAGE_KEYS.PRODUCTS && e.newValue) {
-        setProducts(JSON.parse(e.newValue));
-      } else if (e.key === STORAGE_KEYS.CATEGORIES && e.newValue) {
-        setCategories(JSON.parse(e.newValue));
-      } else if (e.key === STORAGE_KEYS.USERS && e.newValue) {
-        setUsers(JSON.parse(e.newValue));
+      if (!e.newValue) return;
+      try {
+        if (e.key === STORAGE_KEYS.ORDERS) {
+          const parsed = safeJsonParse<Order[] | null>(e.newValue, null);
+          if (Array.isArray(parsed)) setOrders(parsed);
+        } else if (e.key === STORAGE_KEYS.SETTINGS) {
+          const parsed = safeJsonParse<StoreSettings | null>(e.newValue, null);
+          if (parsed && typeof parsed === 'object') setSettings((prev) => ({ ...prev, ...parsed }));
+        } else if (e.key === STORAGE_KEYS.PRODUCTS) {
+          const parsed = safeJsonParse<Product[] | null>(e.newValue, null);
+          if (Array.isArray(parsed)) setProducts(parsed);
+        } else if (e.key === STORAGE_KEYS.CATEGORIES) {
+          const parsed = safeJsonParse<Category[] | null>(e.newValue, null);
+          if (Array.isArray(parsed)) setCategories(parsed);
+        } else if (e.key === STORAGE_KEYS.USERS) {
+          const parsed = safeJsonParse<AppUser[] | null>(e.newValue, null);
+          if (Array.isArray(parsed)) setUsers(parsed);
+        }
+      } catch (err) {
+        console.warn('Erro ao processar sincronização de storage:', err);
       }
     };
     window.addEventListener('storage', handleStorageChange);
@@ -947,10 +968,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const defaultFormaDetalhe = options?.formaPagamentoDetalhe || (metodoPagamento === 'Caixa' ? 'Pagar no Caixa' : 'PIX Totem');
 
     const trackingToken = 'trc_' + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+    const codigoLocalizador = generateCodigoLocalizador();
 
     const newOrder: Order = {
       id: 'ord-' + Date.now(),
       senha: ticketSenha,
+      codigoLocalizador,
       cliente: cliente.trim() || 'Cliente',
       whatsapp: whatsapp || '',
       trackingToken,
@@ -1149,19 +1172,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const markOutForDelivery = (orderId: string) => {
-    setOrders((prev) =>
-      prev.map((ord) => {
-        if (ord.id === orderId) {
-          return {
-            ...ord,
-            status: ord.status === 'Preparando' ? 'Pronto' : ord.status,
-            saiuParaEntrega: true,
-            dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-          };
-        }
-        return ord;
-      })
-    );
+    updateOrderStatus(orderId, 'Saiu para Entrega' as OrderStatus, { saiuParaEntrega: true });
   };
 
   const assignOrderDriver = (orderId: string, driverId?: string) => {
@@ -1169,9 +1180,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
+          const cleanDriverId = driverId && driverId.trim() !== '' ? driverId.trim() : undefined;
           return {
             ...ord,
-            deliveryDriverId: driverId,
+            deliveryDriverId: cleanDriverId,
+            deliveryRouteOrder: cleanDriverId ? ord.deliveryRouteOrder : undefined,
             dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
           };
         }

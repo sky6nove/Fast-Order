@@ -24,7 +24,7 @@ import {
   X,
   AlertTriangle
 } from 'lucide-react';
-import { PaymentMethod } from '../types';
+import { Order, PaymentMethod } from '../types';
 
 interface CustomerTrackingViewProps {
   token: string;
@@ -298,26 +298,30 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
     setChatInputText('');
   };
 
-  const getStatusStep = (status: string) => {
-    switch (status) {
-      case 'Aguardando Pagamento':
-      case 'Pago':
-        return 1;
-      case 'Preparando':
-        return 2;
-      case 'Pronto':
-      case 'Saiu para Entrega':
-        return 3;
-      case 'Entregue':
-        return 4;
-      case 'Cancelado':
-        return -1;
-      default:
-        return 1;
+  const getStatusStep = (orderItem?: Order | null) => {
+    if (!orderItem) return 0;
+    if (orderItem.status === 'Cancelado') return -1;
+    if (orderItem.status === 'Entregue') return 4;
+    if (orderItem.status === 'Aguardando Pagamento' || orderItem.status === 'Pago') return 1;
+
+    // Para pedidos de delivery:
+    // Se está em Preparando OU se está Pronto mas ainda NÃO saiu para entrega (saiuParaEntrega=false e status!='Saiu para Entrega'),
+    // no acompanhamento do cliente deve se manter "Em preparo" (passo 2).
+    // Somente quando saiuParaEntrega for true (ou status='Saiu para Entrega') é que avança para o passo 3 ("Saiu p/ Entrega").
+    if (orderItem.tipoPedido === 'delivery') {
+      if (orderItem.saiuParaEntrega) {
+        return 3; // Saiu p/ Entrega
+      }
+      return 2; // Mantém "Em Preparo" para o cliente
     }
+
+    // Para pedidos de balcão / retirada:
+    if (orderItem.status === 'Pronto') return 3;
+    if (orderItem.status === 'Preparando') return 2;
+    return 1;
   };
 
-  const currentStep = order ? getStatusStep(order.status) : 0;
+  const currentStep = order ? getStatusStep(order) : 0;
   const isPixPending =
     !isOrderCancelled &&
     (order?.status === 'Aguardando Pagamento' || (order?.metodoPagamento === 'PIX' && order?.pagamentoPendente));
@@ -395,21 +399,36 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                 </div>
                 <div className="text-right">
                   <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider block">Status Atual</span>
-                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold mt-1 ${
-                    isOrderCancelled ? 'bg-red-50 text-red-700 border border-red-200' :
-                    order.status === 'Entregue' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                    order.status === 'Aguardando Pagamento' ? 'bg-amber-50 text-amber-800 border border-amber-300' :
-                    order.status === 'Pronto' || order.status === 'Saiu para Entrega' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                    'bg-stone-100 text-stone-700 border border-stone-200'
-                  }`}>
-                    {isOrderCancelled && <XCircle size={13} />}
-                    {!isOrderCancelled && order.status === 'Entregue' && <CheckCircle2 size={13} />}
-                    {!isOrderCancelled && order.status === 'Aguardando Pagamento' && <Clock size={13} className="text-amber-600" />}
-                    {!isOrderCancelled && order.status === 'Pronto' && <ChefHat size={13} />}
-                    {!isOrderCancelled && order.status === 'Saiu para Entrega' && <Bike size={13} />}
-                    {!isOrderCancelled && order.status === 'Preparando' && <Clock size={13} />}
-                    <span>{isOrderCancelled ? 'Cancelado' : order.status}</span>
-                  </span>
+                  {(() => {
+                    // Para o cliente de delivery, enquanto não sair para entrega, mantém exibindo "Em preparo"
+                    const isDeliveryNotOutYet = order.tipoPedido === 'delivery' && !order.saiuParaEntrega && order.status !== 'Saiu para Entrega' && (order.status === 'Pronto' || order.status === 'Preparando');
+                    const isDelivering = order.tipoPedido === 'delivery' && (order.saiuParaEntrega || order.status === 'Saiu para Entrega');
+                    const displayBadgeStatus = isOrderCancelled
+                      ? 'Cancelado'
+                      : isDeliveryNotOutYet
+                      ? 'Em Preparo'
+                      : isDelivering
+                      ? 'Saiu para Entrega'
+                      : order.status;
+
+                    return (
+                      <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold mt-1 ${
+                        isOrderCancelled ? 'bg-red-50 text-red-700 border border-red-200' :
+                        order.status === 'Entregue' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                        order.status === 'Aguardando Pagamento' ? 'bg-amber-50 text-amber-800 border border-amber-300' :
+                        isDelivering || order.status === 'Pronto' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+                        'bg-stone-100 text-stone-700 border border-stone-200'
+                      }`}>
+                        {isOrderCancelled && <XCircle size={13} />}
+                        {!isOrderCancelled && order.status === 'Entregue' && <CheckCircle2 size={13} />}
+                        {!isOrderCancelled && order.status === 'Aguardando Pagamento' && <Clock size={13} className="text-amber-600" />}
+                        {!isOrderCancelled && order.status === 'Pronto' && !isDeliveryNotOutYet && <ChefHat size={13} />}
+                        {!isOrderCancelled && isDelivering && <Bike size={13} />}
+                        {!isOrderCancelled && (order.status === 'Preparando' || isDeliveryNotOutYet) && <Clock size={13} />}
+                        <span>{displayBadgeStatus}</span>
+                      </span>
+                    );
+                  })()}
                 </div>
               </div>
 

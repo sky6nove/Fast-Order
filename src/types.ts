@@ -1,4 +1,4 @@
-export type OrderStatus = 'Aguardando Pagamento' | 'Pago' | 'Preparando' | 'Pronto' | 'Entregue' | 'Cancelado';
+export type OrderStatus = 'Aguardando Pagamento' | 'Pago' | 'Preparando' | 'Pronto' | 'Saiu para Entrega' | 'Entregue' | 'Cancelado';
 
 export type PaymentMethod = 'PIX' | 'Caixa';
 
@@ -89,6 +89,7 @@ export interface OrderItem {
 export interface Order {
   id: string;
   senha: string; // e.g. '#012'
+  codigoLocalizador?: string; // Código localizador aleatório de 8 dígitos para o entregador escanear/digitar
   cliente: string;
   whatsapp?: string;
   trackingToken?: string;
@@ -157,6 +158,7 @@ export interface DeliveryDriver {
   telefone: string;
   token: string;
   ativo: boolean;
+  permissaoVerProntos?: boolean; // Permissão concedida pelo admin para ver pedidos prontos para coleta
 }
 
 export interface ShiftItem {

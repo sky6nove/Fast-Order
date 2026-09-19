@@ -31,6 +31,8 @@ export const DashboardView: React.FC = () => {
         return <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold uppercase tracking-wider bg-orange-50 text-orange-900 border border-orange-200">Em Preparo</span>;
       case 'Pronto':
         return <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold uppercase tracking-wider bg-emerald-50 text-emerald-900 border border-emerald-200">Pronto</span>;
+      case 'Saiu para Entrega':
+        return <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold uppercase tracking-wider bg-blue-50 text-blue-900 border border-blue-200">Saiu p/ Entrega</span>;
       case 'Entregue':
         return <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold uppercase tracking-wider bg-stone-100 text-stone-600 border border-stone-200">Entregue</span>;
       case 'Cancelado':

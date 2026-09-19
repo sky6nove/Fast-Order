@@ -403,8 +403,8 @@ export const INITIAL_SETTINGS: StoreSettings = {
   entregadoresToken: 'ent_5b8c3a1f4e2d7f9a0c6b3e1f4d8',
   deliveryToken: 'dlv_6b4c8e2a0f1d9e5b7c3a1f4e5b8',
   deliveryDrivers: [
-    { id: 'drv-1', nome: 'Carlos Entregador', telefone: '11988887777', token: 'drv_tok_1a2b3c', ativo: true },
-    { id: 'drv-2', nome: 'Marcos Motoboy', telefone: '11977776666', token: 'drv_tok_4d5e6f', ativo: true }
+    { id: 'drv-1', nome: 'Carlos Entregador', telefone: '11988887777', token: 'drv_tok_1a2b3c', ativo: true, permissaoVerProntos: true },
+    { id: 'drv-2', nome: 'Marcos Motoboy', telefone: '11977776666', token: 'drv_tok_4d5e6f', ativo: true, permissaoVerProntos: false }
   ],
   deliveryAceitaPix: true,
   deliveryAceitaDinheiro: true,

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Order, OrderStatus, StoreSettings } from '../types';
-import { isScheduledOrderDueForPrep, getOrderDelayMinutes, isOrderFullyPaid } from '../utils/orderUtils';
+import { isScheduledOrderDueForPrep, getOrderDelayMinutes, isOrderFullyPaid, getOrderCodigoLocalizador } from '../utils/orderUtils';
 import { printOrderReceipt } from '../utils/printer';
 import { formatDeliveryAddress, getGoogleMapsAddressQuery } from '../utils/addressUtils';
 import {
@@ -598,6 +598,8 @@ export const OrdersView: React.FC = () => {
         return 'bg-orange-100 text-orange-900 border-orange-300';
       case 'Pronto':
         return 'bg-emerald-100 text-emerald-900 border-emerald-300';
+      case 'Saiu para Entrega':
+        return 'bg-blue-100 text-blue-900 border-blue-300 font-bold';
       case 'Entregue':
         return 'bg-stone-100 text-stone-700 border-stone-300';
       case 'Cancelado':
@@ -637,8 +639,8 @@ export const OrdersView: React.FC = () => {
     },
     {
       id: 'Pronto',
-      statuses: ['Pronto'],
-      title: 'Pronto / Coleta',
+      statuses: ['Pronto', 'Saiu para Entrega'],
+      title: 'Pronto / Em Rota',
       description: 'Prontos para entrega ou balcão',
       bgHeader: 'bg-emerald-500/10 border-emerald-300 text-emerald-900',
       badgeBg: 'bg-emerald-600 text-white',
@@ -1457,8 +1459,11 @@ export const OrdersView: React.FC = () => {
             </button>
 
             <div className="space-y-1">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-serif font-black text-3xl text-[#D94B2B]">{selectedOrder.senha}</span>
+                <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-950 font-mono font-bold text-xs border border-amber-300">
+                  Localizador: {getOrderCodigoLocalizador(selectedOrder)}
+                </span>
                 <span
                   className={`px-3 py-1 rounded-full text-xs font-bold border ${getStatusBadgeClass(
                     selectedOrder.status
@@ -2234,7 +2239,7 @@ export const OrdersView: React.FC = () => {
                   Confirmar Entrega do Pedido
                 </h3>
                 <p className="text-xs text-stone-500 font-medium">
-                  Pedido <span className="font-bold text-[#D94B2B]">{deliveryModalOrder.senha}</span> • {deliveryModalOrder.cliente}
+                  Pedido <span className="font-bold text-[#D94B2B]">{deliveryModalOrder.senha}</span> (Localizador: <span className="font-mono font-bold text-amber-800">{getOrderCodigoLocalizador(deliveryModalOrder)}</span>) • {deliveryModalOrder.cliente}
                 </p>
               </div>
             </div>

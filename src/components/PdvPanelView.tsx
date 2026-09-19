@@ -1034,9 +1034,16 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     return true;
   });
 
-  // 2. Active Orders: Only accepted orders currently in preparation or ready ('Preparando' or 'Pronto')
+  // 2. Active Orders: Only accepted orders currently in preparation, ready, or out for delivery ('Preparando', 'Pronto' or 'Saiu para Entrega')
   const activeOrders = orders.filter(
-    (o) => (o.status === 'Preparando' || o.status === 'Pronto') && isInShift(o)
+    (o) =>
+      (o.status === 'Preparando' ||
+        o.status === 'Pronto' ||
+        o.status === 'Saiu para Entrega' ||
+        Boolean(o.saiuParaEntrega)) &&
+      o.status !== 'Entregue' &&
+      o.status !== 'Cancelado' &&
+      isInShift(o)
   );
 
   // Orders requiring interaction (unread customer messages or pending cancellation requests)
@@ -1093,12 +1100,22 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
       setOnlyCurrentShift(false);
       setHistorySearch(order.senha);
     } else if (order.isAgendado || Boolean(order.agendadoPara)) {
-      if (order.status === 'Preparando' || order.status === 'Pronto') {
+      if (
+        order.status === 'Preparando' ||
+        order.status === 'Pronto' ||
+        order.status === 'Saiu para Entrega' ||
+        Boolean(order.saiuParaEntrega)
+      ) {
         setActiveTab('ativo');
       } else {
         setActiveTab('agendados');
       }
-    } else if (order.status === 'Preparando' || order.status === 'Pronto') {
+    } else if (
+      order.status === 'Preparando' ||
+      order.status === 'Pronto' ||
+      order.status === 'Saiu para Entrega' ||
+      Boolean(order.saiuParaEntrega)
+    ) {
       setActiveTab('ativo');
     } else {
       setActiveTab('novo');
@@ -1128,7 +1145,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   // 2. Pronto
   // 3. Pronto Cozinha
   // 4. Prontos TOTEM/RETIRADA
-  // 5. Entregando
+  // 5. Saiu para Entrega
   const getActiveOrderCategory = (ord: Order) => {
     if (ord.status === 'Preparando') {
       return {
@@ -1137,14 +1154,14 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         badgeClass: 'bg-amber-100 text-amber-800 border border-amber-200 font-semibold'
       };
     }
+    if (ord.status === 'Saiu para Entrega' || ord.saiuParaEntrega) {
+      return {
+        priority: 5,
+        badge: 'Saiu para Entrega',
+        badgeClass: 'bg-blue-100 text-blue-900 border border-blue-300 font-bold'
+      };
+    }
     if (ord.status === 'Pronto') {
-      if (ord.saiuParaEntrega) {
-        return {
-          priority: 5,
-          badge: 'Entregando',
-          badgeClass: 'bg-blue-100 text-blue-800 border border-blue-200 font-bold'
-        };
-      }
       if (ord.tipoPedido === 'retirada' || ord.tipoPedido === 'balcao' || ord.noPainel) {
         return {
           priority: 4,
@@ -2780,7 +2797,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                 ) : activeTab === 'ativo' ? (
                   sortedActiveOrders.length === 0 ? (
                     <div className="p-8 text-center text-stone-400 text-xs">
-                      Nenhum pedido ativo em preparo.
+                      Nenhum pedido ativo em preparo ou entrega.
                     </div>
                   ) : (
                     sortedActiveOrders.map((ord) => {
@@ -3092,6 +3109,12 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                             Pendente Pagamento ({selectedOrder.formaPagamentoDetalhe || selectedOrder.metodoPagamento})
                           </span>
                         )}
+                        {(selectedOrder.status === 'Saiu para Entrega' || selectedOrder.saiuParaEntrega) && (
+                          <span className="px-3 py-1 bg-blue-100 text-blue-900 text-xs font-bold rounded-full flex items-center gap-1 border border-blue-300 animate-pulse">
+                            <Bike size={14} />
+                            SAIU PARA ENTREGA
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -3178,7 +3201,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                                 ? '0%'
                                 : selectedOrder.status === 'Preparando'
                                 ? '33%'
-                                : selectedOrder.status === 'Pronto'
+                                : selectedOrder.status === 'Pronto' || selectedOrder.status === 'Saiu para Entrega'
                                 ? '66%'
                                 : '100%',
                           }}
@@ -3211,7 +3234,9 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                         <div className="flex flex-col items-center z-10">
                           <div
                             className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shadow-sm ${
-                              selectedOrder.status === 'Pronto' || selectedOrder.status === 'Entregue'
+                              selectedOrder.status === 'Pronto' ||
+                              selectedOrder.status === 'Saiu para Entrega' ||
+                              selectedOrder.status === 'Entregue'
                                 ? 'bg-amber-500 text-white'
                                 : 'bg-stone-200 text-stone-500'
                             }`}
@@ -3219,8 +3244,8 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                             3
                           </div>
                           <span className="text-[11px] font-semibold text-stone-700 mt-1">
-                            {selectedOrder.saiuParaEntrega
-                              ? 'Entregando'
+                            {selectedOrder.status === 'Saiu para Entrega' || selectedOrder.saiuParaEntrega
+                              ? 'Saiu para Entrega'
                               : selectedOrder.tipoPedido === 'retirada' || selectedOrder.tipoPedido === 'balcao' || selectedOrder.noPainel
                               ? 'Prontos TOTEM/RETIRADA'
                               : selectedOrder.prontoCozinha
@@ -3414,14 +3439,21 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                         <span>Chamar no Painel TV</span>
                       </button>
 
-                      {selectedOrder.tipoPedido === 'delivery' && !selectedOrder.saiuParaEntrega && (
-                        <button
-                          onClick={() => markOutForDelivery(selectedOrder.id)}
-                          className="px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-xs flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
-                        >
-                          <Bike size={16} />
-                          <span>Saiu para Entrega</span>
-                        </button>
+                      {selectedOrder.tipoPedido === 'delivery' && (
+                        !selectedOrder.saiuParaEntrega && selectedOrder.status !== 'Saiu para Entrega' ? (
+                          <button
+                            onClick={() => markOutForDelivery(selectedOrder.id)}
+                            className="px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-xs flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
+                          >
+                            <Bike size={16} />
+                            <span>Saiu para Entrega</span>
+                          </button>
+                        ) : (
+                          <div className="px-3.5 py-2 bg-blue-50 text-blue-900 border border-blue-200 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                            <Bike size={16} className="text-blue-700" />
+                            <span>Em Rota de Entrega</span>
+                          </div>
+                        )
                       )}
 
                       {!isOrderFullyPaid(selectedOrder) && selectedOrder.status !== 'Entregue' && selectedOrder.status !== 'Cancelado' && (
@@ -3467,7 +3499,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                             <span>Marcar como Pronto</span>
                           </button>
                         </>
-                      ) : selectedOrder.status === 'Pronto' ? (
+                      ) : selectedOrder.status === 'Pronto' || selectedOrder.status === 'Saiu para Entrega' ? (
                         !isOrderFullyPaid(selectedOrder) ? (
                           <button
                             onClick={() => openCashierPaymentModal(selectedOrder, true)}

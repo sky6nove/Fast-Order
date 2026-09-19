@@ -1,31 +1,186 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
 import { DeliveryDriver, Order } from '../types';
 import { getOperationalUrl } from '../utils/securityTokens';
-import { Bike, Plus, Copy, Check, MessageSquare, Trash2, Edit2, Shield, Phone, User, ExternalLink, RefreshCw, DollarSign, CheckCircle2 } from 'lucide-react';
+import { getOrderCodigoLocalizador, isOrderFullyPaid } from '../utils/orderUtils';
+import { printOrderReceipt } from '../utils/printer';
+import {
+  Bike,
+  Plus,
+  Copy,
+  Check,
+  MessageSquare,
+  Trash2,
+  Edit2,
+  Shield,
+  Phone,
+  User,
+  ExternalLink,
+  RefreshCw,
+  DollarSign,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Package,
+  Search,
+  KeyRound,
+  Unlock,
+  MapPin,
+  Clock,
+  AlertCircle,
+  X,
+  UserCheck,
+  ChevronDown,
+  ChevronUp,
+  ChevronRight,
+  Navigation,
+  Printer,
+  Truck,
+} from 'lucide-react';
 
 export const EntregadoresView: React.FC = () => {
-  const { settings, updateSettings, orders, markDriverDeliveriesPaid } = useStore();
+  const { settings, updateSettings, orders, markDriverDeliveriesPaid, assignOrderDriver } = useStore();
   const drivers = settings.deliveryDrivers || [];
 
+  // Tabs: 'entregadores' | 'pedidos_delivery'
+  const [activeTab, setActiveTab] = useState<'entregadores' | 'pedidos_delivery'>('entregadores');
+
+  // Interactive Route and Order Collapses (Solicitado: "ao clicar no entregador descolapse a rota que ele esta fazendo no momento e ao clicar em um pedido descolapse o pedido tudo na mesma tela")
+  const [expandedDriverId, setExpandedDriverId] = useState<string | null>(null);
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+
+  const toggleExpandDriver = (driverId: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setExpandedDriverId((prev) => {
+      if (prev === driverId) {
+        setExpandedOrderId(null);
+        return null;
+      }
+      setExpandedOrderId(null);
+      return driverId;
+    });
+  };
+
+  const toggleExpandOrder = (orderId: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setExpandedOrderId((prev) => (prev === orderId ? null : orderId));
+  };
+
+  // Modals for drivers
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingDriver, setEditingDriver] = useState<DeliveryDriver | null>(null);
   const [nome, setNome] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [permissaoVerProntos, setPermissaoVerProntos] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Settlement modal state
   const [settlementDriver, setSettlementDriver] = useState<DeliveryDriver | null>(null);
+
+  // Delivery orders tab state
+  const [deliverySearchQuery, setDeliverySearchQuery] = useState('');
+  const [deliveryFilterStatus, setDeliveryFilterStatus] = useState<'all' | 'vinculados' | 'disponiveis' | 'entregues'>('all');
+  const [isManualLocateModalOpen, setIsManualLocateModalOpen] = useState(false);
+  const [operatorManualCode, setOperatorManualCode] = useState('');
+  const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+
+  const showToast = (type: 'success' | 'info' | 'error', text: string) => {
+    setToastMessage({ type, text });
+    setTimeout(() => {
+      setToastMessage(null);
+    }, 4500);
+  };
 
   const globalEntregadorUrl = getOperationalUrl(
     'entregador',
     settings.entregadoresToken || 'ent_5b8c3a1f4e2d7f9a0c6b3e1f4d8'
   );
 
+  // Delivery orders list
+  const allDeliveryOrders = useMemo(() => {
+    return orders.filter((o) => o.tipoPedido === 'delivery');
+  }, [orders]);
+
+  // Counts for tabs & badges
+  const activeDeliveryOrdersCount = useMemo(() => {
+    return allDeliveryOrders.filter((o) => o.status !== 'Cancelado' && o.status !== 'Entregue').length;
+  }, [allDeliveryOrders]);
+
+  const vinculadosCount = useMemo(() => {
+    return allDeliveryOrders.filter((o) => o.deliveryDriverId && o.status !== 'Cancelado' && o.status !== 'Entregue').length;
+  }, [allDeliveryOrders]);
+
+  const disponiveisCount = useMemo(() => {
+    return allDeliveryOrders.filter((o) => !o.deliveryDriverId && o.status !== 'Cancelado' && o.status !== 'Entregue').length;
+  }, [allDeliveryOrders]);
+
+  const entreguesCount = useMemo(() => {
+    return allDeliveryOrders.filter((o) => o.status === 'Entregue').length;
+  }, [allDeliveryOrders]);
+
+  // Filtered delivery orders for operator view
+  const filteredDeliveryOrders = useMemo(() => {
+    return allDeliveryOrders.filter((ord) => {
+      // Status category filter
+      if (deliveryFilterStatus === 'vinculados') {
+        if (!ord.deliveryDriverId || ord.status === 'Entregue' || ord.status === 'Cancelado') return false;
+      } else if (deliveryFilterStatus === 'disponiveis') {
+        if (ord.deliveryDriverId || ord.status === 'Entregue' || ord.status === 'Cancelado') return false;
+      } else if (deliveryFilterStatus === 'entregues') {
+        if (ord.status !== 'Entregue') return false;
+      }
+
+      // Search text query (locator code, senha, client, driver, street, phone)
+      if (deliverySearchQuery.trim()) {
+        const q = deliverySearchQuery.toLowerCase().trim();
+        const loc = getOrderCodigoLocalizador(ord).toLowerCase();
+        const senha = (ord.senha || '').toLowerCase();
+        const cliente = (ord.cliente || '').toLowerCase();
+        const telefoneCli = (ord.telefone || '').replace(/\D/g, '');
+        const rua = (ord.enderecoEntrega?.rua || '').toLowerCase();
+        const bairro = (ord.enderecoEntrega?.bairro || '').toLowerCase();
+        const driver = drivers.find((d) => d.id === ord.deliveryDriverId);
+        const driverName = (driver?.nome || '').toLowerCase();
+
+        const matchLoc = loc.includes(q.replace(/\D/g, '')) || loc.includes(q);
+        const matchSenha = senha.includes(q);
+        const matchCliente = cliente.includes(q);
+        const matchTelefone = telefoneCli.includes(q.replace(/\D/g, ''));
+        const matchEndereco = rua.includes(q) || bairro.includes(q);
+        const matchDriver = driverName.includes(q);
+
+        if (!matchLoc && !matchSenha && !matchCliente && !matchTelefone && !matchEndereco && !matchDriver) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [allDeliveryOrders, deliveryFilterStatus, deliverySearchQuery, drivers]);
+
+  // Operator Action: Release order so it is available for collection again
+  const handleReleaseOrder = (order: Order) => {
+    const loc = getOrderCodigoLocalizador(order);
+    const prevDriver = drivers.find((d) => d.id === order.deliveryDriverId);
+    assignOrderDriver(order.id, undefined);
+    showToast(
+      'success',
+      `Pedido #${order.senha} (Localizador: ${loc}) liberado com sucesso! O vínculo com ${prevDriver?.nome || 'o entregador'} foi removido e o pedido está disponível para coleta novamente.`
+    );
+  };
+
+  // Operator Action: Assign order manually to driver
+  const handleAssignToDriver = (orderId: string, driverId: string) => {
+    assignOrderDriver(orderId, driverId);
+    const assignedDriver = drivers.find((d) => d.id === driverId);
+    showToast('success', `Pedido vinculado com sucesso ao entregador ${assignedDriver?.nome || 'selecionado'}.`);
+  };
+
   const handleOpenAddModal = () => {
     setEditingDriver(null);
     setNome('');
     setTelefone('');
+    setPermissaoVerProntos(false);
     setIsModalOpen(true);
   };
 
@@ -33,6 +188,7 @@ export const EntregadoresView: React.FC = () => {
     setEditingDriver(driver);
     setNome(driver.nome);
     setTelefone(driver.telefone);
+    setPermissaoVerProntos(!!driver.permissaoVerProntos);
     setIsModalOpen(true);
   };
 
@@ -44,9 +200,12 @@ export const EntregadoresView: React.FC = () => {
 
     if (editingDriver) {
       const updated = currentDrivers.map((d) =>
-        d.id === editingDriver.id ? { ...d, nome: nome.trim(), telefone: telefone.trim() } : d
+        d.id === editingDriver.id
+          ? { ...d, nome: nome.trim(), telefone: telefone.trim(), permissaoVerProntos }
+          : d
       );
       updateSettings({ deliveryDrivers: updated });
+      showToast('success', `Entregador "${nome.trim()}" atualizado com sucesso.`);
     } else {
       const newDriver: DeliveryDriver = {
         id: `drv-${Date.now()}`,
@@ -54,23 +213,34 @@ export const EntregadoresView: React.FC = () => {
         telefone: telefone.trim(),
         token: `drv_${Math.random().toString(36).substring(2, 12)}`,
         ativo: true,
+        permissaoVerProntos,
       };
       updateSettings({ deliveryDrivers: [...currentDrivers, newDriver] });
+      showToast('success', `Entregador "${nome.trim()}" cadastrado com sucesso.`);
     }
 
     setIsModalOpen(false);
   };
 
   const handleDeleteDriver = (id: string) => {
-    if (window.confirm('Tem certeza que deseja excluir este entregador?')) {
+    const drv = (settings.deliveryDrivers || []).find((d) => d.id === id);
+    if (window.confirm(`Tem certeza que deseja excluir o entregador "${drv?.nome || ''}"?`)) {
       const updated = (settings.deliveryDrivers || []).filter((d) => d.id !== id);
       updateSettings({ deliveryDrivers: updated });
+      showToast('info', `Entregador excluído.`);
     }
   };
 
   const handleToggleActive = (driver: DeliveryDriver) => {
     const updated = (settings.deliveryDrivers || []).map((d) =>
       d.id === driver.id ? { ...d, ativo: !d.ativo } : d
+    );
+    updateSettings({ deliveryDrivers: updated });
+  };
+
+  const handleTogglePermissaoProntos = (driver: DeliveryDriver) => {
+    const updated = (settings.deliveryDrivers || []).map((d) =>
+      d.id === driver.id ? { ...d, permissaoVerProntos: !d.permissaoVerProntos } : d
     );
     updateSettings({ deliveryDrivers: updated });
   };
@@ -96,20 +266,63 @@ export const EntregadoresView: React.FC = () => {
   const handleRegenerateGlobalToken = () => {
     const newToken = `ent_${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
     updateSettings({ entregadoresToken: newToken });
+    showToast('info', 'Token global regenerado.');
   };
 
+  // Quick lookup order from operator modal
+  const lookedUpOrder = useMemo(() => {
+    const clean = operatorManualCode.trim().replace(/[^a-zA-Z0-9]/g, '');
+    if (!clean) return null;
+    return allDeliveryOrders.find((ord) => {
+      const loc = getOrderCodigoLocalizador(ord);
+      return (
+        loc === clean ||
+        ord.senha.replace(/[^a-zA-Z0-9]/g, '') === clean ||
+        ord.id.toLowerCase() === clean.toLowerCase()
+      );
+    });
+  }, [operatorManualCode, allDeliveryOrders]);
+
   return (
-    <div className="p-6 md:p-8 max-w-7xl mx-auto space-y-8 select-none">
+    <div className="p-6 md:p-8 max-w-7xl mx-auto space-y-6 select-none">
+      {/* Toast Feedback Notification */}
+      {toastMessage && (
+        <div className="fixed top-5 right-5 z-50 animate-in fade-in slide-in-from-top-4 duration-200">
+          <div
+            className={`flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-xl border text-xs font-bold ${
+              toastMessage.type === 'success'
+                ? 'bg-emerald-950 text-emerald-100 border-emerald-700'
+                : toastMessage.type === 'error'
+                ? 'bg-red-950 text-red-100 border-red-700'
+                : 'bg-stone-900 text-stone-100 border-stone-700'
+            }`}
+          >
+            {toastMessage.type === 'success' ? (
+              <CheckCircle2 size={18} className="text-emerald-400 shrink-0" />
+            ) : (
+              <AlertCircle size={18} className="text-amber-400 shrink-0" />
+            )}
+            <span className="max-w-md leading-relaxed">{toastMessage.text}</span>
+            <button
+              onClick={() => setToastMessage(null)}
+              className="ml-2 p-1 hover:bg-white/10 rounded-lg text-stone-400 hover:text-white cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stone-200/80 shadow-2xs">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 text-amber-700 text-xs font-bold mb-2 border border-amber-200">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-bold mb-2 border border-amber-200">
             <Bike size={14} />
-            <span>Módulo Operacional de Entregas & Acerto</span>
+            <span>Módulo Operacional de Entregas & Expedição</span>
           </div>
           <h1 className="text-2xl font-serif font-bold text-stone-900 tracking-tight">Área do Entregador</h1>
-          <p className="text-xs text-stone-500 mt-1 max-w-2xl">
-            Cada entregador possui seu link de coleta próprio. Acompanhe o itinerário, verifique entregas realizadas e faça o fechamento financeiro de pagamentos por entregas.
+          <p className="text-xs text-stone-500 mt-1 max-w-2xl leading-relaxed">
+            Gerencie entregadores cadastrados, controle pedidos delivery por código localizador de 8 dígitos e libere pedidos para coleta novamente caso necessário.
           </p>
         </div>
         <div className="flex items-center gap-3 shrink-0">
@@ -132,156 +345,1181 @@ export const EntregadoresView: React.FC = () => {
         </div>
       </div>
 
-      {/* Global Portal Link Card */}
-      <div className="bg-stone-900 text-stone-100 p-6 rounded-2xl shadow-md space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30">
-              <Shield size={18} />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-white">Link Seguro Global do Portal de Entregadores</h3>
-              <p className="text-xs text-stone-400">Pode ser usado por qualquer entregador com autenticação por token pessoal.</p>
-            </div>
-          </div>
-          <button
-            onClick={handleRegenerateGlobalToken}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-stone-800 hover:bg-stone-700 text-stone-300 rounded-lg text-xs font-semibold transition-colors border border-stone-700 cursor-pointer"
-            title="Gerar novo token de segurança"
+      {/* Navigation Tabs (Solicitada: "criar abas pedidos delivery") */}
+      <div className="flex items-center gap-2 p-1.5 bg-stone-200/80 rounded-2xl w-fit border border-stone-300/80 shadow-2xs">
+        <button
+          onClick={() => setActiveTab('entregadores')}
+          className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            activeTab === 'entregadores'
+              ? 'bg-white text-stone-900 shadow-xs border border-stone-200'
+              : 'text-stone-600 hover:text-stone-900'
+          }`}
+        >
+          <User size={15} className={activeTab === 'entregadores' ? 'text-[#D94B2B]' : 'text-stone-400'} />
+          <span>Entregadores Cadastrados</span>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              activeTab === 'entregadores' ? 'bg-[#D94B2B]/10 text-[#D94B2B]' : 'bg-stone-300/60 text-stone-700'
+            }`}
           >
-            <RefreshCw size={13} />
-            <span>Regenerar Token</span>
-          </button>
-        </div>
-        <div className="flex items-center gap-2 bg-stone-950 p-3 rounded-xl border border-stone-800">
-          <input
-            type="text"
-            readOnly
-            value={globalEntregadorUrl}
-            className="w-full bg-transparent text-xs font-mono text-amber-300 outline-none select-all"
-          />
-          <button
-            onClick={() => handleCopyLink(globalEntregadorUrl, 'global')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold transition-colors shrink-0 cursor-pointer"
+            {drivers.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('pedidos_delivery')}
+          className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            activeTab === 'pedidos_delivery'
+              ? 'bg-white text-stone-900 shadow-xs border border-stone-200'
+              : 'text-stone-600 hover:text-stone-900'
+          }`}
+        >
+          <Package size={15} className={activeTab === 'pedidos_delivery' ? 'text-[#D94B2B]' : 'text-stone-400'} />
+          <span>Pedidos Delivery</span>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              activeTab === 'pedidos_delivery' ? 'bg-[#D94B2B]/10 text-[#D94B2B]' : 'bg-stone-300/60 text-stone-700'
+            }`}
           >
-            {copiedKey === 'global' ? <Check size={14} /> : <Copy size={14} />}
-            <span>{copiedKey === 'global' ? 'Copiado!' : 'Copiar'}</span>
-          </button>
-        </div>
+            {activeDeliveryOrdersCount}
+          </span>
+        </button>
       </div>
 
-      {/* Drivers List */}
-      <div className="bg-white rounded-2xl border border-stone-200/80 shadow-2xs overflow-hidden">
-        <div className="p-5 border-b border-stone-200 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
-            <User size={16} className="text-[#D94B2B]" />
-            <span>Entregadores Cadastrados com Link Próprio ({drivers.length})</span>
-          </h2>
-        </div>
+      {/* ========================================================================= */}
+      {/* ABA 1: ENTREGADORES CADASTRADOS */}
+      {/* ========================================================================= */}
+      {activeTab === 'entregadores' && (
+        <div className="space-y-6">
+          {/* Global Portal Link Card */}
+          <div className="bg-stone-900 text-stone-100 p-6 rounded-2xl shadow-md space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center border border-amber-500/30">
+                  <Shield size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">Link Seguro Global do Portal de Entregadores</h3>
+                  <p className="text-xs text-stone-400">Pode ser usado por qualquer entregador com autenticação por token pessoal.</p>
+                </div>
+              </div>
+              <button
+                onClick={handleRegenerateGlobalToken}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-stone-800 hover:bg-stone-700 text-stone-300 rounded-lg text-xs font-semibold transition-colors border border-stone-700 cursor-pointer"
+                title="Gerar novo token de segurança"
+              >
+                <RefreshCw size={13} />
+                <span>Regenerar Token</span>
+              </button>
+            </div>
+            <div className="flex items-center gap-2 bg-stone-950 p-3 rounded-xl border border-stone-800">
+              <input
+                type="text"
+                readOnly
+                value={globalEntregadorUrl}
+                className="w-full bg-transparent text-xs font-mono text-amber-300 outline-none select-all"
+              />
+              <button
+                onClick={() => handleCopyLink(globalEntregadorUrl, 'global')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold transition-colors shrink-0 cursor-pointer"
+              >
+                {copiedKey === 'global' ? <Check size={14} /> : <Copy size={14} />}
+                <span>{copiedKey === 'global' ? 'Copiado!' : 'Copiar'}</span>
+              </button>
+            </div>
+          </div>
 
-        {drivers.length === 0 ? (
-          <div className="p-12 text-center">
-            <Bike size={40} className="mx-auto text-stone-300 mb-3" />
-            <p className="text-sm font-semibold text-stone-700">Nenhum entregador cadastrado</p>
-            <p className="text-xs text-stone-400 mt-1 mb-4">Cadastre o primeiro entregador para gerar links diretos e exclusivos para o WhatsApp.</p>
+          {/* Drivers List */}
+          <div className="bg-white rounded-2xl border border-stone-200/80 shadow-2xs overflow-hidden">
+            <div className="p-5 border-b border-stone-200 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+                <User size={16} className="text-[#D94B2B]" />
+                <span>Entregadores Cadastrados com Link Próprio ({drivers.length})</span>
+              </h2>
+            </div>
+
+            {drivers.length === 0 ? (
+              <div className="p-12 text-center">
+                <Bike size={40} className="mx-auto text-stone-300 mb-3" />
+                <p className="text-sm font-semibold text-stone-700">Nenhum entregador cadastrado</p>
+                <p className="text-xs text-stone-400 mt-1 mb-4">Cadastre o primeiro entregador para gerar links diretos e exclusivos para o WhatsApp.</p>
+                <button
+                  onClick={handleOpenAddModal}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-stone-900 text-white rounded-xl text-xs font-bold hover:bg-stone-800 transition-colors cursor-pointer"
+                >
+                  <Plus size={15} />
+                  <span>Cadastrar Entregador</span>
+                </button>
+              </div>
+            ) : (
+              <div className="divide-y divide-stone-200">
+                {drivers.map((driver) => {
+                  const driverLink = `${globalEntregadorUrl}&driverToken=${driver.token}`;
+                  const driverOrders = orders.filter((o) => o.tipoPedido === 'delivery' && o.deliveryDriverId === driver.id && o.status === 'Entregue');
+                  const pendingEarnings = driverOrders
+                    .filter((o) => !o.deliveryPaidToDriver)
+                    .reduce((acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0), 0);
+
+                  const isDriverExpanded = expandedDriverId === driver.id;
+
+                  // Rota em andamento no momento (pedidos delivery vinculados a este entregador que estão ativos)
+                  const activeRouteOrders = orders
+                    .filter(
+                      (o) =>
+                        o.tipoPedido === 'delivery' &&
+                        o.deliveryDriverId === driver.id &&
+                        o.status !== 'Cancelado' &&
+                        o.status !== 'Entregue'
+                    )
+                    .sort((a, b) => (a.deliveryRouteOrder ?? 999) - (b.deliveryRouteOrder ?? 999));
+
+                  const emTransitoCount = activeRouteOrders.filter(
+                    (o) => o.status === 'Saiu para Entrega' || Boolean(o.saiuParaEntrega)
+                  ).length;
+                  const totalValorRota = activeRouteOrders.reduce((acc, o) => acc + o.total, 0);
+                  const totalTaxasRota = activeRouteOrders.reduce(
+                    (acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0),
+                    0
+                  );
+
+                  return (
+                    <div key={driver.id} className={`transition-all ${isDriverExpanded ? 'bg-amber-50/20' : ''}`}>
+                      {/* Driver Row Header - Clicável para descolapsar a rota */}
+                      <div
+                        onClick={() => toggleExpandDriver(driver.id)}
+                        className={`p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors cursor-pointer select-none ${
+                          isDriverExpanded ? 'bg-amber-50/50 border-b border-amber-200/80' : 'hover:bg-stone-50/70'
+                        }`}
+                      >
+                        <div className="flex items-start gap-3.5">
+                          <div
+                            className={`w-11 h-11 rounded-2xl flex items-center justify-center font-bold text-sm shrink-0 shadow-2xs ${
+                              driver.ativo
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-stone-100 text-stone-400 border border-stone-200'
+                            }`}
+                          >
+                            {driver.nome.charAt(0).toUpperCase()}
+                          </div>
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h4 className="text-sm font-bold text-stone-900">{driver.nome}</h4>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  driver.ativo ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-200 text-stone-600'
+                                }`}
+                              >
+                                {driver.ativo ? 'Ativo' : 'Inativo'}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
+                                  driver.permissaoVerProntos
+                                    ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                                    : 'bg-stone-100 text-stone-500 border border-stone-200'
+                                }`}
+                              >
+                                {driver.permissaoVerProntos ? <Eye size={11} /> : <EyeOff size={11} />}
+                                <span>{driver.permissaoVerProntos ? 'Vê Prontos Coleta' : 'Bloqueado p/ Prontos'}</span>
+                              </span>
+
+                              {/* Badge da Rota em Andamento */}
+                              {activeRouteOrders.length > 0 ? (
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-black flex items-center gap-1 border shadow-2xs ${
+                                    emTransitoCount > 0
+                                      ? 'bg-blue-600 text-white border-blue-700 animate-pulse'
+                                      : 'bg-amber-500 text-stone-950 border-amber-600'
+                                  }`}
+                                >
+                                  <Bike size={12} />
+                                  <span>
+                                    {emTransitoCount > 0 ? 'Em Rota na Rua' : 'Rota Agregada'}: {activeRouteOrders.length}{' '}
+                                    {activeRouteOrders.length === 1 ? 'pedido' : 'pedidos'}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-stone-100 text-stone-500 border border-stone-200">
+                                  Sem rota ativa
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-stone-500 flex flex-wrap items-center gap-1.5 mt-1">
+                              <Phone size={12} className="text-stone-400" />
+                              <span>{driver.telefone || 'Sem telefone'}</span>
+                              <span className="text-stone-300">•</span>
+                              <span className="text-stone-600 font-semibold">{driverOrders.length} entregas realizadas</span>
+                              {pendingEarnings > 0 && (
+                                <span className="text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 ml-1">
+                                  Acerto Pendente: R$ {pendingEarnings.toFixed(2)}
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {/* Botão de Descolapsar / Recolher Rota */}
+                          <button
+                            type="button"
+                            onClick={(e) => toggleExpandDriver(driver.id, e)}
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all border shadow-2xs cursor-pointer ${
+                              isDriverExpanded
+                                ? 'bg-stone-900 text-white border-stone-800'
+                                : activeRouteOrders.length > 0
+                                ? 'bg-amber-500 hover:bg-amber-400 text-stone-950 border-amber-400 font-extrabold shadow-sm'
+                                : 'bg-stone-100 hover:bg-stone-200 text-stone-800 border-stone-300'
+                            }`}
+                            title={isDriverExpanded ? 'Recolher rota do entregador' : 'Ver rota em andamento do entregador'}
+                          >
+                            <Navigation size={14} className={isDriverExpanded ? 'text-amber-400' : 'text-stone-700'} />
+                            <span>{isDriverExpanded ? 'Recolher Rota' : `Ver Rota (${activeRouteOrders.length})`}</span>
+                            {isDriverExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSettlementDriver(driver);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                            title="Ver acerto e fechamento de pagamentos"
+                          >
+                            <DollarSign size={14} />
+                            <span>Fechamento ({driverOrders.length})</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSendWhatsApp(driver);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                            title="Enviar link exclusivo via WhatsApp"
+                          >
+                            <MessageSquare size={14} />
+                            <span>WhatsApp Link</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleCopyLink(driverLink, driver.id);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold transition-colors border border-stone-300 cursor-pointer"
+                            title="Copiar link próprio do entregador"
+                          >
+                            {copiedKey === driver.id ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+                            <span>{copiedKey === driver.id ? 'Copiado!' : 'Copiar Link'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleTogglePermissaoProntos(driver);
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors border cursor-pointer ${
+                              driver.permissaoVerProntos
+                                ? 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
+                                : 'bg-stone-100 hover:bg-stone-200 text-stone-600 border-stone-300'
+                            }`}
+                            title={
+                              driver.permissaoVerProntos
+                                ? 'Clique para revogar permissão de ver pedidos prontos'
+                                : 'Clique para conceder permissão de ver pedidos prontos para coleta'
+                            }
+                          >
+                            {driver.permissaoVerProntos ? <Eye size={14} className="text-blue-600" /> : <EyeOff size={14} className="text-stone-400" />}
+                            <span>{driver.permissaoVerProntos ? 'Vê Prontos' : 'Bloq. Prontos'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleActive(driver);
+                            }}
+                            className={`px-3 py-2 rounded-xl text-xs font-semibold transition-colors border cursor-pointer ${
+                              driver.ativo
+                                ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                            }`}
+                          >
+                            {driver.ativo ? 'Desativar' : 'Ativar'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenEditModal(driver);
+                            }}
+                            className="p-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl transition-colors cursor-pointer"
+                            title="Editar Entregador"
+                          >
+                            <Edit2 size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteDriver(driver.id);
+                            }}
+                            className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors cursor-pointer"
+                            title="Excluir Entregador"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* ROTA DESCOLAPSADA NA MESMA TELA */}
+                      {isDriverExpanded && (
+                        <div className="bg-stone-100/70 p-5 md:p-6 border-b border-stone-200 space-y-4 animate-in fade-in duration-150">
+                          {/* Topo informativo da rota */}
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-stone-200 shadow-2xs">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                                <Navigation size={20} />
+                              </div>
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <h4 className="text-sm font-extrabold text-stone-900">
+                                    Rota em Andamento • {driver.nome}
+                                  </h4>
+                                  {activeRouteOrders.length > 0 && (
+                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-200 uppercase tracking-wider">
+                                      {emTransitoCount > 0 ? 'Em Rota na Rua' : 'Agregada / Coleta'}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs text-stone-500 mt-0.5">
+                                  {activeRouteOrders.length === 0
+                                    ? 'Nenhum pedido delivery em andamento no momento para este entregador.'
+                                    : 'Clique em qualquer pedido abaixo para descolapsar os itens e detalhes completos na mesma tela.'}
+                                </p>
+                              </div>
+                            </div>
+
+                            {activeRouteOrders.length > 0 && (
+                              <div className="flex items-center gap-3 bg-stone-50 px-3.5 py-2 rounded-xl border border-stone-200 shrink-0 text-xs">
+                                <div>
+                                  <span className="text-[10px] uppercase font-bold text-stone-400 block">Pedidos</span>
+                                  <strong className="text-stone-900 font-extrabold">{activeRouteOrders.length} paradas</strong>
+                                </div>
+                                <div className="h-6 w-px bg-stone-200" />
+                                <div>
+                                  <span className="text-[10px] uppercase font-bold text-stone-400 block">Total Rota</span>
+                                  <strong className="text-stone-900 font-extrabold">R$ {totalValorRota.toFixed(2)}</strong>
+                                </div>
+                                <div className="h-6 w-px bg-stone-200" />
+                                <div>
+                                  <span className="text-[10px] uppercase font-bold text-stone-400 block">Taxas Entregador</span>
+                                  <strong className="text-emerald-700 font-extrabold">R$ {totalTaxasRota.toFixed(2)}</strong>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Se não houver pedidos na rota atual */}
+                          {activeRouteOrders.length === 0 ? (
+                            <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-2 shadow-2xs">
+                              <Bike size={36} className="mx-auto text-stone-300" />
+                              <h5 className="text-xs font-bold text-stone-700">Nenhum pedido na rota deste entregador no momento</h5>
+                              <p className="text-[11px] text-stone-400 max-w-md mx-auto">
+                                O entregador não possui pedidos agregados ou em trânsito. Ele pode agregar escaneando o código localizador de 8 dígitos no portal, ou o operador pode vincular pedidos na aba &quot;Pedidos Delivery&quot;.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab('pedidos_delivery')}
+                                className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-stone-900 hover:bg-stone-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                              >
+                                <Package size={13} />
+                                <span>Ver Pedidos Delivery Disponíveis</span>
+                              </button>
+                            </div>
+                          ) : (
+                            /* Lista de pedidos da rota ativa */
+                            <div className="space-y-3">
+                              {activeRouteOrders.map((ord, idx) => {
+                                const isOrderExpanded = expandedOrderId === ord.id;
+                                const locCode = getOrderCodigoLocalizador(ord);
+                                const isOut = ord.status === 'Saiu para Entrega' || Boolean(ord.saiuParaEntrega);
+                                const isPaid = isOrderFullyPaid(ord);
+
+                                return (
+                                  <div
+                                    key={ord.id}
+                                    className={`bg-white rounded-2xl border transition-all overflow-hidden ${
+                                      isOrderExpanded
+                                        ? 'border-amber-400 shadow-md ring-2 ring-amber-400/25'
+                                        : 'border-stone-200 hover:border-amber-300 shadow-2xs'
+                                    }`}
+                                  >
+                                    {/* Linha do Pedido (Clicável para descolapsar o pedido) */}
+                                    <div
+                                      onClick={() => toggleExpandOrder(ord.id)}
+                                      className={`p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 cursor-pointer select-none transition-colors ${
+                                        isOrderExpanded ? 'bg-amber-50/40' : 'hover:bg-stone-50/70'
+                                      }`}
+                                    >
+                                      <div className="flex items-start md:items-center gap-3">
+                                        <div className="w-8 h-8 rounded-xl bg-stone-900 text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-2xs">
+                                          #{idx + 1}
+                                        </div>
+                                        <div>
+                                          <div className="flex flex-wrap items-center gap-2">
+                                            <span className="text-sm font-extrabold text-stone-900">
+                                              Pedido {ord.senha}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1 font-mono text-[11px] font-black bg-stone-100 text-stone-800 px-2 py-0.5 rounded-md border border-stone-300">
+                                              <KeyRound size={11} className="text-amber-600" />
+                                              Cód: {locCode}
+                                            </span>
+                                            {isOut ? (
+                                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-300 animate-pulse">
+                                                <Bike size={12} /> Saiu p/ Entrega
+                                              </span>
+                                            ) : ord.status === 'Pronto' ? (
+                                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                                <CheckCircle2 size={12} /> Pronto Coleta
+                                              </span>
+                                            ) : (
+                                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                                                <Clock size={12} /> Em Preparo
+                                              </span>
+                                            )}
+                                          </div>
+                                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600 mt-1">
+                                            <span className="font-bold text-stone-900">{ord.cliente}</span>
+                                            {ord.whatsapp && (
+                                              <span className="text-stone-500 flex items-center gap-1">
+                                                <Phone size={11} /> {ord.whatsapp}
+                                              </span>
+                                            )}
+                                            <span className="text-stone-500 flex items-center gap-1">
+                                              <MapPin size={11} className="text-red-500 shrink-0" />
+                                              {ord.enderecoEntrega?.rua}, {ord.enderecoEntrega?.numero} - {ord.enderecoEntrega?.bairro}
+                                            </span>
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-stone-100">
+                                        <div className="text-right">
+                                          <span className="text-xs font-black text-stone-900 block">
+                                            R$ {ord.total.toFixed(2)}
+                                          </span>
+                                          {isPaid ? (
+                                            <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 inline-block">
+                                              ✓ PAGO ({ord.formaPagamentoDetalhe || ord.metodoPagamento})
+                                            </span>
+                                          ) : (
+                                            <span className="text-[10px] font-extrabold text-amber-900 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-300 inline-block">
+                                              ⚠️ COBRAR ({ord.formaPagamentoDetalhe || ord.metodoPagamento})
+                                            </span>
+                                          )}
+                                        </div>
+
+                                        <div
+                                          className={`p-2 rounded-xl transition-all ${
+                                            isOrderExpanded
+                                              ? 'bg-amber-500 text-stone-950 rotate-180'
+                                              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                                          }`}
+                                          title={isOrderExpanded ? 'Recolher detalhes do pedido' : 'Descolapsar detalhes do pedido'}
+                                        >
+                                          <ChevronDown size={16} />
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {/* Detalhes do Pedido Descolapsado na Mesma Tela */}
+                                    {isOrderExpanded && (
+                                      <div className="p-5 border-t border-amber-200 bg-stone-50/60 space-y-4 animate-in fade-in duration-150">
+                                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                                          {/* Coluna 1: Itens do Pedido */}
+                                          <div className="bg-white p-4 rounded-xl border border-stone-200 space-y-3 shadow-2xs">
+                                            <h6 className="text-xs font-extrabold text-stone-900 uppercase tracking-wider flex items-center gap-1.5 border-b border-stone-100 pb-2">
+                                              <Package size={14} className="text-[#D94B2B]" />
+                                              <span>Itens do Pedido ({ord.itens.reduce((acc, i) => acc + i.quantidade, 0)})</span>
+                                            </h6>
+                                            <div className="divide-y divide-stone-100 max-h-64 overflow-y-auto space-y-2 pr-1">
+                                              {ord.itens.map((item, iIdx) => (
+                                                <div key={item.id || iIdx} className="pt-2 first:pt-0 text-xs">
+                                                  <div className="flex items-start justify-between gap-2">
+                                                    <span className="font-bold text-stone-900">
+                                                      {item.quantidade}x {item.nomeProduto}
+                                                    </span>
+                                                    <span className="font-semibold text-stone-700 shrink-0">
+                                                      R$ {(item.precoUnitario * item.quantidade).toFixed(2)}
+                                                    </span>
+                                                  </div>
+                                                  {item.isMeiaMeia && item.meia1 && item.meia2 && (
+                                                    <div className="text-[11px] text-stone-500 pl-3 border-l-2 border-amber-400 mt-1 space-y-0.5">
+                                                      <p>½ {item.meia1.nome}</p>
+                                                      <p>½ {item.meia2.nome}</p>
+                                                    </div>
+                                                  )}
+                                                  {item.ingredientesRemovidos && item.ingredientesRemovidos.length > 0 && (
+                                                    <p className="text-[10px] text-red-600 font-semibold mt-0.5">
+                                                      ✕ Sem: {item.ingredientesRemovidos.join(', ')}
+                                                    </p>
+                                                  )}
+                                                  {item.complementosSelecionados && item.complementosSelecionados.length > 0 && (
+                                                    <div className="text-[10px] text-emerald-700 font-medium mt-0.5">
+                                                      {item.complementosSelecionados.map((comp, cIdx) => (
+                                                        <span key={cIdx} className="inline-block mr-2">
+                                                          + {comp.ingredienteNome} {comp.preco > 0 ? `(R$ ${comp.preco.toFixed(2)})` : ''}
+                                                        </span>
+                                                      ))}
+                                                    </div>
+                                                  )}
+                                                  {item.observacao && (
+                                                    <p className="text-[10px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded mt-1 italic">
+                                                      Obs: {item.observacao}
+                                                    </p>
+                                                  )}
+                                                </div>
+                                              ))}
+                                            </div>
+
+                                            {/* Complementos de Pedido / Sacola */}
+                                            {ord.complementosPedido && ord.complementosPedido.length > 0 && (
+                                              <div className="border-t border-stone-100 pt-2">
+                                                <span className="text-[10px] uppercase font-bold text-stone-400 block mb-1">
+                                                  Adicionais de Sacola
+                                                </span>
+                                                {ord.complementosPedido.map((comp, cpIdx) => (
+                                                  <div key={cpIdx} className="text-xs text-stone-700 flex justify-between">
+                                                    <span>+ {comp.ingredienteNome}</span>
+                                                    <span>R$ {comp.preco.toFixed(2)}</span>
+                                                  </div>
+                                                ))}
+                                              </div>
+                                            )}
+                                          </div>
+
+                                          {/* Coluna 2: Endereço & Navegação */}
+                                          <div className="bg-white p-4 rounded-xl border border-stone-200 space-y-3 shadow-2xs">
+                                            <h6 className="text-xs font-extrabold text-stone-900 uppercase tracking-wider flex items-center gap-1.5 border-b border-stone-100 pb-2">
+                                              <MapPin size={14} className="text-red-600" />
+                                              <span>Destino & Entrega</span>
+                                            </h6>
+                                            <div className="space-y-1.5 text-xs text-stone-800">
+                                              <p className="font-extrabold text-stone-900 text-sm">
+                                                {ord.enderecoEntrega?.rua}, {ord.enderecoEntrega?.numero}
+                                              </p>
+                                              {ord.enderecoEntrega?.complemento && (
+                                                <p className="text-stone-600">
+                                                  <strong>Compl:</strong> {ord.enderecoEntrega.complemento}
+                                                </p>
+                                              )}
+                                              <p className="text-stone-600">
+                                                <strong>Bairro:</strong> {ord.enderecoEntrega?.bairro}
+                                              </p>
+                                              {ord.enderecoEntrega?.cidade && (
+                                                <p className="text-stone-600">
+                                                  <strong>Cidade:</strong> {ord.enderecoEntrega.cidade}
+                                                </p>
+                                              )}
+                                              {ord.enderecoEntrega?.cep && (
+                                                <p className="text-stone-500 text-[11px]">
+                                                  CEP: {ord.enderecoEntrega.cep}
+                                                </p>
+                                              )}
+                                            </div>
+
+                                            <div className="pt-2 flex flex-col gap-2">
+                                              {ord.enderecoEntrega?.rua && (
+                                                <a
+                                                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                                                    `${ord.enderecoEntrega.rua}, ${ord.enderecoEntrega.numero}, ${ord.enderecoEntrega.bairro}, ${ord.enderecoEntrega.cidade || ''}`
+                                                  )}`}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs"
+                                                >
+                                                  <Navigation size={13} />
+                                                  <span>Abrir no Google Maps</span>
+                                                </a>
+                                              )}
+                                              {ord.whatsapp && (
+                                                <a
+                                                  href={`https://api.whatsapp.com/send?phone=55${ord.whatsapp.replace(/\D/g, '')}`}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs"
+                                                >
+                                                  <MessageSquare size={13} />
+                                                  <span>WhatsApp do Cliente</span>
+                                                </a>
+                                              )}
+                                            </div>
+                                          </div>
+
+                                          {/* Coluna 3: Cobrança & Valores */}
+                                          <div className="bg-white p-4 rounded-xl border border-stone-200 space-y-3 shadow-2xs">
+                                            <h6 className="text-xs font-extrabold text-stone-900 uppercase tracking-wider flex items-center gap-1.5 border-b border-stone-100 pb-2">
+                                              <DollarSign size={14} className="text-emerald-600" />
+                                              <span>Valores & Pagamento</span>
+                                            </h6>
+                                            <div className="space-y-2 text-xs">
+                                              <div className="flex justify-between text-stone-600">
+                                                <span>Forma de Pagamento:</span>
+                                                <strong className="text-stone-900">
+                                                  {ord.formaPagamentoDetalhe || ord.metodoPagamento}
+                                                </strong>
+                                              </div>
+                                              <div className="flex justify-between text-stone-600">
+                                                <span>Taxa de Entrega:</span>
+                                                <strong className="text-stone-900">
+                                                  R$ {(ord.enderecoEntrega?.taxaEntrega || 0).toFixed(2)}
+                                                </strong>
+                                              </div>
+                                              <div className="flex justify-between text-stone-900 font-extrabold text-sm border-t border-stone-100 pt-1.5">
+                                                <span>Total do Pedido:</span>
+                                                <span className="text-[#D94B2B]">R$ {ord.total.toFixed(2)}</span>
+                                              </div>
+
+                                              {ord.trocoPara && (
+                                                <div className="p-2 bg-amber-50 rounded-lg border border-amber-200 text-amber-900 text-[11px] font-bold">
+                                                  💵 Levar troco para: R$ {ord.trocoPara}
+                                                </div>
+                                              )}
+
+                                              <div className="pt-2">
+                                                {isPaid ? (
+                                                  <div className="p-2.5 bg-emerald-50 text-emerald-900 rounded-xl border border-emerald-200 text-xs font-bold flex items-center gap-2">
+                                                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                                                    <span>Pedido já pago pelo cliente. Apenas entregar!</span>
+                                                  </div>
+                                                ) : (
+                                                  <div className="p-2.5 bg-amber-50 text-amber-950 rounded-xl border border-amber-300 text-xs font-extrabold flex items-center gap-2">
+                                                    <AlertCircle size={16} className="text-amber-600 shrink-0" />
+                                                    <span>
+                                                      COBRAR R$ {ord.total.toFixed(2)} na entrega via {ord.formaPagamentoDetalhe || ord.metodoPagamento}!
+                                                    </span>
+                                                  </div>
+                                                )}
+                                              </div>
+                                            </div>
+                                          </div>
+                                        </div>
+
+                                        {/* Observações Gerais do Pedido */}
+                                        {ord.motivoCancelamento && (
+                                          <div className="p-3 bg-red-50 text-red-900 rounded-xl text-xs border border-red-200">
+                                            <strong>Aviso:</strong> {ord.motivoCancelamento}
+                                          </div>
+                                        )}
+
+                                        {/* Ações Operacionais para o Pedido Descolapsado */}
+                                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-200">
+                                          <div className="flex items-center gap-2 text-[11px] text-stone-500">
+                                            <Clock size={12} />
+                                            <span>Criado às: {ord.dataCriacao}</span>
+                                            {ord.dataAtualizacao && <span>• Atualizado às: {ord.dataAtualizacao}</span>}
+                                          </div>
+
+                                          <div className="flex items-center gap-2">
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                printOrderReceipt(ord, settings, 'pedidos');
+                                                showToast('info', `Imprimindo via de entrega do Pedido #${ord.senha}...`);
+                                              }}
+                                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold transition-colors border border-stone-300 cursor-pointer"
+                                              title="Imprimir comanda / ticket de entrega"
+                                            >
+                                              <Printer size={13} />
+                                              <span>Imprimir Ticket</span>
+                                            </button>
+
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleReleaseOrder(ord);
+                                              }}
+                                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                                              title="Desvincular e deixar disponível para coleta novamente"
+                                            >
+                                              <Unlock size={13} />
+                                              <span>Liberar p/ Coleta Novamente</span>
+                                            </button>
+
+                                            <button
+                                              type="button"
+                                              onClick={(e) => toggleExpandOrder(ord.id, e)}
+                                              className="px-3 py-1.5 bg-stone-200 hover:bg-stone-300 text-stone-700 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+                                            >
+                                              Recolher Pedido
+                                            </button>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* ABA 2: PEDIDOS DELIVERY (SOLICITADA EXPLICITAMENTE: "criar abas pedidos delivery") */}
+      {/* ========================================================================= */}
+      {activeTab === 'pedidos_delivery' && (
+        <div className="space-y-6">
+          {/* Operator Notice Card */}
+          <div className="bg-amber-50/80 border border-amber-200/90 p-5 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 bg-amber-500/20 text-amber-900 rounded-xl shrink-0">
+                <KeyRound size={20} />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-amber-950">
+                  Painel de Localização & Liberação de Pedidos Delivery
+                </h3>
+                <p className="text-xs text-amber-900/90 leading-relaxed max-w-3xl">
+                  Quando um entregador escaneia ou digita o código de 8 dígitos, o pedido fica agregado a ele. Outro entregador não pode agregar o mesmo pedido. Caso seja necessário trocar de entregador ou liberar a comanda, digite o código localizador abaixo e clique em <strong>"Liberar para Coleta Novamente"</strong>.
+                </p>
+              </div>
+            </div>
+
             <button
-              onClick={handleOpenAddModal}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-stone-900 text-white rounded-xl text-xs font-bold hover:bg-stone-800 transition-colors cursor-pointer"
+              onClick={() => {
+                setOperatorManualCode('');
+                setIsManualLocateModalOpen(true);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-all shadow-xs shrink-0 cursor-pointer"
             >
-              <Plus size={15} />
-              <span>Cadastrar Entregador</span>
+              <KeyRound size={15} />
+              <span>Digitar Código Localizador (8 Dígitos)</span>
             </button>
           </div>
-        ) : (
-          <div className="divide-y divide-stone-100">
-            {drivers.map((driver) => {
-              const driverLink = `${globalEntregadorUrl}&driverToken=${driver.token}`;
-              const driverOrders = orders.filter((o) => o.tipoPedido === 'delivery' && o.deliveryDriverId === driver.id && o.status === 'Entregue');
-              const pendingEarnings = driverOrders
-                .filter((o) => !o.deliveryPaidToDriver)
-                .reduce((acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0), 0);
 
-              return (
-                <div key={driver.id} className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-stone-50/60 transition-colors">
-                  <div className="flex items-start gap-3.5">
-                    <div className={`w-11 h-11 rounded-2xl flex items-center justify-center font-bold text-sm shrink-0 ${driver.ativo ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-stone-100 text-stone-400 border border-stone-200'}`}>
-                      {driver.nome.charAt(0).toUpperCase()}
+          {/* Search Bar & Filters */}
+          <div className="bg-white p-5 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4">
+            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+              {/* Search input */}
+              <div className="relative flex-1">
+                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+                <input
+                  type="text"
+                  value={deliverySearchQuery}
+                  onChange={(e) => setDeliverySearchQuery(e.target.value)}
+                  placeholder="Localizar por Código Localizador (8 dígitos), Pedido #, Cliente, Rua ou Entregador..."
+                  className="w-full pl-10 pr-4 py-2.5 text-xs rounded-xl border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] bg-stone-50 focus:bg-white text-stone-900"
+                />
+                {deliverySearchQuery && (
+                  <button
+                    onClick={() => setDeliverySearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              {/* Status Filters */}
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <button
+                  onClick={() => setDeliveryFilterStatus('all')}
+                  className={`px-3 py-2 rounded-xl font-bold transition-all cursor-pointer ${
+                    deliveryFilterStatus === 'all'
+                      ? 'bg-stone-900 text-white'
+                      : 'bg-stone-100 hover:bg-stone-200 text-stone-700'
+                  }`}
+                >
+                  Todos ({allDeliveryOrders.length})
+                </button>
+
+                <button
+                  onClick={() => setDeliveryFilterStatus('vinculados')}
+                  className={`px-3 py-2 rounded-xl font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    deliveryFilterStatus === 'vinculados'
+                      ? 'bg-blue-700 text-white'
+                      : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200'
+                  }`}
+                >
+                  <span>Vinculados</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/20">
+                    {vinculadosCount}
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => setDeliveryFilterStatus('disponiveis')}
+                  className={`px-3 py-2 rounded-xl font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    deliveryFilterStatus === 'disponiveis'
+                      ? 'bg-emerald-700 text-white'
+                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
+                  }`}
+                >
+                  <span>Disponíveis Coleta</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/20">
+                    {disponiveisCount}
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => setDeliveryFilterStatus('entregues')}
+                  className={`px-3 py-2 rounded-xl font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    deliveryFilterStatus === 'entregues'
+                      ? 'bg-stone-700 text-white'
+                      : 'bg-stone-100 hover:bg-stone-200 text-stone-700'
+                  }`}
+                >
+                  <span>Entregues</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-stone-200 text-stone-700">
+                    {entreguesCount}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Delivery Orders List */}
+          <div className="space-y-3">
+            {filteredDeliveryOrders.length === 0 ? (
+              <div className="p-12 text-center bg-white rounded-2xl border border-stone-200/80 shadow-2xs">
+                <Package size={40} className="mx-auto text-stone-300 mb-3" />
+                <p className="text-sm font-semibold text-stone-700">Nenhum pedido delivery encontrado</p>
+                <p className="text-xs text-stone-400 mt-1">
+                  {deliverySearchQuery
+                    ? `Nenhum resultado corresponde à busca "${deliverySearchQuery}".`
+                    : 'Não há pedidos no filtro selecionado no momento.'}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3">
+                {filteredDeliveryOrders.map((order) => {
+                  const loc = getOrderCodigoLocalizador(order);
+                  const isAssigned = !!order.deliveryDriverId;
+                  const assignedDriver = drivers.find((d) => d.id === order.deliveryDriverId);
+                  const isDelivered = order.status === 'Entregue';
+
+                  return (
+                    <div
+                      key={order.id}
+                      className={`p-5 bg-white rounded-2xl border transition-all shadow-2xs space-y-4 ${
+                        isAssigned && !isDelivered
+                          ? 'border-blue-200 hover:border-blue-300'
+                          : !isAssigned && !isDelivered
+                          ? 'border-emerald-200 hover:border-emerald-300'
+                          : 'border-stone-200 hover:border-stone-300'
+                      }`}
+                    >
+                      {/* Top Row: Senha, Localizador, Status, Horário */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-3">
+                        <div className="flex items-center gap-3">
+                          <span className="font-serif font-black text-2xl text-[#D94B2B]">
+                            #{order.senha}
+                          </span>
+
+                          {/* Código Localizador de 8 dígitos destacado */}
+                          <div className="flex items-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-950 rounded-xl border border-amber-300">
+                            <KeyRound size={13} className="text-amber-700 shrink-0" />
+                            <span className="text-[11px] font-semibold text-amber-800">Localizador:</span>
+                            <span className="font-mono font-bold text-xs tracking-wider">{loc}</span>
+                            <button
+                              onClick={() => handleCopyLink(loc, `loc-${order.id}`)}
+                              className="ml-1 p-0.5 text-amber-700 hover:text-amber-900 cursor-pointer"
+                              title="Copiar código localizador"
+                            >
+                              {copiedKey === `loc-${order.id}` ? (
+                                <Check size={13} className="text-emerald-600" />
+                              ) : (
+                                <Copy size={13} />
+                              )}
+                            </button>
+                          </div>
+
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                              order.status === 'Entregue'
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                : order.status === 'Saiu para Entrega'
+                                ? 'bg-blue-100 text-blue-800 border-blue-300'
+                                : order.status === 'Pronto'
+                                ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                : 'bg-stone-100 text-stone-700 border-stone-300'
+                            }`}
+                          >
+                            {order.status}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-3 text-xs text-stone-500">
+                          <span className="flex items-center gap-1">
+                            <Clock size={13} /> {order.dataCriacao || 'Hoje'}
+                          </span>
+                          <span className="font-bold text-stone-900">
+                            Total: R$ {order.total.toFixed(2).replace('.', ',')}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Middle Row: Client, Address, Items */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div className="space-y-1">
+                          <div className="font-bold text-stone-900 flex items-center gap-2">
+                            <span>{order.cliente || 'Cliente'}</span>
+                            {order.telefone && (
+                              <a
+                                href={`https://api.whatsapp.com/send?phone=55${order.telefone.replace(/\D/g, '')}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-emerald-700 hover:underline inline-flex items-center gap-1 font-normal text-[11px]"
+                              >
+                                <Phone size={11} />
+                                <span>{order.telefone}</span>
+                              </a>
+                            )}
+                          </div>
+                          <div className="text-stone-600 flex items-start gap-1.5">
+                            <MapPin size={13} className="text-stone-400 shrink-0 mt-0.5" />
+                            <span>
+                              {order.enderecoEntrega
+                                ? `${order.enderecoEntrega.rua}, ${order.enderecoEntrega.numero}${
+                                    order.enderecoEntrega.complemento ? ` (${order.enderecoEntrega.complemento})` : ''
+                                  } - ${order.enderecoEntrega.bairro}`
+                                : 'Endereço não informado'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 md:text-right">
+                          <div className="text-stone-600">
+                            <span className="font-semibold text-stone-700">Taxa de Entrega: </span>
+                            <span className="font-bold text-emerald-800">
+                              R$ {(order.enderecoEntrega?.taxaEntrega || 0).toFixed(2).replace('.', ',')}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-stone-500 truncate max-w-md md:ml-auto">
+                            Itens: {order.itens.map((it) => `${it.quantidade}x ${it.nome}`).join(', ')}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Bottom Row: Driver Status & Operator Actions */}
+                      <div className="pt-3 border-t border-stone-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          {isDelivered ? (
+                            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-bold">
+                              <CheckCircle2 size={14} className="text-emerald-600" />
+                              <span>
+                                Entregue por: <strong>{assignedDriver?.nome || 'Entregador'}</strong>
+                              </span>
+                              <span className="text-[10px] text-stone-400">•</span>
+                              <span className="text-[10px] font-semibold text-stone-600">
+                                {order.deliveryPaidToDriver ? '✓ Acerto Pago' : '🟡 Aguardando Acerto'}
+                              </span>
+                            </div>
+                          ) : isAssigned ? (
+                            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-900 border border-blue-200 text-xs font-bold">
+                              <Bike size={14} className="text-blue-600" />
+                              <span>
+                                Vinculado ao Entregador: <strong>{assignedDriver?.nome || 'Não identificado'}</strong>
+                              </span>
+                              {assignedDriver?.telefone && (
+                                <span className="text-[11px] text-blue-700 font-normal">
+                                  ({assignedDriver.telefone})
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-bold">
+                              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                              <span>Disponível para Coleta (Nenhum entregador vinculado)</span>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Operador: Ações de Liberação e Atribuição */}
+                        {!isDelivered && (
+                          <div className="flex items-center gap-2">
+                            {isAssigned ? (
+                              <button
+                                onClick={() => handleReleaseOrder(order)}
+                                className="inline-flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
+                                title="Desvincular entregador e deixar disponível para coleta novamente por qualquer motoboy"
+                              >
+                                <Unlock size={14} />
+                                <span>Liberar para Coleta Novamente</span>
+                              </button>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] text-stone-500 font-medium">Ou atribuir a:</span>
+                                <select
+                                  onChange={(e) => {
+                                    if (e.target.value) {
+                                      handleAssignToDriver(order.id, e.target.value);
+                                    }
+                                  }}
+                                  defaultValue=""
+                                  className="text-xs font-bold py-1.5 px-2.5 rounded-xl border border-stone-300 bg-stone-50 text-stone-800 cursor-pointer focus:outline-hidden"
+                                >
+                                  <option value="" disabled>
+                                    Selecionar entregador...
+                                  </option>
+                                  {drivers
+                                    .filter((d) => d.ativo)
+                                    .map((d) => (
+                                      <option key={d.id} value={d.id}>
+                                        {d.nome}
+                                      </option>
+                                    ))}
+                                </select>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL OPERADOR: DIGITAR CÓDIGO LOCALIZADOR (8 DÍGITOS) */}
+      {/* ========================================================================= */}
+      {isManualLocateModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-200">
+              <h3 className="text-base font-serif font-bold text-stone-900 flex items-center gap-2">
+                <KeyRound size={18} className="text-amber-600" />
+                <span>Localizar Pedido Delivery</span>
+              </h3>
+              <button
+                onClick={() => setIsManualLocateModalOpen(false)}
+                className="p-1.5 bg-stone-100 hover:bg-stone-200 rounded-xl text-stone-700 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <p className="text-xs text-stone-600 leading-relaxed">
+              Digite o <strong>código localizador de 8 dígitos</strong> impresso no ticket de entrega para consultar e liberar o pedido:
+            </p>
+
+            <div>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={8}
+                autoFocus
+                value={operatorManualCode}
+                onChange={(e) => setOperatorManualCode(e.target.value.replace(/\D/g, ''))}
+                placeholder="Ex: 84920153"
+                className="w-full text-center tracking-[4px] font-mono font-bold text-2xl py-3 px-4 rounded-xl border-2 border-amber-300 focus:border-[#D94B2B] focus:outline-hidden bg-amber-50/50 focus:bg-white text-stone-900"
+              />
+              <span className="block text-[11px] text-stone-400 text-center mt-1">8 dígitos numéricos</span>
+            </div>
+
+            {/* Resultado da busca em tempo real */}
+            {operatorManualCode.length >= 3 && (
+              <div className="pt-2">
+                {lookedUpOrder ? (
+                  <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 space-y-3">
+                    <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-bold text-stone-900">{driver.nome}</h4>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${driver.ativo ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-200 text-stone-600'}`}>
-                          {driver.ativo ? 'Ativo' : 'Inativo'}
+                        <span className="font-serif font-bold text-lg text-[#D94B2B]">
+                          Pedido #{lookedUpOrder.senha}
+                        </span>
+                        <span className="font-mono text-xs font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-md">
+                          {getOrderCodigoLocalizador(lookedUpOrder)}
                         </span>
                       </div>
-                      <p className="text-xs text-stone-500 flex items-center gap-1.5 mt-1">
-                        <Phone size={12} className="text-stone-400" />
-                        <span>{driver.telefone || 'Sem telefone'}</span>
-                        <span className="text-stone-300">•</span>
-                        <span className="text-stone-600 font-semibold">{driverOrders.length} entregas realizadas</span>
-                        {pendingEarnings > 0 && (
-                          <span className="text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 ml-1">
-                            Acerto Pendente: R$ {pendingEarnings.toFixed(2)}
-                          </span>
-                        )}
+                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-stone-200 text-stone-800">
+                        {lookedUpOrder.status}
+                      </span>
+                    </div>
+
+                    <div className="text-xs text-stone-600 space-y-0.5">
+                      <p>
+                        <strong>Cliente:</strong> {lookedUpOrder.cliente}
+                      </p>
+                      <p>
+                        <strong>Endereço:</strong> {lookedUpOrder.enderecoEntrega?.rua},{' '}
+                        {lookedUpOrder.enderecoEntrega?.numero} - {lookedUpOrder.enderecoEntrega?.bairro}
+                      </p>
+                      <p>
+                        <strong>Taxa da Corrida:</strong> R${' '}
+                        {(lookedUpOrder.enderecoEntrega?.taxaEntrega || 0).toFixed(2)}
                       </p>
                     </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      onClick={() => setSettlementDriver(driver)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
-                      title="Ver acerto e fechamento de pagamentos"
-                    >
-                      <DollarSign size={14} />
-                      <span>Fechamento ({driverOrders.length})</span>
-                    </button>
-                    <button
-                      onClick={() => handleSendWhatsApp(driver)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
-                      title="Enviar link exclusivo via WhatsApp"
-                    >
-                      <MessageSquare size={14} />
-                      <span>WhatsApp Link</span>
-                    </button>
-                    <button
-                      onClick={() => handleCopyLink(driverLink, driver.id)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold transition-colors border border-stone-300 cursor-pointer"
-                      title="Copiar link próprio do entregador"
-                    >
-                      {copiedKey === driver.id ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
-                      <span>{copiedKey === driver.id ? 'Copiado!' : 'Copiar Link Próprio'}</span>
-                    </button>
-                    <button
-                      onClick={() => handleToggleActive(driver)}
-                      className={`px-3 py-2 rounded-xl text-xs font-semibold transition-colors border cursor-pointer ${driver.ativo ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'}`}
-                    >
-                      {driver.ativo ? 'Desativar' : 'Ativar'}
-                    </button>
-                    <button
-                      onClick={() => handleOpenEditModal(driver)}
-                      className="p-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl transition-colors cursor-pointer"
-                      title="Editar Entregador"
-                    >
-                      <Edit2 size={15} />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteDriver(driver.id)}
-                      className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl transition-colors cursor-pointer"
-                      title="Excluir Entregador"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                    {/* Status de vínculo */}
+                    <div className="pt-2 border-t border-stone-200">
+                      {lookedUpOrder.deliveryDriverId ? (
+                        <div className="space-y-2.5">
+                          <div className="text-xs text-blue-900 bg-blue-50 p-2.5 rounded-lg border border-blue-200 font-medium">
+                            🛵 Vinculado ao entregador:{' '}
+                            <strong>
+                              {drivers.find((d) => d.id === lookedUpOrder.deliveryDriverId)?.nome ||
+                                'Entregador Cadastrado'}
+                            </strong>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleReleaseOrder(lookedUpOrder);
+                              setIsManualLocateModalOpen(false);
+                            }}
+                            className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold transition-colors shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <Unlock size={15} />
+                            <span>Liberar Pedido para Coleta Novamente</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-emerald-800 bg-emerald-50 p-3 rounded-lg border border-emerald-200 font-bold flex items-center gap-2">
+                          <CheckCircle2 size={16} className="text-emerald-600" />
+                          <span>Este pedido já está livre e disponível para coleta por qualquer entregador!</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                ) : (
+                  <div className="p-4 text-center bg-stone-50 rounded-xl border border-stone-200 text-xs text-stone-500">
+                    Nenhum pedido delivery encontrado com o código "{operatorManualCode}".
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end pt-2 border-t border-stone-100">
+              <button
+                type="button"
+                onClick={() => setIsManualLocateModalOpen(false)}
+                className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* Settlement & Payment Modal */}
+      {/* ========================================================================= */}
+      {/* MODAL FECHAMENTO / ACERTO FINANCEIRO */}
+      {/* ========================================================================= */}
       {settlementDriver && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-stone-200 space-y-6 max-h-[90vh] overflow-y-auto">
@@ -291,22 +1529,32 @@ export const EntregadoresView: React.FC = () => {
                   <Bike size={13} />
                   <span>Fechamento Financeiro</span>
                 </div>
-                <h3 className="text-lg font-serif font-bold text-stone-900">Acerto de Entregas: {settlementDriver.nome}</h3>
+                <h3 className="text-lg font-serif font-bold text-stone-900">
+                  Acerto de Entregas: {settlementDriver.nome}
+                </h3>
                 <p className="text-xs text-stone-500">Telefone: {settlementDriver.telefone || 'Não informado'}</p>
               </div>
               <button
                 onClick={() => setSettlementDriver(null)}
                 className="p-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-stone-700 cursor-pointer"
               >
-                ✕
+                <X size={18} />
               </button>
             </div>
 
             {(() => {
-              const driverOrders = orders.filter((o) => o.tipoPedido === 'delivery' && o.deliveryDriverId === settlementDriver.id && o.status === 'Entregue');
-              const totalEarnings = driverOrders.reduce((acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0), 0);
+              const driverOrders = orders.filter(
+                (o) => o.tipoPedido === 'delivery' && o.deliveryDriverId === settlementDriver.id && o.status === 'Entregue'
+              );
+              const totalEarnings = driverOrders.reduce(
+                (acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0),
+                0
+              );
               const pendingOrders = driverOrders.filter((o) => !o.deliveryPaidToDriver);
-              const pendingEarnings = pendingOrders.reduce((acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0), 0);
+              const pendingEarnings = pendingOrders.reduce(
+                (acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0),
+                0
+              );
 
               return (
                 <div className="space-y-6">
@@ -318,13 +1566,17 @@ export const EntregadoresView: React.FC = () => {
                     </div>
                     <div className="bg-amber-50 p-4 rounded-xl border border-amber-200">
                       <span className="text-xs text-amber-800 block font-semibold">Valor Pendente de Acerto</span>
-                      <span className="text-2xl font-bold text-amber-900 mt-1 block">R$ {pendingEarnings.toFixed(2)}</span>
+                      <span className="text-2xl font-bold text-amber-900 mt-1 block">
+                        R$ {pendingEarnings.toFixed(2)}
+                      </span>
                     </div>
                   </div>
 
                   {/* Orders List */}
                   <div className="space-y-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500">Histórico de Entregas Concluídas</h4>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500">
+                      Histórico de Entregas Concluídas
+                    </h4>
                     {driverOrders.length === 0 ? (
                       <div className="p-8 text-center bg-stone-50 rounded-xl border border-stone-200 text-stone-500 text-xs">
                         Nenhuma entrega concluída por este entregador ainda.
@@ -332,17 +1584,28 @@ export const EntregadoresView: React.FC = () => {
                     ) : (
                       <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                         {driverOrders.map((ord) => (
-                          <div key={ord.id} className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex items-center justify-between text-xs">
+                          <div
+                            key={ord.id}
+                            className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex items-center justify-between text-xs"
+                          >
                             <div>
                               <div className="flex items-center gap-2">
                                 <span className="font-bold text-stone-900">Pedido #{ord.senha}</span>
                                 <span className="text-stone-500">{ord.cliente}</span>
-                                <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${ord.deliveryPaidToDriver ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                                <span
+                                  className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${
+                                    ord.deliveryPaidToDriver
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
                                   {ord.deliveryPaidToDriver ? 'Pago' : 'Pendente'}
                                 </span>
                               </div>
                               <p className="text-stone-400 mt-0.5">
-                                {ord.enderecoEntrega ? `${ord.enderecoEntrega.rua}, ${ord.enderecoEntrega.numero} - ${ord.enderecoEntrega.bairro}` : 'Retirada'}
+                                {ord.enderecoEntrega
+                                  ? `${ord.enderecoEntrega.rua}, ${ord.enderecoEntrega.numero} - ${ord.enderecoEntrega.bairro}`
+                                  : 'Retirada'}
                               </p>
                             </div>
                             <div className="text-right font-bold text-stone-900">
@@ -370,7 +1633,13 @@ export const EntregadoresView: React.FC = () => {
                         <button
                           onClick={() => {
                             markDriverDeliveriesPaid(settlementDriver.id);
-                            alert(`Acerto realizado com sucesso para ${settlementDriver.nome}! R$ ${pendingEarnings.toFixed(2)} marcados como pagos.`);
+                            showToast(
+                              'success',
+                              `Acerto realizado com sucesso para ${settlementDriver.nome}! R$ ${pendingEarnings.toFixed(
+                                2
+                              )} marcados como pagos.`
+                            );
+                            setSettlementDriver(null);
                           }}
                           className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-colors shadow-md cursor-pointer"
                         >
@@ -387,7 +1656,9 @@ export const EntregadoresView: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Add / Edit Driver */}
+      {/* ========================================================================= */}
+      {/* MODAL CADASTRAR / EDITAR ENTREGADOR */}
+      {/* ========================================================================= */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-in fade-in zoom-in-95 duration-200">
@@ -420,6 +1691,27 @@ export const EntregadoresView: React.FC = () => {
                   placeholder="Ex: 11999887766"
                   className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] text-stone-900 bg-stone-50 focus:bg-white"
                 />
+              </div>
+
+              {/* Permissão para ver pedidos prontos na área do entregador */}
+              <div className="p-3.5 bg-amber-50/60 rounded-xl border border-amber-200/80 space-y-1.5">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={permissaoVerProntos}
+                    onChange={(e) => setPermissaoVerProntos(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 text-emerald-600 rounded border-stone-300 focus:ring-emerald-500 cursor-pointer"
+                  />
+                  <div className="space-y-0.5">
+                    <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                      <Eye size={14} className="text-emerald-700" />
+                      Permissão para Ver Pedidos Prontos para Coleta
+                    </span>
+                    <p className="text-[11px] text-stone-600 leading-relaxed">
+                      Quando ativado, os pedidos com status <strong>Pronto</strong> aparecem na lista do portal deste entregador para auto-coleta. Quando desativado, o entregador só agrega pedidos ao escanear ou digitar o código localizador de 8 dígitos impresso no ticket.
+                    </p>
+                  </div>
+                </label>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-stone-100">

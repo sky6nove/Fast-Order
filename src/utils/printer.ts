@@ -1,7 +1,7 @@
 import QRCode from 'qrcode';
 import { Order, StoreSettings, Product } from '../types';
 import { getOrderAttentionItems, getOrderUniqueAlertIcons } from './alertIcons';
-import { isOrderFullyPaid } from './orderUtils';
+import { isOrderFullyPaid, getOrderCodigoLocalizador } from './orderUtils';
 
 export async function printOrderReceipt(
   order: Order,
@@ -25,13 +25,12 @@ export async function printOrderReceipt(
     return;
   }
 
-  const trackingUrl = order.trackingToken
-    ? `${window.location.origin}/#acompanhar/${order.trackingToken}`
-    : `${window.location.origin}/#pedido/${order.id}`;
+  const codigoLocalizador = getOrderCodigoLocalizador(order);
 
   let qrCodeDataUrl = '';
   try {
-    qrCodeDataUrl = await QRCode.toDataURL(trackingUrl, { width: 140, margin: 1 });
+    // O QRCode representa diretamente o código localizador para escaneamento no portal de entregas
+    qrCodeDataUrl = await QRCode.toDataURL(codigoLocalizador, { width: 140, margin: 1 });
   } catch (e) {
     console.error('QR code generation error', e);
   }
@@ -230,6 +229,10 @@ export async function printOrderReceipt(
             <div class="senha-left">
               <div class="senha-label">NÚMERO DO PEDIDO</div>
               <div class="senha">#${order.senha}</div>
+              <div style="margin-top: 5px; padding-top: 3px; border-top: 1px dotted #000; text-align: left;">
+                <div style="font-size: 9px; font-weight: 900; text-transform: uppercase; color: #000; letter-spacing: 0.5px;">CÓDIGO LOCALIZADOR:</div>
+                <div style="font-size: 17px; font-weight: 900; letter-spacing: 2px; font-family: 'Courier New', Courier, monospace; line-height: 1.1;">${codigoLocalizador}</div>
+              </div>
             </div>
             ${
               uniqueAlertIcons.length > 0
@@ -317,8 +320,9 @@ export async function printOrderReceipt(
           qrCodeDataUrl
             ? `
           <div style="text-align: center; margin: 12px 0; border-top: 1px dashed #000; border-bottom: 1px dashed #000; padding: 8px 0;">
-            <img src="${qrCodeDataUrl}" alt="QR Code Acompanhamento" style="width: 110px; height: 110px; display: block; margin: 0 auto;" />
-            <div style="font-size: 10px; font-weight: 900; margin-top: 4px;">📱 ESCANEIE PARA ENTREGA / ACOMPANHAR</div>
+            <img src="${qrCodeDataUrl}" alt="QR Code Localizador" style="width: 115px; height: 115px; display: block; margin: 0 auto;" />
+            <div style="font-size: 13px; font-weight: 900; margin-top: 5px; letter-spacing: 2px; font-family: 'Courier New', Courier, monospace;">LOCALIZADOR: ${codigoLocalizador}</div>
+            <div style="font-size: 9px; font-weight: 900; color: #000; margin-top: 2px; text-transform: uppercase;">📱 ESCANEIE OU DIGITE NO SEU PORTAL DE ENTREGAS</div>
           </div>`
             : ''
         }
