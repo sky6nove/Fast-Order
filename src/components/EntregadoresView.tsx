@@ -48,6 +48,7 @@ export const EntregadoresView: React.FC = () => {
   // Interactive Route and Order Collapses (Solicitado: "ao clicar no entregador descolapse a rota que ele esta fazendo no momento e ao clicar em um pedido descolapse o pedido tudo na mesma tela")
   const [expandedDriverId, setExpandedDriverId] = useState<string | null>(null);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+  const [driverRouteTab, setDriverRouteTab] = useState<Record<string, 'todas' | 'ativas' | 'concluidas'>>({});
 
   const toggleExpandDriver = (driverId: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -72,6 +73,7 @@ export const EntregadoresView: React.FC = () => {
   const [nome, setNome] = useState('');
   const [telefone, setTelefone] = useState('');
   const [permissaoVerProntos, setPermissaoVerProntos] = useState(false);
+  const [exibirTaxaDuranteEntrega, setExibirTaxaDuranteEntrega] = useState(true);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Settlement modal state
@@ -181,6 +183,7 @@ export const EntregadoresView: React.FC = () => {
     setNome('');
     setTelefone('');
     setPermissaoVerProntos(false);
+    setExibirTaxaDuranteEntrega(true);
     setIsModalOpen(true);
   };
 
@@ -189,6 +192,7 @@ export const EntregadoresView: React.FC = () => {
     setNome(driver.nome);
     setTelefone(driver.telefone);
     setPermissaoVerProntos(!!driver.permissaoVerProntos);
+    setExibirTaxaDuranteEntrega(driver.exibirTaxaDuranteEntrega !== false);
     setIsModalOpen(true);
   };
 
@@ -201,7 +205,13 @@ export const EntregadoresView: React.FC = () => {
     if (editingDriver) {
       const updated = currentDrivers.map((d) =>
         d.id === editingDriver.id
-          ? { ...d, nome: nome.trim(), telefone: telefone.trim(), permissaoVerProntos }
+          ? {
+              ...d,
+              nome: nome.trim(),
+              telefone: telefone.trim(),
+              permissaoVerProntos,
+              exibirTaxaDuranteEntrega,
+            }
           : d
       );
       updateSettings({ deliveryDrivers: updated });
@@ -214,6 +224,7 @@ export const EntregadoresView: React.FC = () => {
         token: `drv_${Math.random().toString(36).substring(2, 12)}`,
         ativo: true,
         permissaoVerProntos,
+        exibirTaxaDuranteEntrega,
       };
       updateSettings({ deliveryDrivers: [...currentDrivers, newDriver] });
       showToast('success', `Entregador "${nome.trim()}" cadastrado com sucesso.`);
@@ -455,11 +466,6 @@ export const EntregadoresView: React.FC = () => {
               <div className="divide-y divide-stone-200">
                 {drivers.map((driver) => {
                   const driverLink = `${globalEntregadorUrl}&driverToken=${driver.token}`;
-                  const driverOrders = orders.filter((o) => o.tipoPedido === 'delivery' && o.deliveryDriverId === driver.id && o.status === 'Entregue');
-                  const pendingEarnings = driverOrders
-                    .filter((o) => !o.deliveryPaidToDriver)
-                    .reduce((acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0), 0);
-
                   const isDriverExpanded = expandedDriverId === driver.id;
 
                   // Rota em andamento no momento (pedidos delivery vinculados a este entregador que estão ativos)
@@ -473,14 +479,415 @@ export const EntregadoresView: React.FC = () => {
                     )
                     .sort((a, b) => (a.deliveryRouteOrder ?? 999) - (b.deliveryRouteOrder ?? 999));
 
+                  // Entregas já concluídas deste entregador
+                  const completedRouteOrders = orders
+                    .filter(
+                      (o) =>
+                        o.tipoPedido === 'delivery' &&
+                        o.deliveryDriverId === driver.id &&
+                        o.status === 'Entregue'
+                    )
+                    .sort((a, b) => (b.dataAtualizacao || b.dataCriacao || '').localeCompare(a.dataAtualizacao || a.dataCriacao || ''));
+
                   const emTransitoCount = activeRouteOrders.filter(
                     (o) => o.status === 'Saiu para Entrega' || Boolean(o.saiuParaEntrega)
                   ).length;
-                  const totalValorRota = activeRouteOrders.reduce((acc, o) => acc + o.total, 0);
-                  const totalTaxasRota = activeRouteOrders.reduce(
+
+                  const totalParadasGeral = activeRouteOrders.length + completedRouteOrders.length;
+                  const totalValorRotaAtiva = activeRouteOrders.reduce((acc, o) => acc + o.total, 0);
+                  const totalValorConcluidas = completedRouteOrders.reduce((acc, o) => acc + o.total, 0);
+                  const totalValorGeral = totalValorRotaAtiva + totalValorConcluidas;
+
+                  const totalTaxasRotaAtiva = activeRouteOrders.reduce(
                     (acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0),
                     0
                   );
+                  const totalTaxasConcluidas = completedRouteOrders.reduce(
+                    (acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0),
+                    0
+                  );
+                  const totalTaxasGeral = totalTaxasRotaAtiva + totalTaxasConcluidas;
+
+                  const pendingEarnings = completedRouteOrders
+                    .filter((o) => !o.deliveryPaidToDriver)
+                    .reduce((acc, o) => acc + (o.enderecoEntrega?.taxaEntrega || 0), 0);
+
+                  const currentTab = driverRouteTab[driver.id] || 'todas';
+
+                  // Helper interno para renderizar o card de cada pedido (ativo ou concluído) descolapsável
+                  const renderDriverOrderItem = (ord: Order, idx: number, isConcluida: boolean) => {
+                    const isOrderExpanded = expandedOrderId === ord.id;
+                    const locCode = getOrderCodigoLocalizador(ord);
+                    const isOut = ord.status === 'Saiu para Entrega' || Boolean(ord.saiuParaEntrega);
+                    const isPaid = isOrderFullyPaid(ord);
+
+                    return (
+                      <div
+                        key={ord.id}
+                        className={`bg-white rounded-2xl border transition-all overflow-hidden ${
+                          isOrderExpanded
+                            ? isConcluida
+                              ? 'border-emerald-400 shadow-md ring-2 ring-emerald-400/25'
+                              : 'border-amber-400 shadow-md ring-2 ring-amber-400/25'
+                            : isConcluida
+                            ? 'border-stone-200 hover:border-emerald-300 shadow-2xs'
+                            : 'border-stone-200 hover:border-amber-300 shadow-2xs'
+                        }`}
+                      >
+                        {/* Linha do Pedido (Clicável para descolapsar o pedido) */}
+                        <div
+                          onClick={() => toggleExpandOrder(ord.id)}
+                          className={`p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 cursor-pointer select-none transition-colors ${
+                            isOrderExpanded
+                              ? isConcluida
+                                ? 'bg-emerald-50/40'
+                                : 'bg-amber-50/40'
+                              : 'hover:bg-stone-50/70'
+                          }`}
+                        >
+                          <div className="flex items-start md:items-center gap-3">
+                            <div
+                              className={`w-8 h-8 rounded-xl font-extrabold text-xs flex items-center justify-center shrink-0 shadow-2xs ${
+                                isConcluida ? 'bg-emerald-600 text-white' : 'bg-stone-900 text-white'
+                              }`}
+                            >
+                              #{idx + 1}
+                            </div>
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-extrabold text-stone-900">
+                                  Pedido {ord.senha}
+                                </span>
+                                <span className="inline-flex items-center gap-1 font-mono text-[11px] font-black bg-stone-100 text-stone-800 px-2 py-0.5 rounded-md border border-stone-300">
+                                  <KeyRound size={11} className={isConcluida ? 'text-emerald-600' : 'text-amber-600'} />
+                                  Cód: {locCode}
+                                </span>
+
+                                {isConcluida ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                    <CheckCircle2 size={12} className="text-emerald-700" />
+                                    <span>Entrega Concluída</span>
+                                  </span>
+                                ) : isOut ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-300 animate-pulse">
+                                    <Bike size={12} /> Saiu p/ Entrega
+                                  </span>
+                                ) : ord.status === 'Pronto' ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                    <CheckCircle2 size={12} /> Pronto Coleta
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                                    <Clock size={12} /> Em Preparo
+                                  </span>
+                                )}
+
+                                {/* Status da Taxa do Entregador */}
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                    ord.deliveryPaidToDriver
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                                  }`}
+                                >
+                                  Taxa: R$ {(ord.enderecoEntrega?.taxaEntrega || 0).toFixed(2)}{' '}
+                                  {isConcluida && (ord.deliveryPaidToDriver ? '(Acerto Pago ✓)' : '(Acerto Pendente)')}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600 mt-1">
+                                <span className="font-bold text-stone-900">{ord.cliente}</span>
+                                {ord.whatsapp && (
+                                  <span className="text-stone-500 flex items-center gap-1">
+                                    <Phone size={11} /> {ord.whatsapp}
+                                  </span>
+                                )}
+                                <span className="text-stone-500 flex items-center gap-1">
+                                  <MapPin size={11} className="text-red-500 shrink-0" />
+                                  {ord.enderecoEntrega?.rua}, {ord.enderecoEntrega?.numero} - {ord.enderecoEntrega?.bairro}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-stone-100">
+                            <div className="text-right">
+                              <span className="text-xs font-black text-stone-900 block">
+                                R$ {ord.total.toFixed(2)}
+                              </span>
+                              {isPaid ? (
+                                <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 inline-block">
+                                  ✓ PAGO ({ord.formaPagamentoDetalhe || ord.metodoPagamento})
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-extrabold text-amber-900 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-300 inline-block">
+                                  ⚠️ COBRAR ({ord.formaPagamentoDetalhe || ord.metodoPagamento})
+                                </span>
+                              )}
+                            </div>
+
+                            <div
+                              className={`p-2 rounded-xl transition-all ${
+                                isOrderExpanded
+                                  ? isConcluida
+                                    ? 'bg-emerald-600 text-white rotate-180'
+                                    : 'bg-amber-500 text-stone-950 rotate-180'
+                                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                              }`}
+                              title={isOrderExpanded ? 'Recolher detalhes do pedido' : 'Descolapsar detalhes do pedido'}
+                            >
+                              <ChevronDown size={16} />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Detalhes do Pedido Descolapsado na Mesma Tela */}
+                        {isOrderExpanded && (
+                          <div
+                            className={`p-5 border-t space-y-4 animate-in fade-in duration-150 ${
+                              isConcluida ? 'border-emerald-200 bg-emerald-50/20' : 'border-amber-200 bg-stone-50/60'
+                            }`}
+                          >
+                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                              {/* Coluna 1: Itens do Pedido */}
+                              <div className="bg-white p-4 rounded-xl border border-stone-200 space-y-3 shadow-2xs">
+                                <h6 className="text-xs font-extrabold text-stone-900 uppercase tracking-wider flex items-center gap-1.5 border-b border-stone-100 pb-2">
+                                  <Package size={14} className="text-[#D94B2B]" />
+                                  <span>Itens do Pedido ({ord.itens.reduce((acc, i) => acc + i.quantidade, 0)})</span>
+                                </h6>
+                                <div className="divide-y divide-stone-100 max-h-64 overflow-y-auto space-y-2 pr-1">
+                                  {ord.itens.map((item, iIdx) => (
+                                    <div key={item.id || iIdx} className="pt-2 first:pt-0 text-xs">
+                                      <div className="flex items-start justify-between gap-2">
+                                        <span className="font-bold text-stone-900">
+                                          {item.quantidade}x {item.nomeProduto}
+                                        </span>
+                                        <span className="font-semibold text-stone-700 shrink-0">
+                                          R$ {(item.precoUnitario * item.quantidade).toFixed(2)}
+                                        </span>
+                                      </div>
+                                      {item.isMeiaMeia && item.meia1 && item.meia2 && (
+                                        <div className="text-[11px] text-stone-500 pl-3 border-l-2 border-amber-400 mt-1 space-y-0.5">
+                                          <p>½ {item.meia1.nome}</p>
+                                          <p>½ {item.meia2.nome}</p>
+                                        </div>
+                                      )}
+                                      {item.ingredientesRemovidos && item.ingredientesRemovidos.length > 0 && (
+                                        <p className="text-[10px] text-red-600 font-semibold mt-0.5">
+                                          ✕ Sem: {item.ingredientesRemovidos.join(', ')}
+                                        </p>
+                                      )}
+                                      {item.complementosSelecionados && item.complementosSelecionados.length > 0 && (
+                                        <div className="text-[10px] text-emerald-700 font-medium mt-0.5">
+                                          {item.complementosSelecionados.map((comp, cIdx) => (
+                                            <span key={cIdx} className="inline-block mr-2">
+                                              + {comp.ingredienteNome} {comp.preco > 0 ? `(R$ ${comp.preco.toFixed(2)})` : ''}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                      {item.observacao && (
+                                        <p className="text-[10px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded mt-1 italic">
+                                          Obs: {item.observacao}
+                                        </p>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+
+                                {/* Complementos de Pedido / Sacola */}
+                                {ord.complementosPedido && ord.complementosPedido.length > 0 && (
+                                  <div className="border-t border-stone-100 pt-2">
+                                    <span className="text-[10px] uppercase font-bold text-stone-400 block mb-1">
+                                      Adicionais de Sacola
+                                    </span>
+                                    {ord.complementosPedido.map((comp, cpIdx) => (
+                                      <div key={cpIdx} className="text-xs text-stone-700 flex justify-between">
+                                        <span>+ {comp.ingredienteNome}</span>
+                                        <span>R$ {comp.preco.toFixed(2)}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Coluna 2: Endereço & Navegação */}
+                              <div className="bg-white p-4 rounded-xl border border-stone-200 space-y-3 shadow-2xs">
+                                <h6 className="text-xs font-extrabold text-stone-900 uppercase tracking-wider flex items-center gap-1.5 border-b border-stone-100 pb-2">
+                                  <MapPin size={14} className="text-red-600" />
+                                  <span>Destino & Entrega</span>
+                                </h6>
+                                <div className="space-y-1.5 text-xs text-stone-800">
+                                  <p className="font-extrabold text-stone-900 text-sm">
+                                    {ord.enderecoEntrega?.rua}, {ord.enderecoEntrega?.numero}
+                                  </p>
+                                  {ord.enderecoEntrega?.complemento && (
+                                    <p className="text-stone-600">
+                                      <strong>Compl:</strong> {ord.enderecoEntrega.complemento}
+                                    </p>
+                                  )}
+                                  <p className="text-stone-600">
+                                    <strong>Bairro:</strong> {ord.enderecoEntrega?.bairro}
+                                  </p>
+                                  {ord.enderecoEntrega?.cidade && (
+                                    <p className="text-stone-600">
+                                      <strong>Cidade:</strong> {ord.enderecoEntrega.cidade}
+                                    </p>
+                                  )}
+                                  {ord.enderecoEntrega?.cep && (
+                                    <p className="text-stone-500 text-[11px]">
+                                      CEP: {ord.enderecoEntrega.cep}
+                                    </p>
+                                  )}
+                                </div>
+
+                                <div className="pt-2 flex flex-col gap-2">
+                                  {ord.enderecoEntrega?.rua && (
+                                    <a
+                                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                                        `${ord.enderecoEntrega.rua}, ${ord.enderecoEntrega.numero}, ${ord.enderecoEntrega.bairro}, ${ord.enderecoEntrega.cidade || ''}`
+                                      )}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs"
+                                    >
+                                      <Navigation size={13} />
+                                      <span>Abrir no Google Maps</span>
+                                    </a>
+                                  )}
+                                  {ord.whatsapp && (
+                                    <a
+                                      href={`https://api.whatsapp.com/send?phone=55${ord.whatsapp.replace(/\D/g, '')}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs"
+                                    >
+                                      <MessageSquare size={13} />
+                                      <span>WhatsApp do Cliente</span>
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Coluna 3: Cobrança & Valores */}
+                              <div className="bg-white p-4 rounded-xl border border-stone-200 space-y-3 shadow-2xs">
+                                <h6 className="text-xs font-extrabold text-stone-900 uppercase tracking-wider flex items-center gap-1.5 border-b border-stone-100 pb-2">
+                                  <DollarSign size={14} className="text-emerald-600" />
+                                  <span>Valores & Pagamento</span>
+                                </h6>
+                                <div className="space-y-2 text-xs">
+                                  <div className="flex justify-between text-stone-600">
+                                    <span>Forma de Pagamento:</span>
+                                    <strong className="text-stone-900">
+                                      {ord.formaPagamentoDetalhe || ord.metodoPagamento}
+                                    </strong>
+                                  </div>
+                                  <div className="flex justify-between text-stone-600">
+                                    <span>Taxa de Entrega:</span>
+                                    <strong className="text-stone-900">
+                                      R$ {(ord.enderecoEntrega?.taxaEntrega || 0).toFixed(2)}
+                                    </strong>
+                                  </div>
+                                  <div className="flex justify-between text-stone-900 font-extrabold text-sm border-t border-stone-100 pt-1.5">
+                                    <span>Total do Pedido:</span>
+                                    <span className="text-[#D94B2B]">R$ {ord.total.toFixed(2)}</span>
+                                  </div>
+
+                                  {ord.trocoPara && (
+                                    <div className="p-2 bg-amber-50 rounded-lg border border-amber-200 text-amber-900 text-[11px] font-bold">
+                                      💵 Levar troco para: R$ {ord.trocoPara}
+                                    </div>
+                                  )}
+
+                                  <div className="pt-2">
+                                    {isConcluida ? (
+                                      <div className="p-2.5 bg-emerald-50 text-emerald-900 rounded-xl border border-emerald-200 text-xs font-bold flex items-center gap-2">
+                                        <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                                        <div>
+                                          <span>Entrega concluída com sucesso!</span>
+                                          <div className="text-[11px] font-semibold text-emerald-800 mt-0.5">
+                                            {ord.deliveryPaidToDriver
+                                              ? '✓ Taxa já repassada/paga ao entregador'
+                                              : '⚠️ Taxa pendente de fechamento com entregador'}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    ) : isPaid ? (
+                                      <div className="p-2.5 bg-emerald-50 text-emerald-900 rounded-xl border border-emerald-200 text-xs font-bold flex items-center gap-2">
+                                        <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                                        <span>Pedido já pago pelo cliente. Apenas entregar!</span>
+                                      </div>
+                                    ) : (
+                                      <div className="p-2.5 bg-amber-50 text-amber-950 rounded-xl border border-amber-300 text-xs font-extrabold flex items-center gap-2">
+                                        <AlertCircle size={16} className="text-amber-600 shrink-0" />
+                                        <span>
+                                          COBRAR R$ {ord.total.toFixed(2)} na entrega via {ord.formaPagamentoDetalhe || ord.metodoPagamento}!
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Observações Gerais do Pedido */}
+                            {ord.motivoCancelamento && (
+                              <div className="p-3 bg-red-50 text-red-900 rounded-xl text-xs border border-red-200">
+                                <strong>Aviso:</strong> {ord.motivoCancelamento}
+                              </div>
+                            )}
+
+                            {/* Ações Operacionais para o Pedido Descolapsado */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-200">
+                              <div className="flex items-center gap-2 text-[11px] text-stone-500">
+                                <Clock size={12} />
+                                <span>Criado às: {ord.dataCriacao}</span>
+                                {ord.dataAtualizacao && <span>• Concluído/Atualizado às: {ord.dataAtualizacao}</span>}
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    printOrderReceipt(ord, settings, 'pedidos');
+                                    showToast('info', `Imprimindo comprovante do Pedido #${ord.senha}...`);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold transition-colors border border-stone-300 cursor-pointer"
+                                  title="Imprimir comanda / ticket de entrega"
+                                >
+                                  <Printer size={13} />
+                                  <span>Imprimir Ticket</span>
+                                </button>
+
+                                {!isConcluida && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleReleaseOrder(ord);
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                                    title="Desvincular e deixar disponível para coleta novamente"
+                                  >
+                                    <Unlock size={13} />
+                                    <span>Liberar p/ Coleta Novamente</span>
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => toggleExpandOrder(ord.id, e)}
+                                  className="px-3 py-1.5 bg-stone-200 hover:bg-stone-300 text-stone-700 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+                                >
+                                  Recolher Pedido
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  };
 
                   return (
                     <div key={driver.id} className={`transition-all ${isDriverExpanded ? 'bg-amber-50/20' : ''}`}>
@@ -522,8 +929,20 @@ export const EntregadoresView: React.FC = () => {
                                 <span>{driver.permissaoVerProntos ? 'Vê Prontos Coleta' : 'Bloqueado p/ Prontos'}</span>
                               </span>
 
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
+                                  driver.exibirTaxaDuranteEntrega !== false
+                                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                    : 'bg-stone-100 text-stone-600 border border-stone-200'
+                                }`}
+                                title={driver.exibirTaxaDuranteEntrega !== false ? 'Taxa da corrida visível durante a rota' : 'Taxa oculta na rota (só visível no histórico após concluir)'}
+                              >
+                                <DollarSign size={10} />
+                                <span>{driver.exibirTaxaDuranteEntrega !== false ? 'Taxa Visível' : 'Taxa Oculta na Rota'}</span>
+                              </span>
+
                               {/* Badge da Rota em Andamento */}
-                              {activeRouteOrders.length > 0 ? (
+                              {activeRouteOrders.length > 0 && (
                                 <span
                                   className={`px-2.5 py-0.5 rounded-full text-[10px] font-black flex items-center gap-1 border shadow-2xs ${
                                     emTransitoCount > 0
@@ -537,9 +956,19 @@ export const EntregadoresView: React.FC = () => {
                                     {activeRouteOrders.length === 1 ? 'pedido' : 'pedidos'}
                                   </span>
                                 </span>
-                              ) : (
+                              )}
+
+                              {/* Badge de Entregas Concluídas */}
+                              {completedRouteOrders.length > 0 && (
+                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 flex items-center gap-1">
+                                  <CheckCircle2 size={11} className="text-emerald-700" />
+                                  <span>{completedRouteOrders.length} concluídas</span>
+                                </span>
+                              )}
+
+                              {totalParadasGeral === 0 && (
                                 <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-stone-100 text-stone-500 border border-stone-200">
-                                  Sem rota ativa
+                                  Sem entregas no momento
                                 </span>
                               )}
                             </div>
@@ -547,7 +976,7 @@ export const EntregadoresView: React.FC = () => {
                               <Phone size={12} className="text-stone-400" />
                               <span>{driver.telefone || 'Sem telefone'}</span>
                               <span className="text-stone-300">•</span>
-                              <span className="text-stone-600 font-semibold">{driverOrders.length} entregas realizadas</span>
+                              <span className="text-stone-600 font-semibold">{completedRouteOrders.length} entregas concluídas</span>
                               {pendingEarnings > 0 && (
                                 <span className="text-amber-700 font-bold bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 ml-1">
                                   Acerto Pendente: R$ {pendingEarnings.toFixed(2)}
@@ -558,21 +987,21 @@ export const EntregadoresView: React.FC = () => {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          {/* Botão de Descolapsar / Recolher Rota */}
+                          {/* Botão de Descolapsar / Recolher Rota e Concluídas */}
                           <button
                             type="button"
                             onClick={(e) => toggleExpandDriver(driver.id, e)}
                             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all border shadow-2xs cursor-pointer ${
                               isDriverExpanded
                                 ? 'bg-stone-900 text-white border-stone-800'
-                                : activeRouteOrders.length > 0
+                                : totalParadasGeral > 0
                                 ? 'bg-amber-500 hover:bg-amber-400 text-stone-950 border-amber-400 font-extrabold shadow-sm'
                                 : 'bg-stone-100 hover:bg-stone-200 text-stone-800 border-stone-300'
                             }`}
-                            title={isDriverExpanded ? 'Recolher rota do entregador' : 'Ver rota em andamento do entregador'}
+                            title={isDriverExpanded ? 'Recolher rota e entregas' : 'Ver rota ativa e concluídas do entregador'}
                           >
                             <Navigation size={14} className={isDriverExpanded ? 'text-amber-400' : 'text-stone-700'} />
-                            <span>{isDriverExpanded ? 'Recolher Rota' : `Ver Rota (${activeRouteOrders.length})`}</span>
+                            <span>{isDriverExpanded ? 'Recolher Rota' : `Ver Rota & Concluídas (${totalParadasGeral})`}</span>
                             {isDriverExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                           </button>
 
@@ -586,7 +1015,7 @@ export const EntregadoresView: React.FC = () => {
                             title="Ver acerto e fechamento de pagamentos"
                           >
                             <DollarSign size={14} />
-                            <span>Fechamento ({driverOrders.length})</span>
+                            <span>Fechamento ({completedRouteOrders.length})</span>
                           </button>
                           <button
                             type="button"
@@ -671,61 +1100,120 @@ export const EntregadoresView: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* ROTA DESCOLAPSADA NA MESMA TELA */}
+                      {/* ROTA E ENTREGAS DESCOLAPSADAS NA MESMA TELA */}
                       {isDriverExpanded && (
                         <div className="bg-stone-100/70 p-5 md:p-6 border-b border-stone-200 space-y-4 animate-in fade-in duration-150">
-                          {/* Topo informativo da rota */}
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-stone-200 shadow-2xs">
-                            <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
-                                <Navigation size={20} />
-                              </div>
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <h4 className="text-sm font-extrabold text-stone-900">
-                                    Rota em Andamento • {driver.nome}
-                                  </h4>
-                                  {activeRouteOrders.length > 0 && (
-                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-200 uppercase tracking-wider">
-                                      {emTransitoCount > 0 ? 'Em Rota na Rua' : 'Agregada / Coleta'}
-                                    </span>
-                                  )}
+                          {/* Topo informativo da rota com filtros de visualização */}
+                          <div className="flex flex-col gap-4 bg-white p-4 md:p-5 rounded-2xl border border-stone-200 shadow-2xs">
+                            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                              <div className="flex items-center gap-3">
+                                <div className="w-11 h-11 rounded-2xl bg-amber-500/10 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                                  <Navigation size={22} />
                                 </div>
-                                <p className="text-xs text-stone-500 mt-0.5">
-                                  {activeRouteOrders.length === 0
-                                    ? 'Nenhum pedido delivery em andamento no momento para este entregador.'
-                                    : 'Clique em qualquer pedido abaixo para descolapsar os itens e detalhes completos na mesma tela.'}
-                                </p>
+                                <div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <h4 className="text-base font-extrabold text-stone-900">
+                                      Itinerário & Entregas • {driver.nome}
+                                    </h4>
+                                    {activeRouteOrders.length > 0 && (
+                                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-200 uppercase tracking-wider">
+                                        {emTransitoCount > 0 ? `${emTransitoCount} na rua` : 'Agregada / Coleta'}
+                                      </span>
+                                    )}
+                                    {completedRouteOrders.length > 0 && (
+                                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
+                                        {completedRouteOrders.length} concluídas
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-stone-500 mt-0.5">
+                                    Clique em qualquer pedido abaixo para descolapsar todos os detalhes na mesma tela.
+                                  </p>
+                                </div>
+                              </div>
+
+                              {/* Filtros / Sub-abas: Todas, Em Andamento, Concluídas */}
+                              <div className="flex items-center gap-1.5 p-1 bg-stone-100 rounded-xl border border-stone-200 shrink-0 self-start lg:self-auto">
+                                <button
+                                  type="button"
+                                  onClick={() => setDriverRouteTab((prev) => ({ ...prev, [driver.id]: 'todas' }))}
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                    currentTab === 'todas'
+                                      ? 'bg-white text-stone-900 shadow-2xs border border-stone-200'
+                                      : 'text-stone-600 hover:text-stone-900'
+                                  }`}
+                                >
+                                  Todas ({totalParadasGeral})
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDriverRouteTab((prev) => ({ ...prev, [driver.id]: 'ativas' }))}
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                                    currentTab === 'ativas'
+                                      ? 'bg-amber-500 text-stone-950 shadow-2xs font-extrabold'
+                                      : 'text-stone-600 hover:text-stone-900'
+                                  }`}
+                                >
+                                  <Bike size={12} />
+                                  <span>Em Andamento ({activeRouteOrders.length})</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDriverRouteTab((prev) => ({ ...prev, [driver.id]: 'concluidas' }))}
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                                    currentTab === 'concluidas'
+                                      ? 'bg-emerald-600 text-white shadow-2xs'
+                                      : 'text-stone-600 hover:text-stone-900'
+                                  }`}
+                                >
+                                  <CheckCircle2 size={12} />
+                                  <span>Concluídas ({completedRouteOrders.length})</span>
+                                </button>
                               </div>
                             </div>
 
-                            {activeRouteOrders.length > 0 && (
-                              <div className="flex items-center gap-3 bg-stone-50 px-3.5 py-2 rounded-xl border border-stone-200 shrink-0 text-xs">
-                                <div>
-                                  <span className="text-[10px] uppercase font-bold text-stone-400 block">Pedidos</span>
-                                  <strong className="text-stone-900 font-extrabold">{activeRouteOrders.length} paradas</strong>
+                            {/* Resumo consolidado financeiro e operacional da rota */}
+                            {totalParadasGeral > 0 && (
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-stone-100 text-xs">
+                                <div className="bg-stone-50 p-2.5 rounded-xl border border-stone-200">
+                                  <span className="text-[10px] uppercase font-bold text-stone-400 block">Total Entregas</span>
+                                  <strong className="text-stone-900 font-extrabold text-sm">{totalParadasGeral}</strong>
+                                  <span className="text-[10px] text-stone-500 block">
+                                    {activeRouteOrders.length} ativas • {completedRouteOrders.length} entregues
+                                  </span>
                                 </div>
-                                <div className="h-6 w-px bg-stone-200" />
-                                <div>
-                                  <span className="text-[10px] uppercase font-bold text-stone-400 block">Total Rota</span>
-                                  <strong className="text-stone-900 font-extrabold">R$ {totalValorRota.toFixed(2)}</strong>
+                                <div className="bg-stone-50 p-2.5 rounded-xl border border-stone-200">
+                                  <span className="text-[10px] uppercase font-bold text-stone-400 block">Em Trânsito / Rua</span>
+                                  <strong className="text-blue-700 font-extrabold text-sm">{emTransitoCount} pedidos</strong>
+                                  <span className="text-[10px] text-stone-500 block">
+                                    {activeRouteOrders.length - emTransitoCount} prontos na loja
+                                  </span>
                                 </div>
-                                <div className="h-6 w-px bg-stone-200" />
-                                <div>
+                                <div className="bg-stone-50 p-2.5 rounded-xl border border-stone-200">
+                                  <span className="text-[10px] uppercase font-bold text-stone-400 block">Total em Vendas</span>
+                                  <strong className="text-stone-900 font-extrabold text-sm">R$ {totalValorGeral.toFixed(2)}</strong>
+                                  <span className="text-[10px] text-stone-500 block">
+                                    R$ {totalValorConcluidas.toFixed(2)} já entregues
+                                  </span>
+                                </div>
+                                <div className="bg-stone-50 p-2.5 rounded-xl border border-stone-200">
                                   <span className="text-[10px] uppercase font-bold text-stone-400 block">Taxas Entregador</span>
-                                  <strong className="text-emerald-700 font-extrabold">R$ {totalTaxasRota.toFixed(2)}</strong>
+                                  <strong className="text-emerald-700 font-extrabold text-sm">R$ {totalTaxasGeral.toFixed(2)}</strong>
+                                  <span className="text-[10px] text-amber-700 font-bold block">
+                                    {pendingEarnings > 0 ? `Pendente: R$ ${pendingEarnings.toFixed(2)}` : 'Tudo acertado ✓'}
+                                  </span>
                                 </div>
                               </div>
                             )}
                           </div>
 
-                          {/* Se não houver pedidos na rota atual */}
-                          {activeRouteOrders.length === 0 ? (
+                          {/* Se não houver nenhum pedido (nem ativo nem concluído) */}
+                          {totalParadasGeral === 0 ? (
                             <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-2 shadow-2xs">
                               <Bike size={36} className="mx-auto text-stone-300" />
-                              <h5 className="text-xs font-bold text-stone-700">Nenhum pedido na rota deste entregador no momento</h5>
+                              <h5 className="text-xs font-bold text-stone-700">Nenhum pedido delivery para este entregador</h5>
                               <p className="text-[11px] text-stone-400 max-w-md mx-auto">
-                                O entregador não possui pedidos agregados ou em trânsito. Ele pode agregar escaneando o código localizador de 8 dígitos no portal, ou o operador pode vincular pedidos na aba &quot;Pedidos Delivery&quot;.
+                                O entregador não possui pedidos agregados nem entregas concluídas neste turno. Ele pode agregar escaneando o código localizador de 8 dígitos no portal, ou o operador pode vincular pedidos na aba &quot;Pedidos Delivery&quot;.
                               </p>
                               <button
                                 type="button"
@@ -737,331 +1225,61 @@ export const EntregadoresView: React.FC = () => {
                               </button>
                             </div>
                           ) : (
-                            /* Lista de pedidos da rota ativa */
-                            <div className="space-y-3">
-                              {activeRouteOrders.map((ord, idx) => {
-                                const isOrderExpanded = expandedOrderId === ord.id;
-                                const locCode = getOrderCodigoLocalizador(ord);
-                                const isOut = ord.status === 'Saiu para Entrega' || Boolean(ord.saiuParaEntrega);
-                                const isPaid = isOrderFullyPaid(ord);
-
-                                return (
-                                  <div
-                                    key={ord.id}
-                                    className={`bg-white rounded-2xl border transition-all overflow-hidden ${
-                                      isOrderExpanded
-                                        ? 'border-amber-400 shadow-md ring-2 ring-amber-400/25'
-                                        : 'border-stone-200 hover:border-amber-300 shadow-2xs'
-                                    }`}
-                                  >
-                                    {/* Linha do Pedido (Clicável para descolapsar o pedido) */}
-                                    <div
-                                      onClick={() => toggleExpandOrder(ord.id)}
-                                      className={`p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 cursor-pointer select-none transition-colors ${
-                                        isOrderExpanded ? 'bg-amber-50/40' : 'hover:bg-stone-50/70'
-                                      }`}
-                                    >
-                                      <div className="flex items-start md:items-center gap-3">
-                                        <div className="w-8 h-8 rounded-xl bg-stone-900 text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-2xs">
-                                          #{idx + 1}
-                                        </div>
-                                        <div>
-                                          <div className="flex flex-wrap items-center gap-2">
-                                            <span className="text-sm font-extrabold text-stone-900">
-                                              Pedido {ord.senha}
-                                            </span>
-                                            <span className="inline-flex items-center gap-1 font-mono text-[11px] font-black bg-stone-100 text-stone-800 px-2 py-0.5 rounded-md border border-stone-300">
-                                              <KeyRound size={11} className="text-amber-600" />
-                                              Cód: {locCode}
-                                            </span>
-                                            {isOut ? (
-                                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-300 animate-pulse">
-                                                <Bike size={12} /> Saiu p/ Entrega
-                                              </span>
-                                            ) : ord.status === 'Pronto' ? (
-                                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
-                                                <CheckCircle2 size={12} /> Pronto Coleta
-                                              </span>
-                                            ) : (
-                                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                                                <Clock size={12} /> Em Preparo
-                                              </span>
-                                            )}
-                                          </div>
-                                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600 mt-1">
-                                            <span className="font-bold text-stone-900">{ord.cliente}</span>
-                                            {ord.whatsapp && (
-                                              <span className="text-stone-500 flex items-center gap-1">
-                                                <Phone size={11} /> {ord.whatsapp}
-                                              </span>
-                                            )}
-                                            <span className="text-stone-500 flex items-center gap-1">
-                                              <MapPin size={11} className="text-red-500 shrink-0" />
-                                              {ord.enderecoEntrega?.rua}, {ord.enderecoEntrega?.numero} - {ord.enderecoEntrega?.bairro}
-                                            </span>
-                                          </div>
-                                        </div>
-                                      </div>
-
-                                      <div className="flex items-center justify-between md:justify-end gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-stone-100">
-                                        <div className="text-right">
-                                          <span className="text-xs font-black text-stone-900 block">
-                                            R$ {ord.total.toFixed(2)}
-                                          </span>
-                                          {isPaid ? (
-                                            <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 inline-block">
-                                              ✓ PAGO ({ord.formaPagamentoDetalhe || ord.metodoPagamento})
-                                            </span>
-                                          ) : (
-                                            <span className="text-[10px] font-extrabold text-amber-900 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-300 inline-block">
-                                              ⚠️ COBRAR ({ord.formaPagamentoDetalhe || ord.metodoPagamento})
-                                            </span>
-                                          )}
-                                        </div>
-
-                                        <div
-                                          className={`p-2 rounded-xl transition-all ${
-                                            isOrderExpanded
-                                              ? 'bg-amber-500 text-stone-950 rotate-180'
-                                              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                                          }`}
-                                          title={isOrderExpanded ? 'Recolher detalhes do pedido' : 'Descolapsar detalhes do pedido'}
-                                        >
-                                          <ChevronDown size={16} />
-                                        </div>
-                                      </div>
+                            <div className="space-y-5">
+                              {/* SEÇÃO 1: PEDIDOS NA ROTA EM ANDAMENTO */}
+                              {(currentTab === 'todas' || currentTab === 'ativas') && (
+                                <div className="space-y-3">
+                                  <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2">
+                                      <div className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
+                                      <h5 className="text-xs font-extrabold uppercase tracking-wider text-stone-800 flex items-center gap-1.5">
+                                        <Bike size={14} className="text-amber-600" />
+                                        <span>Pedidos na Rota em Andamento ({activeRouteOrders.length})</span>
+                                      </h5>
                                     </div>
-
-                                    {/* Detalhes do Pedido Descolapsado na Mesma Tela */}
-                                    {isOrderExpanded && (
-                                      <div className="p-5 border-t border-amber-200 bg-stone-50/60 space-y-4 animate-in fade-in duration-150">
-                                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                                          {/* Coluna 1: Itens do Pedido */}
-                                          <div className="bg-white p-4 rounded-xl border border-stone-200 space-y-3 shadow-2xs">
-                                            <h6 className="text-xs font-extrabold text-stone-900 uppercase tracking-wider flex items-center gap-1.5 border-b border-stone-100 pb-2">
-                                              <Package size={14} className="text-[#D94B2B]" />
-                                              <span>Itens do Pedido ({ord.itens.reduce((acc, i) => acc + i.quantidade, 0)})</span>
-                                            </h6>
-                                            <div className="divide-y divide-stone-100 max-h-64 overflow-y-auto space-y-2 pr-1">
-                                              {ord.itens.map((item, iIdx) => (
-                                                <div key={item.id || iIdx} className="pt-2 first:pt-0 text-xs">
-                                                  <div className="flex items-start justify-between gap-2">
-                                                    <span className="font-bold text-stone-900">
-                                                      {item.quantidade}x {item.nomeProduto}
-                                                    </span>
-                                                    <span className="font-semibold text-stone-700 shrink-0">
-                                                      R$ {(item.precoUnitario * item.quantidade).toFixed(2)}
-                                                    </span>
-                                                  </div>
-                                                  {item.isMeiaMeia && item.meia1 && item.meia2 && (
-                                                    <div className="text-[11px] text-stone-500 pl-3 border-l-2 border-amber-400 mt-1 space-y-0.5">
-                                                      <p>½ {item.meia1.nome}</p>
-                                                      <p>½ {item.meia2.nome}</p>
-                                                    </div>
-                                                  )}
-                                                  {item.ingredientesRemovidos && item.ingredientesRemovidos.length > 0 && (
-                                                    <p className="text-[10px] text-red-600 font-semibold mt-0.5">
-                                                      ✕ Sem: {item.ingredientesRemovidos.join(', ')}
-                                                    </p>
-                                                  )}
-                                                  {item.complementosSelecionados && item.complementosSelecionados.length > 0 && (
-                                                    <div className="text-[10px] text-emerald-700 font-medium mt-0.5">
-                                                      {item.complementosSelecionados.map((comp, cIdx) => (
-                                                        <span key={cIdx} className="inline-block mr-2">
-                                                          + {comp.ingredienteNome} {comp.preco > 0 ? `(R$ ${comp.preco.toFixed(2)})` : ''}
-                                                        </span>
-                                                      ))}
-                                                    </div>
-                                                  )}
-                                                  {item.observacao && (
-                                                    <p className="text-[10px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded mt-1 italic">
-                                                      Obs: {item.observacao}
-                                                    </p>
-                                                  )}
-                                                </div>
-                                              ))}
-                                            </div>
-
-                                            {/* Complementos de Pedido / Sacola */}
-                                            {ord.complementosPedido && ord.complementosPedido.length > 0 && (
-                                              <div className="border-t border-stone-100 pt-2">
-                                                <span className="text-[10px] uppercase font-bold text-stone-400 block mb-1">
-                                                  Adicionais de Sacola
-                                                </span>
-                                                {ord.complementosPedido.map((comp, cpIdx) => (
-                                                  <div key={cpIdx} className="text-xs text-stone-700 flex justify-between">
-                                                    <span>+ {comp.ingredienteNome}</span>
-                                                    <span>R$ {comp.preco.toFixed(2)}</span>
-                                                  </div>
-                                                ))}
-                                              </div>
-                                            )}
-                                          </div>
-
-                                          {/* Coluna 2: Endereço & Navegação */}
-                                          <div className="bg-white p-4 rounded-xl border border-stone-200 space-y-3 shadow-2xs">
-                                            <h6 className="text-xs font-extrabold text-stone-900 uppercase tracking-wider flex items-center gap-1.5 border-b border-stone-100 pb-2">
-                                              <MapPin size={14} className="text-red-600" />
-                                              <span>Destino & Entrega</span>
-                                            </h6>
-                                            <div className="space-y-1.5 text-xs text-stone-800">
-                                              <p className="font-extrabold text-stone-900 text-sm">
-                                                {ord.enderecoEntrega?.rua}, {ord.enderecoEntrega?.numero}
-                                              </p>
-                                              {ord.enderecoEntrega?.complemento && (
-                                                <p className="text-stone-600">
-                                                  <strong>Compl:</strong> {ord.enderecoEntrega.complemento}
-                                                </p>
-                                              )}
-                                              <p className="text-stone-600">
-                                                <strong>Bairro:</strong> {ord.enderecoEntrega?.bairro}
-                                              </p>
-                                              {ord.enderecoEntrega?.cidade && (
-                                                <p className="text-stone-600">
-                                                  <strong>Cidade:</strong> {ord.enderecoEntrega.cidade}
-                                                </p>
-                                              )}
-                                              {ord.enderecoEntrega?.cep && (
-                                                <p className="text-stone-500 text-[11px]">
-                                                  CEP: {ord.enderecoEntrega.cep}
-                                                </p>
-                                              )}
-                                            </div>
-
-                                            <div className="pt-2 flex flex-col gap-2">
-                                              {ord.enderecoEntrega?.rua && (
-                                                <a
-                                                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                                                    `${ord.enderecoEntrega.rua}, ${ord.enderecoEntrega.numero}, ${ord.enderecoEntrega.bairro}, ${ord.enderecoEntrega.cidade || ''}`
-                                                  )}`}
-                                                  target="_blank"
-                                                  rel="noopener noreferrer"
-                                                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs"
-                                                >
-                                                  <Navigation size={13} />
-                                                  <span>Abrir no Google Maps</span>
-                                                </a>
-                                              )}
-                                              {ord.whatsapp && (
-                                                <a
-                                                  href={`https://api.whatsapp.com/send?phone=55${ord.whatsapp.replace(/\D/g, '')}`}
-                                                  target="_blank"
-                                                  rel="noopener noreferrer"
-                                                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs"
-                                                >
-                                                  <MessageSquare size={13} />
-                                                  <span>WhatsApp do Cliente</span>
-                                                </a>
-                                              )}
-                                            </div>
-                                          </div>
-
-                                          {/* Coluna 3: Cobrança & Valores */}
-                                          <div className="bg-white p-4 rounded-xl border border-stone-200 space-y-3 shadow-2xs">
-                                            <h6 className="text-xs font-extrabold text-stone-900 uppercase tracking-wider flex items-center gap-1.5 border-b border-stone-100 pb-2">
-                                              <DollarSign size={14} className="text-emerald-600" />
-                                              <span>Valores & Pagamento</span>
-                                            </h6>
-                                            <div className="space-y-2 text-xs">
-                                              <div className="flex justify-between text-stone-600">
-                                                <span>Forma de Pagamento:</span>
-                                                <strong className="text-stone-900">
-                                                  {ord.formaPagamentoDetalhe || ord.metodoPagamento}
-                                                </strong>
-                                              </div>
-                                              <div className="flex justify-between text-stone-600">
-                                                <span>Taxa de Entrega:</span>
-                                                <strong className="text-stone-900">
-                                                  R$ {(ord.enderecoEntrega?.taxaEntrega || 0).toFixed(2)}
-                                                </strong>
-                                              </div>
-                                              <div className="flex justify-between text-stone-900 font-extrabold text-sm border-t border-stone-100 pt-1.5">
-                                                <span>Total do Pedido:</span>
-                                                <span className="text-[#D94B2B]">R$ {ord.total.toFixed(2)}</span>
-                                              </div>
-
-                                              {ord.trocoPara && (
-                                                <div className="p-2 bg-amber-50 rounded-lg border border-amber-200 text-amber-900 text-[11px] font-bold">
-                                                  💵 Levar troco para: R$ {ord.trocoPara}
-                                                </div>
-                                              )}
-
-                                              <div className="pt-2">
-                                                {isPaid ? (
-                                                  <div className="p-2.5 bg-emerald-50 text-emerald-900 rounded-xl border border-emerald-200 text-xs font-bold flex items-center gap-2">
-                                                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                                                    <span>Pedido já pago pelo cliente. Apenas entregar!</span>
-                                                  </div>
-                                                ) : (
-                                                  <div className="p-2.5 bg-amber-50 text-amber-950 rounded-xl border border-amber-300 text-xs font-extrabold flex items-center gap-2">
-                                                    <AlertCircle size={16} className="text-amber-600 shrink-0" />
-                                                    <span>
-                                                      COBRAR R$ {ord.total.toFixed(2)} na entrega via {ord.formaPagamentoDetalhe || ord.metodoPagamento}!
-                                                    </span>
-                                                  </div>
-                                                )}
-                                              </div>
-                                            </div>
-                                          </div>
-                                        </div>
-
-                                        {/* Observações Gerais do Pedido */}
-                                        {ord.motivoCancelamento && (
-                                          <div className="p-3 bg-red-50 text-red-900 rounded-xl text-xs border border-red-200">
-                                            <strong>Aviso:</strong> {ord.motivoCancelamento}
-                                          </div>
-                                        )}
-
-                                        {/* Ações Operacionais para o Pedido Descolapsado */}
-                                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-200">
-                                          <div className="flex items-center gap-2 text-[11px] text-stone-500">
-                                            <Clock size={12} />
-                                            <span>Criado às: {ord.dataCriacao}</span>
-                                            {ord.dataAtualizacao && <span>• Atualizado às: {ord.dataAtualizacao}</span>}
-                                          </div>
-
-                                          <div className="flex items-center gap-2">
-                                            <button
-                                              type="button"
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                printOrderReceipt(ord, settings, 'pedidos');
-                                                showToast('info', `Imprimindo via de entrega do Pedido #${ord.senha}...`);
-                                              }}
-                                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold transition-colors border border-stone-300 cursor-pointer"
-                                              title="Imprimir comanda / ticket de entrega"
-                                            >
-                                              <Printer size={13} />
-                                              <span>Imprimir Ticket</span>
-                                            </button>
-
-                                            <button
-                                              type="button"
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                handleReleaseOrder(ord);
-                                              }}
-                                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
-                                              title="Desvincular e deixar disponível para coleta novamente"
-                                            >
-                                              <Unlock size={13} />
-                                              <span>Liberar p/ Coleta Novamente</span>
-                                            </button>
-
-                                            <button
-                                              type="button"
-                                              onClick={(e) => toggleExpandOrder(ord.id, e)}
-                                              className="px-3 py-1.5 bg-stone-200 hover:bg-stone-300 text-stone-700 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
-                                            >
-                                              Recolher Pedido
-                                            </button>
-                                          </div>
-                                        </div>
-                                      </div>
-                                    )}
+                                    <span className="text-[11px] text-stone-500 font-medium">
+                                      {activeRouteOrders.length === 0 ? 'Nenhum pedido em rota' : 'Clique no pedido para descolapsar'}
+                                    </span>
                                   </div>
-                                );
-                              })}
+
+                                  {activeRouteOrders.length === 0 ? (
+                                    <div className="bg-white rounded-xl border border-stone-200 p-5 text-center text-xs text-stone-500">
+                                      Nenhum pedido ativo na rota no momento. Todas as entregas já foram concluídas ou aguardam nova vinculação.
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-3">
+                                      {activeRouteOrders.map((ord, idx) => renderDriverOrderItem(ord, idx, false))}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* SEÇÃO 2: ENTREGAS CONCLUÍDAS DO ENTREGADOR */}
+                              {(currentTab === 'todas' || currentTab === 'concluidas') && (
+                                <div className="space-y-3 pt-2">
+                                  <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2">
+                                      <CheckCircle2 size={15} className="text-emerald-600" />
+                                      <h5 className="text-xs font-extrabold uppercase tracking-wider text-stone-800">
+                                        Entregas Concluídas ({completedRouteOrders.length})
+                                      </h5>
+                                    </div>
+                                    <span className="text-[11px] text-stone-500 font-medium">
+                                      {completedRouteOrders.length === 0 ? 'Nenhuma entrega concluída ainda' : 'Clique no pedido para descolapsar'}
+                                    </span>
+                                  </div>
+
+                                  {completedRouteOrders.length === 0 ? (
+                                    <div className="bg-white rounded-xl border border-stone-200 p-5 text-center text-xs text-stone-500">
+                                      Ainda não há entregas concluídas para este entregador neste turno.
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-3">
+                                      {completedRouteOrders.map((ord, idx) => renderDriverOrderItem(ord, idx, true))}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1709,6 +1927,27 @@ export const EntregadoresView: React.FC = () => {
                     </span>
                     <p className="text-[11px] text-stone-600 leading-relaxed">
                       Quando ativado, os pedidos com status <strong>Pronto</strong> aparecem na lista do portal deste entregador para auto-coleta. Quando desativado, o entregador só agrega pedidos ao escanear ou digitar o código localizador de 8 dígitos impresso no ticket.
+                    </p>
+                  </div>
+                </label>
+              </div>
+
+              {/* Configuração da exibição da taxa durante a entrega */}
+              <div className="p-3.5 bg-stone-50 rounded-xl border border-stone-200 space-y-1.5">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={exibirTaxaDuranteEntrega}
+                    onChange={(e) => setExibirTaxaDuranteEntrega(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B] cursor-pointer"
+                  />
+                  <div className="space-y-0.5">
+                    <span className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                      <DollarSign size={14} className="text-emerald-700" />
+                      Exibir Taxa da Corrida Durante a Entrega
+                    </span>
+                    <p className="text-[11px] text-stone-600 leading-relaxed">
+                      Quando ativado, a taxa da corrida aparece normalmente no card do pedido durante o trajeto. Quando desativado, o valor da taxa fica oculto na rota ativa e <strong>só aparece no Histórico do Turno</strong> após a rota ser concluída.
                     </p>
                   </div>
                 </label>

@@ -159,6 +159,7 @@ export interface DeliveryDriver {
   token: string;
   ativo: boolean;
   permissaoVerProntos?: boolean; // Permissão concedida pelo admin para ver pedidos prontos para coleta
+  exibirTaxaDuranteEntrega?: boolean; // Se deve exibir a taxa ao entregador enquanto realiza a rota (se falso, somente no histórico após concluir)
 }
 
 export interface ShiftItem {
@@ -328,6 +329,7 @@ export interface StoreSettings {
   entregadoresToken?: string;
   deliveryToken?: string;
   deliveryDrivers?: DeliveryDriver[];
+  deliveryExibirTaxaDuranteEntrega?: boolean; // Padrão global se a taxa de entrega deve ser exibida durante a rota ou apenas após conclusão
   deliveryAceitaPix?: boolean;
   deliveryAceitaDinheiro?: boolean;
   deliveryAceitaCredito?: boolean;

@@ -29,6 +29,12 @@ import {
   QrCode,
   CheckCircle,
   HelpCircle,
+  Phone,
+  ArrowLeft,
+  Navigation,
+  MessageSquare,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 function playBeepSound() {
@@ -64,6 +70,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
 
   const [activeTab, setActiveTab] = useState<'itinerario' | 'historico'>('itinerario');
   const [searchTerm, setSearchTerm] = useState('');
+  const [isSearchExpanded, setIsSearchExpanded] = useState(false);
   const [isCameraScannerOpen, setIsCameraScannerOpen] = useState(false);
   const [isManualInputModalOpen, setIsManualInputModalOpen] = useState(false);
   const [manualCodeInput, setManualCodeInput] = useState('');
@@ -92,6 +99,17 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
       localStorage.setItem(`driver_route_completed_${selectedDriverId}`, JSON.stringify(routeCompletedOrderIds));
     } catch {}
   }, [routeCompletedOrderIds, selectedDriverId]);
+
+  // Controle de colapso/expansão de detalhes de cada pedido
+  const [expandedOrderIds, setExpandedOrderIds] = useState<Set<string>>(new Set());
+  const toggleOrderExpand = (orderId: string) => {
+    setExpandedOrderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(orderId)) next.delete(orderId);
+      else next.add(orderId);
+      return next;
+    });
+  };
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -206,6 +224,42 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
   const myCompletedInRoute = routeCompletedOrderIds
     .map((id) => allDeliveryOrders.find((o) => o.id === id && o.status === 'Entregue'))
     .filter((o): o is Order => !!o && (selectedDriverId === 'all' || o.deliveryDriverId === selectedDriverId));
+
+  // Configuração da taxa pelo operador:
+  // Regra: "taxa é configurada pelo operador se deve aparecer ou não quando o entregador esta entregando se sim normal se não somente aparece quando concluída a rota mostra no histórico"
+  const showTaxaDuringDelivery =
+    activeDriver?.exibirTaxaDuranteEntrega !== undefined
+      ? activeDriver.exibirTaxaDuranteEntrega
+      : settings.deliveryExibirTaxaDuranteEntrega !== false;
+
+  // Mapeamento de ROTA FIXA:
+  // Regra: "nos itinerários deixe numero da rota fixa concluiu a rota 1 mova como concluido entra a 2 proxima mas mantem numero 2 etc..."
+  // Criamos uma lista consolidada estável dos pedidos da rota atual (pedidos pendentes do motorista + pedidos que ele concluiu nesta rota)
+  // ordenados pela sequência original para preservar o número fixo de cada parada (Rota 1, Rota 2, Rota 3...)
+  const routeFixedNumberMap = React.useMemo(() => {
+    const map = new Map<string, number>();
+    if (selectedDriverId === 'all') {
+      filteredActiveOrders.forEach((o, i) => {
+        map.set(o.id, o.deliveryRouteOrder ?? i + 1);
+      });
+      return map;
+    }
+
+    // Para o entregador selecionado, combinamos os pedidos pendentes com os concluídos nesta rota
+    const combined = [...myPendingOrders, ...myCompletedInRoute];
+    combined.sort((a, b) => {
+      const rA = a.deliveryRouteOrder ?? 999;
+      const rB = b.deliveryRouteOrder ?? 999;
+      if (rA !== rB) return rA - rB;
+      return a.id.localeCompare(b.id);
+    });
+
+    combined.forEach((ord, idx) => {
+      const fixedNum = ord.deliveryRouteOrder ? ord.deliveryRouteOrder : idx + 1;
+      map.set(ord.id, fixedNum);
+    });
+    return map;
+  }, [selectedDriverId, myPendingOrders, myCompletedInRoute, filteredActiveOrders]);
 
   // Itinerário Completo da Rota:
   // 1. Pedidos pendentes da rota do entregador (ordenados pela sequência da rota)
@@ -516,78 +570,84 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
   return (
     <div className="min-h-screen bg-[#FDFCFB] text-stone-900 select-none flex flex-col">
       {/* Top Bar */}
-      <header className="bg-stone-900 text-white px-6 py-4 flex items-center justify-between sticky top-0 z-40 shadow-md">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#D94B2B] flex items-center justify-center text-white shadow-sm">
-            <Bike size={20} />
+      <header className="bg-stone-900 text-white px-4 md:px-6 py-3.5 flex items-center justify-between sticky top-0 z-40 shadow-md">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-[#D94B2B] flex items-center justify-center text-white shadow-sm shrink-0">
+            <Bike size={19} />
           </div>
-          <div>
-            <h1 className="text-base font-serif font-bold tracking-tight">
-              {activeDriver ? `Portal de Entregas - ${activeDriver.nome}` : `Portal do Entregador - ${settings.nomeLoja || 'FastOrder'}`}
+          <div className="leading-tight">
+            <h1 className="text-sm md:text-base font-serif font-bold tracking-tight text-white flex items-center gap-2">
+              <span>{activeDriver ? activeDriver.nome : (settings.nomeLoja || 'Portal do Entregador')}</span>
+              {activeDriver && (
+                <span className="text-[10px] font-sans font-bold bg-stone-800 text-stone-300 px-2 py-0.5 rounded-full border border-stone-700">
+                  Entregador
+                </span>
+              )}
             </h1>
-            <p className="text-[11px] text-stone-400">Coleta por Código Localizador • Itinerário • Histórico de Turno</p>
+            <p className="text-[10px] md:text-[11px] text-stone-400">
+              {activeTab === 'itinerario' ? 'Itinerário de Entregas da Rota' : 'Histórico de Entregas do Turno'}
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          {/* Botão no topo: "Histórico do Turno" quando no itinerário, ou "Voltar ao Itinerário" quando no histórico */}
+          {activeTab === 'itinerario' ? (
+            <button
+              onClick={() => setActiveTab('historico')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-stone-800 hover:bg-stone-700 text-stone-200 rounded-xl text-xs font-bold transition-all border border-stone-700 cursor-pointer shadow-xs active:scale-95"
+              title="Acessar Histórico de Entregas do Turno"
+            >
+              <Clock size={14} className="text-amber-400 shrink-0" />
+              <span className="hidden sm:inline">Histórico do Turno</span>
+              <span className="sm:hidden">Histórico</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                completedShiftOrders.length > 0 ? 'bg-amber-400 text-stone-950' : 'bg-stone-700 text-stone-300'
+              }`}>
+                {completedShiftOrders.length}
+              </span>
+              {activeUnpaidShiftOrders.length > 0 && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" title="Entregas ativas aguardando acerto" />
+              )}
+            </button>
+          ) : (
+            <button
+              onClick={() => setActiveTab('itinerario')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#D94B2B] hover:bg-[#b83b1e] text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95"
+              title="Voltar ao Itinerário de Entregas"
+            >
+              <ArrowLeft size={14} className="shrink-0" />
+              <span>Voltar ao Itinerário</span>
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-white text-stone-950">
+                {myPendingOrders.length}
+              </span>
+            </button>
+          )}
+
+          {/* Opção discreta de voltar ao admin no desktop, se disponível */}
           {onBackToAdmin && (
             <button
               onClick={onBackToAdmin}
-              className="px-3.5 py-1.5 bg-stone-800 hover:bg-stone-700 text-stone-200 rounded-lg text-xs font-semibold transition-colors border border-stone-700 cursor-pointer"
+              className="hidden md:inline-flex px-2.5 py-1.5 bg-stone-800/80 hover:bg-stone-800 text-stone-400 hover:text-stone-200 rounded-lg text-[11px] font-medium transition-colors cursor-pointer border border-stone-700/60"
+              title="Voltar ao Painel Admin da Loja"
             >
-              Painel Admin
+              Sair
             </button>
           )}
         </div>
       </header>
 
       {/* Main Container */}
-      <main className="flex-1 max-w-5xl w-full mx-auto p-4 md:p-6 space-y-6">
-        {/* Driver identity banner */}
-        {activeDriver && (
-          <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center shrink-0">
-                {activeDriver.nome.charAt(0)}
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-xs font-bold text-emerald-900">Entregador: {activeDriver.nome}</h3>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
-                    activeDriver.permissaoVerProntos
-                      ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                      : 'bg-stone-200 text-stone-700 border border-stone-300'
-                  }`}>
-                    {activeDriver.permissaoVerProntos ? <Eye size={10} /> : <EyeOff size={10} />}
-                    <span>{activeDriver.permissaoVerProntos ? 'Auto-coleta Permitida' : 'Apenas Atribuídos'}</span>
-                  </span>
-                </div>
-                <p className="text-[11px] text-emerald-700 mt-0.5">
-                  {activeDriver.permissaoVerProntos
-                    ? 'Você pode escanear ou digitar o código localizador para coletar pedidos prontos da cozinha.'
-                    : 'Modo restrito: visualize e entregue pedidos atribuídos pela expedição/caixa.'}
-                </p>
-              </div>
-            </div>
-            {!isLockedByToken && (
-              <button
-                onClick={() => setSelectedDriverId('all')}
-                className="text-xs font-semibold text-emerald-800 underline hover:text-emerald-950 cursor-pointer shrink-0"
-              >
-                Trocar seleção
-              </button>
-            )}
-          </div>
-        )}
-
+      <main className="flex-1 max-w-5xl w-full mx-auto p-3.5 md:p-6 space-y-4">
+        {/* Banner apenas se NÃO houver entregador identificado */}
         {!activeDriver && (
-          <div className="bg-amber-50 border border-amber-200 p-5 rounded-2xl space-y-3 shadow-2xs">
+          <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl space-y-2 shadow-2xs">
             <div className="flex items-center gap-2 text-amber-900 font-bold text-sm">
-              <ShieldAlert size={18} className="text-amber-600" />
+              <ShieldAlert size={17} className="text-amber-600 shrink-0" />
               <span>Identificação do Entregador Necessária</span>
             </div>
             <p className="text-xs text-amber-800 leading-relaxed">
-              Para visualizar seu itinerário e histórico de entregas do turno, selecione seu nome de entregador abaixo ou use o link individual do WhatsApp.
+              Para visualizar seu itinerário e histórico de entregas do turno, selecione seu nome de entregador abaixo ou utilize seu link de WhatsApp.
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <select
@@ -607,7 +667,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
         {/* Global Feedback Banner */}
         {feedbackMessage && (
           <div
-            className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between shadow-xs transition-all ${
+            className={`p-3 rounded-2xl border text-xs font-bold flex items-center justify-between shadow-xs transition-all ${
               feedbackMessage.type === 'success'
                 ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
                 : feedbackMessage.type === 'info'
@@ -616,132 +676,112 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
             }`}
           >
             <div className="flex items-center gap-2">
-              {feedbackMessage.type === 'success' && <CheckCircle2 size={16} className="text-emerald-600" />}
-              {feedbackMessage.type === 'info' && <Sparkles size={16} className="text-blue-600" />}
-              {feedbackMessage.type === 'error' && <AlertTriangle size={16} className="text-red-600" />}
+              {feedbackMessage.type === 'success' && <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />}
+              {feedbackMessage.type === 'info' && <Sparkles size={16} className="text-blue-600 shrink-0" />}
+              {feedbackMessage.type === 'error' && <AlertTriangle size={16} className="text-red-600 shrink-0" />}
               <span>{feedbackMessage.text}</span>
             </div>
-            <button onClick={() => setFeedbackMessage(null)} className="p-1 hover:opacity-75">
+            <button onClick={() => setFeedbackMessage(null)} className="p-1 hover:opacity-75 cursor-pointer">
               <X size={14} />
             </button>
           </div>
         )}
 
-        {/* Navigation Tabs (Itinerário & Histórico do Turno) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-3">
+        {/* Barra de Ações Rápida para Celular: Ler QR Code, Localizador e Lupa Colapsada */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white p-3 rounded-2xl border border-stone-200 shadow-2xs">
           <div className="flex items-center gap-2">
+            {/* Botão Câmera Ler QR Code */}
             <button
-              onClick={() => setActiveTab('itinerario')}
-              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                activeTab === 'itinerario'
-                  ? 'bg-stone-900 text-white shadow-sm'
-                  : 'bg-white text-stone-600 hover:bg-stone-100 border border-stone-200'
-              }`}
+              onClick={startCamera}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95 shrink-0"
+              title="Apontar a câmera para o QR Code do ticket de entrega"
             >
-              <Bike size={16} />
-              <span>Itinerário de Entregas</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                activeTab === 'itinerario' ? 'bg-amber-500 text-white' : 'bg-stone-200 text-stone-700'
-              }`}>
-                {sortedActiveOrders.length}
-              </span>
+              <Camera size={15} className="text-amber-400 shrink-0" />
+              <span>Ler QR Code</span>
             </button>
 
-            <button
-              onClick={() => setActiveTab('historico')}
-              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                activeTab === 'historico'
-                  ? 'bg-[#D94B2B] text-white shadow-sm'
-                  : 'bg-white text-stone-600 hover:bg-stone-100 border border-stone-200'
-              }`}
-            >
-              <Clock size={16} />
-              <span>Histórico do Turno</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                activeUnpaidShiftOrders.length > 0
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-stone-200 text-stone-700'
-              }`}>
-                {completedShiftOrders.length}
-              </span>
-              {activeUnpaidShiftOrders.length > 0 && (
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" title="Entregas ativas aguardando acerto" />
-              )}
-            </button>
-          </div>
-
-          {/* Quick Actions for Driver: Digitar Código ou Scanear */}
-          <div className="flex items-center gap-2">
+            {/* Botão Digitar Localizador */}
             <button
               onClick={() => {
                 setManualCodeInput('');
                 setIsManualInputModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold transition-colors border border-stone-300 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold transition-colors border border-stone-300 cursor-pointer active:scale-95 shrink-0"
               title="Digitar código localizador de 8 dígitos impresso no ticket"
             >
-              <KeyRound size={15} className="text-amber-600" />
-              <span>Digitar Localizador (8 Dígitos)</span>
+              <KeyRound size={15} className="text-amber-600 shrink-0" />
+              <span>Localizador</span>
             </button>
+          </div>
 
-            <button
-              onClick={startCamera}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer"
-              title="Apontar a câmera para o QR Code do ticket de entrega"
-            >
-              <Camera size={15} className="text-amber-400" />
-              <span>Escanear QR Code</span>
-            </button>
+          <div className="flex items-center gap-2">
+            {/* Lupa colapsada para busca */}
+            {isSearchExpanded ? (
+              <div className="relative flex items-center animate-in fade-in duration-150">
+                <input
+                  type="text"
+                  autoFocus
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Localizador, pedido, cliente..."
+                  className="pl-8 pr-7 py-1.5 text-xs rounded-xl border border-stone-300 bg-stone-50 focus:bg-white text-stone-900 w-44 sm:w-60 focus:outline-hidden focus:border-[#D94B2B]"
+                />
+                <Search size={14} className="absolute left-2.5 text-stone-400 pointer-events-none" />
+                <button
+                  onClick={() => {
+                    setSearchTerm('');
+                    setIsSearchExpanded(false);
+                  }}
+                  className="absolute right-2 text-stone-400 hover:text-stone-700 p-0.5 cursor-pointer"
+                  title="Fechar busca"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setIsSearchExpanded(true)}
+                className={`p-2 rounded-xl border transition-all cursor-pointer ${
+                  searchTerm
+                    ? 'bg-amber-100 border-amber-300 text-amber-900'
+                    : 'bg-stone-100 hover:bg-stone-200 text-stone-700 border-stone-300'
+                }`}
+                title="Pesquisar pedidos por localizador, cliente ou rua"
+              >
+                <Search size={15} />
+              </button>
+            )}
+
+            {/* Filtro ativo de escaneamento se houver */}
+            {scanResult && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-100 text-amber-950 text-[11px] font-bold border border-amber-300">
+                <span>Cód: {scanResult}</span>
+                <button onClick={() => setScanResult(null)} className="hover:opacity-75 cursor-pointer">
+                  <X size={12} />
+                </button>
+              </div>
+            )}
+
+            {/* Troca de entregador se não estiver travado por token */}
+            {!isLockedByToken && drivers.length > 1 && (
+              <select
+                value={selectedDriverId}
+                onChange={(e) => setSelectedDriverId(e.target.value)}
+                className="px-2.5 py-1.5 text-xs rounded-xl border border-stone-200 bg-stone-50 text-stone-700 focus:outline-hidden text-[11px]"
+                title="Trocar entregador selecionado"
+              >
+                <option value="all">Todos</option>
+                {drivers.map((d) => (
+                  <option key={d.id} value={d.id}>{d.nome}</option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
 
         {/* Tab 1: ITINERÁRIO & COLETAS */}
         {activeTab === 'itinerario' && (
           <div className="space-y-4">
-            {/* Controls Bar */}
-            <div className="bg-white p-4 md:p-5 rounded-2xl border border-stone-200/80 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-3 flex-1">
-                {/* Search */}
-                <div className="relative flex-1 min-w-[240px]">
-                  <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
-                  <input
-                    type="text"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="Buscar por código localizador (8 dígitos), pedido, cliente ou rua..."
-                    className="w-full pl-10 pr-8 py-2.5 text-xs rounded-xl border border-stone-300 bg-stone-50 focus:bg-white focus:outline-hidden focus:border-[#D94B2B] text-stone-900"
-                  />
-                  {searchTerm && (
-                    <button onClick={() => setSearchTerm('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600">
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-
-                {/* Driver Selector: ONLY visible if NOT locked by token */}
-                {!isLockedByToken && (
-                  <select
-                    value={selectedDriverId}
-                    onChange={(e) => setSelectedDriverId(e.target.value)}
-                    className="px-3.5 py-2.5 text-xs rounded-xl border border-stone-300 bg-stone-50 text-stone-900 focus:outline-hidden focus:border-[#D94B2B]"
-                  >
-                    <option value="all">Todos os Entregadores (Geral)</option>
-                    {drivers.map((d) => (
-                      <option key={d.id} value={d.id}>Entregador: {d.nome}</option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                {scanResult && (
-                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-900 text-xs font-bold border border-amber-300">
-                    <span>Filtro Localizador: {scanResult}</span>
-                    <button onClick={() => setScanResult(null)} className="hover:text-amber-950"><X size={13} /></button>
-                  </div>
-                )}
-              </div>
-            </div>
 
             {/* Orders List Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -794,6 +834,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                   const isMyOrder = order.deliveryDriverId === selectedDriverId;
                   const isUnassigned = !order.deliveryDriverId;
                   const locCode = getOrderCodigoLocalizador(order);
+                  const fixedNum = routeFixedNumberMap.get(order.id) || (idx + 1);
 
                   // Verifica se é pedido concluído que foi para o final da lista até o fim da rota
                   const isDeliveredInRoute = order.status === 'Entregue';
@@ -804,142 +845,248 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                   // É o primeiro pedido da rota pendente?
                   const isFirstInRoute = myPendingIdx === 0;
 
+                  const isExpanded = expandedOrderIds.has(order.id);
+
                   return (
                     <div
                       key={order.id}
-                      className={`bg-white rounded-2xl border transition-all p-5 flex flex-col md:flex-row gap-5 items-start md:items-center justify-between ${
+                      className={`bg-white rounded-xl border transition-all p-3.5 sm:p-4 flex flex-col gap-2.5 ${
                         isDeliveredInRoute
                           ? 'border-emerald-200 bg-emerald-50/20 opacity-85'
                           : isFirstInRoute
-                          ? 'border-blue-400 shadow-md bg-blue-50/15 ring-2 ring-blue-400/20'
+                          ? 'border-blue-400 shadow-sm bg-blue-50/15 ring-2 ring-blue-400/20'
                           : isMyOrder
                           ? 'border-stone-300 shadow-2xs bg-white'
                           : 'border-stone-200 shadow-2xs hover:border-stone-300'
                       }`}
                     >
-                      {/* Left: Route Order & Order Info */}
-                      <div className="flex items-start gap-4 flex-1">
-                        {/* Route Sequence Badge */}
-                        {isDeliveredInRoute ? (
-                          <div className="flex flex-col items-center gap-1 bg-emerald-100/80 p-2.5 rounded-xl border border-emerald-300 shrink-0 text-emerald-900 min-w-[70px]">
-                            <CheckCircle2 size={18} className="text-emerald-700" />
-                            <span className="text-[9px] font-bold tracking-tight">CONCLUÍDO</span>
-                            <span className="text-[9px] text-emerald-700 font-semibold text-center leading-tight">Fim da lista</span>
-                          </div>
-                        ) : isFirstInRoute ? (
-                          <div className="flex flex-col items-center gap-1 bg-blue-600 text-white p-2.5 rounded-xl shadow-xs shrink-0 min-w-[70px]">
-                            <span className="text-[9px] font-bold text-blue-100 tracking-wider">ROTA</span>
-                            <span className="text-lg font-extrabold text-white leading-none">#1</span>
-                            <span className="text-[9px] font-bold uppercase tracking-wider bg-blue-800/80 px-1.5 py-0.5 rounded text-blue-100 mt-0.5">
-                              {order.saiuParaEntrega || order.status === 'Saiu para Entrega' ? 'Na Rua' : 'Atual'}
+                      {/* Top Bar: Rota, Pedido, Localizador e Botões de Atividade */}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        {/* Identificadores: ROTA, PEDIDO, LOCALIZADOR */}
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          {/* Route Sequence Badge com número fixo da rota */}
+                          {isDeliveredInRoute ? (
+                            <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-900 border border-emerald-300 px-2 py-0.5 rounded-lg text-xs font-black shrink-0">
+                              <span>ROTA #{fixedNum}</span>
+                              <span className="text-[9px] font-black uppercase tracking-wider bg-emerald-200/90 text-emerald-900 px-1 py-0.2 rounded">
+                                Concluído
+                              </span>
                             </span>
-                          </div>
-                        ) : myPendingIdx > 0 ? (
-                          <div className="flex flex-col items-center gap-1 bg-stone-100 p-2 rounded-xl border border-stone-200 shrink-0 min-w-[70px]">
-                            <span className="text-[10px] font-bold text-stone-500">ROTA</span>
-                            <span className="text-base font-bold text-stone-900">#{myPendingIdx + 1}</span>
-                            <div className="flex flex-col gap-0.5 pt-1 border-t border-stone-200 w-full">
-                              <button
-                                onClick={() => handleMoveOrder(order.id, 'up')}
-                                disabled={myPendingIdx === 0}
-                                className="p-1 hover:bg-stone-200 rounded text-stone-700 disabled:opacity-30 cursor-pointer"
-                                title="Mover para cima na rota"
-                              >
-                                <ArrowUp size={13} />
-                              </button>
-                              <button
-                                onClick={() => handleMoveOrder(order.id, 'down')}
-                                disabled={myPendingIdx === myPendingOrders.length - 1}
-                                className="p-1 hover:bg-stone-200 rounded text-stone-700 disabled:opacity-30 cursor-pointer"
-                                title="Mover para baixo na rota"
-                              >
-                                <ArrowDown size={13} />
-                              </button>
+                          ) : isFirstInRoute ? (
+                            <span className="inline-flex items-center gap-1 bg-blue-600 text-white px-2 py-0.5 rounded-lg text-xs font-black shadow-xs shrink-0">
+                              <span>ROTA #{fixedNum}</span>
+                              <span className="text-[9px] font-bold uppercase tracking-wider bg-blue-800/80 px-1.5 py-0.2 rounded text-blue-100">
+                                {order.saiuParaEntrega || order.status === 'Saiu para Entrega' ? 'Na Rua' : 'Próxima'}
+                              </span>
+                            </span>
+                          ) : myPendingIdx > 0 ? (
+                            <div className="inline-flex items-center gap-1 bg-stone-100 border border-stone-200 px-2 py-0.5 rounded-lg text-xs font-bold text-stone-800 shrink-0">
+                              <span>ROTA #{fixedNum}</span>
+                              <div className="inline-flex items-center gap-0.5 ml-1">
+                                <button
+                                  onClick={() => handleMoveOrder(order.id, 'up')}
+                                  disabled={myPendingIdx === 0}
+                                  className="p-0.5 hover:bg-stone-200 rounded text-stone-700 disabled:opacity-20 cursor-pointer"
+                                  title="Mover para cima na rota"
+                                >
+                                  <ArrowUp size={11} />
+                                </button>
+                                <button
+                                  onClick={() => handleMoveOrder(order.id, 'down')}
+                                  disabled={myPendingIdx === myPendingOrders.length - 1}
+                                  className="p-0.5 hover:bg-stone-200 rounded text-stone-700 disabled:opacity-20 cursor-pointer"
+                                  title="Mover para baixo na rota"
+                                >
+                                  <ArrowDown size={11} />
+                                </button>
+                              </div>
                             </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 bg-stone-100 border border-stone-200 px-2 py-0.5 rounded-lg text-xs font-bold text-stone-600 shrink-0">
+                              <Package size={12} className="text-stone-500" />
+                              <span>COLETA</span>
+                            </span>
+                          )}
+
+                          {/* Pedido #senha */}
+                          <span className="px-2 py-0.5 rounded-md bg-stone-900 text-white font-serif font-bold text-xs">
+                            Pedido #{order.senha}
+                          </span>
+
+                          {/* Código Localizador */}
+                          <span
+                            className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 font-mono font-bold text-xs flex items-center gap-1"
+                            title="Código localizador de 8 dígitos impresso no ticket"
+                          >
+                            <KeyRound size={11} className="text-amber-700" />
+                            <span>Localizador: {locCode}</span>
+                          </span>
+                        </div>
+
+                        {/* Botões de Atividade (Diminuídos) */}
+                        <div className="flex items-center flex-wrap gap-1.5 shrink-0">
+                          {/* Coletar Pedido (se não atribuído) */}
+                          {isUnassigned && activeDriver && activeDriver.permissaoVerProntos && (
+                            <button
+                              onClick={() => {
+                                assignOrderDriver(order.id, activeDriver.id);
+                                if (order.status !== 'Pronto' && order.status !== 'Saiu para Entrega') {
+                                  updateOrderStatus(order.id, 'Pronto', { prontoCozinha: true });
+                                }
+                                playBeepSound();
+                                setFeedbackMessage({
+                                  type: 'success',
+                                  text: `Pedido #${order.senha} atribuído com sucesso a ${activeDriver.nome}!`,
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                              title="Coletar Pedido"
+                            >
+                              <PlusCircle size={11} />
+                              <span>Coletar</span>
+                            </button>
+                          )}
+
+                          {/* Mapa */}
+                          {order.enderecoEntrega && (
+                            <a
+                              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                                `${order.enderecoEntrega.rua}, ${order.enderecoEntrega.numero} - ${order.enderecoEntrega.bairro}`
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg text-[11px] font-bold transition-colors border border-stone-300 cursor-pointer"
+                              title="Abrir no Google Maps"
+                            >
+                              <MapPin size={11} className="text-red-500" />
+                              <span>Mapa</span>
+                            </a>
+                          )}
+
+                          {/* WhatsApp */}
+                          {order.whatsapp && (
+                            <a
+                              href={`https://wa.me/55${order.whatsapp.replace(/\D/g, '')}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg text-[11px] font-bold transition-colors border border-emerald-300 cursor-pointer"
+                              title="Conversar no WhatsApp"
+                            >
+                              <MessageSquare size={11} className="text-emerald-600" />
+                              <span>WhatsApp</span>
+                            </a>
+                          )}
+
+                          {/* Concluído na rota */}
+                          {isDeliveredInRoute && (
+                            <span className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 text-emerald-800 rounded-lg text-[11px] font-bold border border-emerald-200">
+                              <CheckCircle2 size={12} className="text-emerald-600" />
+                              <span>Entregue</span>
+                            </span>
+                          )}
+
+                          {/* Primeiro da rota pendente */}
+                          {isMyOrder && !isDeliveredInRoute && isFirstInRoute && (
+                            <>
+                              {!order.saiuParaEntrega && order.status !== 'Saiu para Entrega' ? (
+                                <button
+                                  onClick={() => handleMarkOutForDelivery(order.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold shadow-xs cursor-pointer animate-pulse"
+                                  title="Marcar que saiu para entrega"
+                                >
+                                  <Bike size={12} />
+                                  <span>Sair p/ Entrega</span>
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => handleConfirmDelivery(order.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold shadow-xs cursor-pointer"
+                                  title="Confirmar entrega ao cliente"
+                                >
+                                  <CheckCircle2 size={12} />
+                                  <span>Concluir</span>
+                                </button>
+                              )}
+                            </>
+                          )}
+
+                          {/* Pedido pendente subsequente (#2, #3...) */}
+                          {isMyOrder && !isDeliveredInRoute && !isFirstInRoute && (
+                            <>
+                              {order.saiuParaEntrega || order.status === 'Saiu para Entrega' ? (
+                                <button
+                                  onClick={() => handleConfirmDelivery(order.id)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                                  title="Confirmar entrega"
+                                >
+                                  <CheckCircle2 size={11} />
+                                  <span>Concluir</span>
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => handleMarkOutForDelivery(order.id)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 bg-stone-100 hover:bg-blue-50 text-stone-700 hover:text-blue-700 rounded-lg text-[11px] font-bold border border-stone-200 cursor-pointer"
+                                  title="Marcar como saiu para entrega"
+                                >
+                                  <Bike size={11} />
+                                  <span>Sair</span>
+                                </button>
+                              )}
+                            </>
+                          )}
+
+                          {/* Botão de colapsar/expandir detalhes extras */}
+                          <button
+                            onClick={() => toggleOrderExpand(order.id)}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-1 text-[11px] font-medium text-stone-500 hover:text-stone-800 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
+                            title={isExpanded ? 'Ocultar detalhes adicionais' : 'Ver mais detalhes'}
+                          >
+                            <span>{isExpanded ? 'Menos' : 'Detalhes'}</span>
+                            {isExpanded ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Nome do Cliente e Endereço */}
+                      <div className="pt-1 border-t border-stone-100">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-stone-900">
+                          <User size={13} className="text-stone-400 shrink-0" />
+                          <span>{order.cliente}</span>
+                          {order.whatsapp && (
+                            <span className="text-[11px] text-stone-400 font-normal">({order.whatsapp})</span>
+                          )}
+                        </div>
+
+                        {order.enderecoEntrega ? (
+                          <div className="text-xs text-stone-600 flex items-start gap-1.5 mt-0.5 leading-snug">
+                            <MapPin size={13} className="text-[#D94B2B] shrink-0 mt-0.5" />
+                            <span>
+                              {order.enderecoEntrega.rua}, Nº {order.enderecoEntrega.numero} - {order.enderecoEntrega.bairro}
+                              {order.enderecoEntrega.cidade ? `, ${order.enderecoEntrega.cidade}` : ''}
+                              {order.enderecoEntrega.complemento ? ` (${order.enderecoEntrega.complemento})` : ''}
+                            </span>
                           </div>
                         ) : (
-                          <div className="flex flex-col items-center gap-1 bg-stone-100 p-2 rounded-xl border border-stone-200 shrink-0 min-w-[70px]">
-                            <Package size={16} className="text-stone-500" />
-                            <span className="text-[10px] font-bold text-stone-600">COLETA</span>
-                          </div>
+                          <p className="text-[11px] text-stone-400 italic mt-0.5">Sem endereço cadastrado</p>
                         )}
+                      </div>
 
-                        <div className="space-y-1.5 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="px-2.5 py-1 rounded-lg bg-stone-900 text-white font-serif font-bold text-xs">
-                              Pedido #{order.senha}
-                            </span>
-
-                            {/* CÓDIGO LOCALIZADOR EM DESTAQUE */}
-                            <span
-                              className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-950 border border-amber-300 font-mono font-bold text-xs flex items-center gap-1"
-                              title="Código localizador de 8 dígitos impresso no ticket"
-                            >
-                              <KeyRound size={12} className="text-amber-700" />
-                              <span>Localizador: {locCode}</span>
-                            </span>
-
-                            {/* Status do Pedido */}
-                            {isDeliveredInRoute ? (
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                                <CheckCircle2 size={12} className="text-emerald-700" />
-                                <span>Entregue com Sucesso</span>
-                              </span>
-                            ) : order.saiuParaEntrega || order.status === 'Saiu para Entrega' ? (
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-900 border border-blue-300 flex items-center gap-1">
-                                <Bike size={12} className="text-blue-700" />
-                                <span>🛵 Saiu para Entrega</span>
-                              </span>
-                            ) : (
-                              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                order.status === 'Pronto'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : order.status === 'Preparando'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-stone-100 text-stone-700'
-                              }`}>
-                                {order.status === 'Pronto' ? '✓ Pronto para Entrega' : order.status}
-                              </span>
-                            )}
-
-                            {assignedDriver && (
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
-                                Atribuído a: {assignedDriver.nome}
-                              </span>
-                            )}
-                            <span className="text-xs text-stone-400">{order.dataCriacao}</span>
-                          </div>
-
-                          <div>
-                            <h4 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
-                              <User size={14} className="text-stone-400" />
-                              <span>{order.cliente}</span>
-                              {order.whatsapp && <span className="text-xs text-stone-500">({order.whatsapp})</span>}
-                            </h4>
-                            {order.enderecoEntrega ? (
-                              <p className="text-xs text-stone-600 flex items-start gap-1.5 mt-1 leading-relaxed">
-                                <MapPin size={14} className="text-[#D94B2B] shrink-0 mt-0.5" />
-                                <span>
-                                  {order.enderecoEntrega.rua}, Nº {order.enderecoEntrega.numero} - {order.enderecoEntrega.bairro}
-                                  {order.enderecoEntrega.cidade ? `, ${order.enderecoEntrega.cidade}` : ''}
-                                  {order.enderecoEntrega.complemento ? ` (${order.enderecoEntrega.complemento})` : ''}
-                                </span>
-                              </p>
-                            ) : (
-                              <p className="text-xs text-stone-500 italic mt-1">Sem endereço cadastrado</p>
-                            )}
-                          </div>
-
+                      {/* Detalhes Colapsáveis (Itens, Anti-esquecimento, Cobrança, Taxa, Data/Hora) */}
+                      {isExpanded && (
+                        <div className="pt-2 border-t border-dashed border-stone-200 text-xs space-y-2 bg-stone-50/50 -mx-3.5 -mb-3.5 sm:-mx-4 sm:-mb-4 p-3.5 sm:p-4 rounded-b-xl">
                           {/* Anti-esquecimento alert */}
                           {attentionItems.length > 0 && !isDeliveredInRoute && (
-                            <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
-                              <div className="flex items-center gap-1.5 text-xs font-bold text-amber-800">
-                                <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+                            <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
+                              <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-800">
+                                <AlertTriangle size={13} className="text-amber-600 shrink-0" />
                                 <span>⚠️ Conferir itens antes de sair:</span>
                               </div>
-                              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                              <div className="flex flex-wrap gap-1 pt-0.5">
                                 {attentionItems.map((ai, i) => (
-                                  <span key={i} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-amber-200 text-[11px] font-bold text-amber-900">
+                                  <span
+                                    key={i}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-amber-200 text-[10px] font-bold text-amber-900"
+                                  >
                                     <span>{ai.item.quantidade}x</span>
                                     <span>{ai.item.nomeProduto}</span>
                                   </span>
@@ -948,118 +1095,51 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                             </div>
                           )}
 
-                          {/* Taxa do Entregador & Pagamento */}
-                          <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
-                            <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                              Taxa da Corrida: R$ {(order.enderecoEntrega?.taxaEntrega || 0).toFixed(2).replace('.', ',')}
-                            </span>
-                            <span className="text-stone-500">
-                              Cobrança: <strong>{order.formaPagamentoDetalhe || order.metodoPagamento}</strong>
-                              {order.pagamentoPendente && (
-                                <span className="text-amber-700 font-bold ml-1">(Receber na entrega)</span>
-                              )}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Right: Actions & Sequence (Sair p/ Entrega -> Concluir Entrega) */}
-                      <div className="flex flex-col gap-2.5 shrink-0 w-full md:w-auto pt-3 md:pt-0 border-t md:border-t-0 border-stone-100">
-                        {isUnassigned && activeDriver && activeDriver.permissaoVerProntos && (
-                          <button
-                            onClick={() => {
-                              assignOrderDriver(order.id, activeDriver.id);
-                              if (order.status !== 'Pronto' && order.status !== 'Saiu para Entrega') {
-                                updateOrderStatus(order.id, 'Pronto', { prontoCozinha: true });
-                              }
-                              playBeepSound();
-                              setFeedbackMessage({
-                                type: 'success',
-                                text: `Pedido #${order.senha} atribuído com sucesso a ${activeDriver.nome}! Status avançado para PRONTO.`,
-                              });
-                            }}
-                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
-                          >
-                            <PlusCircle size={14} />
-                            <span>Coletar Pedido</span>
-                          </button>
-                        )}
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          {order.enderecoEntrega && (
-                            <a
-                              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                                `${order.enderecoEntrega.rua}, ${order.enderecoEntrega.numero} - ${order.enderecoEntrega.bairro}`
-                              )}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 px-3 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold transition-colors border border-stone-300 cursor-pointer"
-                            >
-                              <MapPin size={13} className="text-red-500" />
-                              <span>Mapa</span>
-                            </a>
-                          )}
-
-                          {/* Se for pedido já concluído nesta rota (está no fim da lista até acabar a rota) */}
-                          {isDeliveredInRoute && (
-                            <div className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-50 text-emerald-800 rounded-xl text-xs font-bold border border-emerald-200">
-                              <CheckCircle2 size={14} className="text-emerald-600" />
-                              <span>✓ Entregue nesta Rota</span>
+                          {/* Itens do Pedido */}
+                          {order.itens && order.itens.length > 0 && (
+                            <div className="space-y-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                                Itens do Pedido:
+                              </span>
+                              <div className="flex flex-wrap gap-1">
+                                {order.itens.map((it, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-stone-200 text-[10px] text-stone-700"
+                                  >
+                                    <span className="font-bold">{it.quantidade}x</span>
+                                    <span>{it.nomeProduto}</span>
+                                  </span>
+                                ))}
+                              </div>
                             </div>
                           )}
 
-                          {/* Se for o PRIMEIRO da rota pendente:
-                              Regra: "No seu portal de entregas os pedidos saneados devem ficar com botão sair /p entrega no primeiro da sua rota depois sim o botão concluir entrega." */}
-                          {isMyOrder && !isDeliveredInRoute && isFirstInRoute && (
-                            <>
-                              {!order.saiuParaEntrega && order.status !== 'Saiu para Entrega' ? (
-                                <button
-                                  onClick={() => handleMarkOutForDelivery(order.id)}
-                                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer animate-pulse"
-                                  title="Marcar que saiu para realizar esta entrega"
-                                >
-                                  <Bike size={16} />
-                                  <span>Sair p/ Entrega</span>
-                                </button>
-                              ) : (
-                                <button
-                                  onClick={() => handleConfirmDelivery(order.id)}
-                                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer"
-                                  title="Confirmar entrega do pedido ao cliente"
-                                >
-                                  <CheckCircle2 size={16} />
-                                  <span>Concluir Entrega</span>
-                                </button>
-                              )}
-                            </>
-                          )}
+                          {/* Taxa do Entregador & Cobrança & Horário */}
+                          <div className="flex flex-wrap items-center gap-2.5 pt-1 text-xs">
+                            {/* Taxa da Corrida: visível se configurada pelo operador ou se já entregue */}
+                            {(showTaxaDuringDelivery || isDeliveredInRoute) && (
+                              <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 text-[11px]">
+                                Taxa da Corrida: R$ {(order.enderecoEntrega?.taxaEntrega || 0).toFixed(2).replace('.', ',')}
+                              </span>
+                            )}
 
-                          {/* Se for um pedido pendente subsequente (#2, #3, etc.) na rota */}
-                          {isMyOrder && !isDeliveredInRoute && !isFirstInRoute && (
-                            <>
-                              {order.saiuParaEntrega || order.status === 'Saiu para Entrega' ? (
-                                <button
-                                  onClick={() => handleConfirmDelivery(order.id)}
-                                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all shadow-2xs cursor-pointer"
-                                  title="Confirmar entrega deste pedido"
-                                >
-                                  <CheckCircle2 size={14} />
-                                  <span>Concluir Entrega</span>
-                                </button>
-                              ) : (
-                                <button
-                                  onClick={() => handleMarkOutForDelivery(order.id)}
-                                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-stone-100 hover:bg-blue-50 text-stone-700 hover:text-blue-700 rounded-xl text-xs font-semibold transition-colors border border-stone-200 cursor-pointer"
-                                  title="Marcar este pedido também como saiu para entrega"
-                                >
-                                  <Bike size={13} />
-                                  <span>Sair p/ Entrega</span>
-                                </button>
+                            <span className="text-stone-600 text-[11px]">
+                              Cobrança: <strong>{order.formaPagamentoDetalhe || order.metodoPagamento}</strong>
+                              {order.pagamentoPendente && (
+                                <span className="text-amber-700 font-bold ml-1 bg-amber-50 px-1 py-0.5 rounded border border-amber-200 text-[10px]">
+                                  Receber na entrega
+                                </span>
                               )}
-                            </>
-                          )}
+                            </span>
+
+                            <span className="text-[10px] text-stone-400 flex items-center gap-1 ml-auto">
+                              <Clock size={10} className="text-stone-400" />
+                              <span>{order.dataCriacao}</span>
+                            </span>
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   );
                 })}
