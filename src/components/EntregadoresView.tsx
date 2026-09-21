@@ -36,6 +36,7 @@ import {
   Navigation,
   Printer,
   Truck,
+  Loader2,
 } from 'lucide-react';
 
 export const EntregadoresView: React.FC = () => {
@@ -48,6 +49,7 @@ export const EntregadoresView: React.FC = () => {
   // Interactive Route and Order Collapses (Solicitado: "ao clicar no entregador descolapse a rota que ele esta fazendo no momento e ao clicar em um pedido descolapse o pedido tudo na mesma tela")
   const [expandedDriverId, setExpandedDriverId] = useState<string | null>(null);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+  const [sendingWaDriverId, setSendingWaDriverId] = useState<string | null>(null);
   const [driverRouteTab, setDriverRouteTab] = useState<Record<string, 'todas' | 'ativas' | 'concluidas'>>({});
 
   const toggleExpandDriver = (driverId: string, e?: React.MouseEvent) => {
@@ -270,16 +272,75 @@ export const EntregadoresView: React.FC = () => {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
-  const handleSendWhatsApp = (driver: DeliveryDriver) => {
+  const handleSendWhatsApp = async (driver: DeliveryDriver) => {
     const link = `${globalEntregadorUrl}&driverToken=${driver.token}`;
     const cleanPhone = driver.telefone.replace(/\D/g, '');
-    const message = encodeURIComponent(
-      `Olá ${driver.nome}! 🛵💨\nAqui está o seu link seguro de acesso direto e exclusivo (sem senha) para coletar e realizar entregas na ${settings.nomeLoja || 'Loja'}:\n\n${link}\n\nAbra este link no celular para gerenciar seu itinerário e ver suas entregas!`
-    );
+    const rawMessage = `Olá ${driver.nome}! 🛵💨\nAqui está o seu link seguro de acesso direto e exclusivo (sem senha) para coletar e realizar entregas na ${settings.nomeLoja || 'Loja'}:\n\n${link}\n\nAbra este link no celular para gerenciar seu itinerário e ver suas entregas!`;
+    const encodedMessage = encodeURIComponent(rawMessage);
     const waUrl = cleanPhone
-      ? `https://api.whatsapp.com/send?phone=55${cleanPhone}&text=${message}`
-      : `https://api.whatsapp.com/send?text=${message}`;
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
+      ? `https://api.whatsapp.com/send?phone=55${cleanPhone}&text=${encodedMessage}`
+      : `https://api.whatsapp.com/send?text=${encodedMessage}`;
+
+    // Se o entregador não tem telefone válido cadastrado, mantém o padrão abrindo o WhatsApp
+    if (!cleanPhone) {
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+      showToast('info', 'WhatsApp aberto (entregador sem telefone cadastrado).');
+      return;
+    }
+
+    try {
+      setSendingWaDriverId(driver.id);
+
+      // 1. Verifica se a Conexão Direta WhatsApp (QR Code) está ativa
+      let isConnected = false;
+      try {
+        const statusRes = await fetch('/api/whatsapp/session/status');
+        if (statusRes.ok) {
+          const statusData = await statusRes.json();
+          if (statusData.status === 'connected') {
+            isConnected = true;
+          }
+        }
+      } catch (checkErr) {
+        console.warn('Erro ao verificar status da sessão WhatsApp:', checkErr);
+      }
+
+      // 2. Se a Conexão Direta NÃO tiver sido feita: mantém do jeito que está (abre o WhatsApp)
+      if (!isConnected) {
+        window.open(waUrl, '_blank', 'noopener,noreferrer');
+        showToast('info', 'WhatsApp aberto para envio do link.');
+        return;
+      }
+
+      // 3. Se a Conexão Direta JÁ tiver sido feita: envia diretamente para o número cadastrado do entregador
+      const sendRes = await fetch('/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: cleanPhone,
+          message: rawMessage,
+        }),
+      });
+
+      const sendData = await sendRes.json();
+
+      if (sendData.success && sendData.method === 'baileys') {
+        showToast('success', `Link enviado diretamente para o WhatsApp de ${driver.nome}!`);
+      } else if (sendData.waLink) {
+        // Fallback se a conexão oscilou no envio
+        window.open(sendData.waLink, '_blank', 'noopener,noreferrer');
+        showToast('info', 'WhatsApp aberto para envio do link.');
+      } else {
+        window.open(waUrl, '_blank', 'noopener,noreferrer');
+        showToast('info', 'WhatsApp aberto para envio do link.');
+      }
+    } catch (err) {
+      console.error('Erro ao enviar mensagem via WhatsApp:', err);
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+      showToast('info', 'WhatsApp aberto para envio do link.');
+    } finally {
+      setSendingWaDriverId(null);
+    }
   };
 
   const handleRegenerateGlobalToken = () => {
@@ -1013,15 +1074,25 @@ export const EntregadoresView: React.FC = () => {
                           </button>
                           <button
                             type="button"
+                            disabled={sendingWaDriverId === driver.id}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleSendWhatsApp(driver);
                             }}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
                             title="Enviar link exclusivo via WhatsApp"
                           >
-                            <MessageSquare size={14} />
-                            <span>WhatsApp Link</span>
+                            {sendingWaDriverId === driver.id ? (
+                              <>
+                                <Loader2 size={14} className="animate-spin" />
+                                <span>Enviando...</span>
+                              </>
+                            ) : (
+                              <>
+                                <MessageSquare size={14} />
+                                <span>WhatsApp Link</span>
+                              </>
+                            )}
                           </button>
                           <button
                             type="button"

@@ -380,15 +380,12 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
       });
     } else {
       // Concluiu todos os pedidos da rota!
-      // Regra: "concluiu todos vai para o historico do turno do entregador"
+      // Solicitado: ao concluir o itinerário, não mudar a página, permanecer na tela do itinerário
       setFeedbackMessage({
         type: 'success',
-        text: `🎉 Toda a rota foi concluída com sucesso! Todas as entregas foram enviadas para o Histórico do Turno.`,
+        text: `🎉 Toda a rota foi concluída com sucesso! Todas as entregas deste itinerário foram finalizadas.`,
       });
-      setTimeout(() => {
-        setRouteCompletedOrderIds([]);
-        setActiveTab('historico');
-      }, 900);
+      // Mantém na tela do itinerário (não altera para 'historico')
     }
   };
 
@@ -396,6 +393,11 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
   const executeAggregateOrder = useCallback((targetOrder: Order) => {
     if (!activeDriver) return;
     const locCode = getOrderCodigoLocalizador(targetOrder);
+
+    // Se o itinerário anterior estava 100% concluído, inicia uma nova rota limpa
+    if (myPendingOrders.length === 0 && routeCompletedOrderIds.length > 0) {
+      setRouteCompletedOrderIds([]);
+    }
 
     // Agrega o pedido ao portal deste entregador e vincula para ser entregue
     assignOrderDriver(targetOrder.id, activeDriver.id);
@@ -508,10 +510,9 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
     if (targetOrder.status === 'Entregue') {
       if (activeDriver && targetOrder.deliveryDriverId === activeDriver.id) {
         playBeepSound();
-        setActiveTab('historico');
         setFeedbackMessage({
           type: 'info',
-          text: `Pedido ${formatOrderNumber(targetOrder.senha)} já foi entregue por você neste turno! Detalhes disponíveis no Histórico do Turno.`,
+          text: `Pedido ${formatOrderNumber(targetOrder.senha)} já foi entregue por você neste turno!`,
         });
       } else {
         setFeedbackMessage({
@@ -916,6 +917,41 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
               </div>
             ) : (
               <div className="space-y-3">
+                {/* Banner de Itinerário Concluído (permanece na tela de itinerário) */}
+                {myPendingOrders.length === 0 && myCompletedInRoute.length > 0 && (
+                  <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2.5 bg-emerald-600 text-white rounded-xl shadow-xs shrink-0">
+                        <CheckCircle2 size={20} />
+                      </div>
+                      <div>
+                        <h4 className="text-xs sm:text-sm font-bold text-emerald-950">Itinerário Concluído com Sucesso!</h4>
+                        <p className="text-[11px] sm:text-xs text-emerald-800 mt-0.5">
+                          Todas as {myCompletedInRoute.length} {myCompletedInRoute.length === 1 ? 'entrega deste itinerário foi finalizada' : 'entregas deste itinerário foram finalizadas'}.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 self-end sm:self-center">
+                      <button
+                        type="button"
+                        onClick={() => setRouteCompletedOrderIds([])}
+                        className="px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                        title="Limpar pedidos concluídos para iniciar uma nova rota"
+                      >
+                        Nova Rota / Limpar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('historico')}
+                        className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                        title="Ver histórico e fechamento financeiro do turno"
+                      >
+                        Ver Histórico
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Banner de Conferência de Saída da Rota (se alerta ligado e houver maquininha ou troco) */}
                 {isPaymentAlertActive && activeDriver && (hasCardMachineInRoute || trocoOrdersInRoute.length > 0) && (
                   <div className="bg-gradient-to-r from-amber-50 to-orange-50/90 border border-amber-300/80 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
