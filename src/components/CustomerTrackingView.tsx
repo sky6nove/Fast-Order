@@ -22,9 +22,12 @@ import {
   Send,
   RefreshCw,
   X,
-  AlertTriangle
+  AlertTriangle,
+  Building2,
+  Loader2
 } from 'lucide-react';
 import { Order, PaymentMethod } from '../types';
+import { formatOrderNumber } from '../utils/orderUtils';
 
 interface CustomerTrackingViewProps {
   token: string;
@@ -39,10 +42,64 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
     sendOrderChatMessage, 
     requestOrderCancellation,
     cancelOrderByCustomerDirectly,
-    playCallSound 
+    playCallSound,
+    syncOrderDirectly
   } = useStore();
 
-  const order = orders.find((o) => o.trackingToken === token || o.id === token);
+  const [remoteOrder, setRemoteOrder] = useState<Order | null>(null);
+  const [isSearchingBackend, setIsSearchingBackend] = useState(true);
+
+  const cleanToken = useMemo(() => (token || '').replace(/^#/, '').trim(), [token]);
+
+  const order = useMemo(() => {
+    if (!token) return null;
+    const found = orders.find((o) => {
+      if (!o) return false;
+      if (o.trackingToken && o.trackingToken === token) return true;
+      if (o.id && o.id === token) return true;
+      if (o.senha && (o.senha === token || o.senha === `#${cleanToken}` || String(o.senha).replace(/^#/, '') === cleanToken)) return true;
+      if (o.codigoLocalizador && o.codigoLocalizador.toUpperCase() === token.toUpperCase()) return true;
+      return false;
+    });
+    return found || remoteOrder;
+  }, [orders, token, cleanToken, remoteOrder]);
+
+  // If order is not found in memory, eagerly query backend /api/orders/track/:token
+  useEffect(() => {
+    let isMounted = true;
+    if (order) {
+      setIsSearchingBackend(false);
+      return;
+    }
+
+    if (!token) {
+      setIsSearchingBackend(false);
+      return;
+    }
+
+    setIsSearchingBackend(true);
+    fetch(`/api/orders/track/${encodeURIComponent(token)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!isMounted) return;
+        if (data && data.success && data.order) {
+          setRemoteOrder(data.order);
+          syncOrderDirectly(data.order);
+        }
+      })
+      .catch((err) => {
+        console.warn('Erro ao consultar pedido no backend:', err);
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsSearchingBackend(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [order, token, syncOrderDirectly]);
 
   // States for PIX Modal & Payment Switch
   const [showPixModal, setShowPixModal] = useState(false);
@@ -54,8 +111,9 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
 
   // States for Change Payment Modal
   const [showChangePaymentModal, setShowChangePaymentModal] = useState(false);
-  const [newPaymentMethod, setNewPaymentMethod] = useState<'PIX' | 'Dinheiro' | 'CartaoCredito' | 'CartaoDebito'>('Dinheiro');
+  const [newPaymentMethod, setNewPaymentMethod] = useState<'PIX' | 'PixTransferencia' | 'Dinheiro' | 'CartaoCredito' | 'CartaoDebito'>('Dinheiro');
   const [newTrocoPara, setNewTrocoPara] = useState<string>('');
+  const [copiedPixTransferChave, setCopiedPixTransferChave] = useState(false);
 
   // States for Cancellation Request & Chat Modal
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -142,6 +200,32 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
     });
   };
 
+  const handleCopyPixTransferChave = (chave: string) => {
+    if (!chave) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(chave).catch(() => {});
+    }
+    setCopiedPixTransferChave(true);
+    setTimeout(() => setCopiedPixTransferChave(false), 2500);
+  };
+
+  const handleSendWhatsAppProof = () => {
+    if (!order) return;
+    const rawNumber = settings.whatsappNotificationNumber || settings.telefoneLoja || '';
+    const cleanNumber = rawNumber.replace(/\D/g, '');
+    let msg = `*COMPROVANTE DE PAGAMENTO PIX TRANSFERÊNCIA*\n\n`;
+    msg += `*Pedido:* ${formatOrderNumber(order.senha)}\n`;
+    msg += `*Cliente:* ${order.cliente}\n`;
+    msg += `*Valor:* R$ ${order.total.toFixed(2).replace('.', ',')}\n\n`;
+    msg += `Olá, realizei a transferência PIX para a conta da loja e estou enviando o comprovante em anexo para conferência manual e liberação do meu pedido!\n\n`;
+    msg += `Acompanhar pedido: ${window.location.href}`;
+    const encoded = encodeURIComponent(msg);
+    const targetUrl = cleanNumber.length >= 10
+      ? `https://wa.me/55${cleanNumber.startsWith('55') ? cleanNumber.slice(2) : cleanNumber}?text=${encoded}`
+      : `https://wa.me/?text=${encoded}`;
+    window.open(targetUrl, '_blank');
+  };
+
   useEffect(() => {
     if (!showPixModal || !order || order.status !== 'Aguardando Pagamento') return;
 
@@ -192,6 +276,9 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
     if (newPaymentMethod === 'PIX') {
       novoMetodo = 'PIX';
       novaFormaDetalhe = 'PIX Online (Aguardando Pagamento)';
+    } else if (newPaymentMethod === 'PixTransferencia') {
+      novoMetodo = 'PIX';
+      novaFormaDetalhe = 'Pagamento PIX Transferência';
     } else if (newPaymentMethod === 'Dinheiro') {
       novoMetodo = 'Caixa';
       novoTroco = newTrocoPara.trim() ? newTrocoPara.trim() : undefined;
@@ -206,8 +293,13 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
       novaFormaDetalhe = 'Cartão de Débito (Maquininha na Entrega/Balcão)';
     }
 
-    // NUNCA pular o aceite do PDV forçando para 'Preparando'. Se estava em Aguardando Pagamento, permanece.
-    const novoStatus = order.status;
+    // Se trocou para PIX Online ou PIX Transferência, status é 'Aguardando Pagamento'. Se trocou para Dinheiro/Cartão na entrega, libera como 'Pago' com isPendente=true
+    let novoStatus = order.status;
+    if (newPaymentMethod === 'PIX' || newPaymentMethod === 'PixTransferencia') {
+      novoStatus = 'Aguardando Pagamento';
+    } else if (order.status === 'Aguardando Pagamento') {
+      novoStatus = 'Pago';
+    }
 
     const trocaInfo = {
       formaAntiga: order.formaPagamentoDetalhe || order.metodoPagamento,
@@ -322,9 +414,38 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
   };
 
   const currentStep = order ? getStatusStep(order) : 0;
+
+  const isPixTransferencia = Boolean(
+    order?.formaPagamentoDetalhe?.toLowerCase().includes('transferência') ||
+    order?.formaPagamentoDetalhe?.toLowerCase().includes('transferencia') ||
+    order?.formaPagamentoDetalhe === 'Pagamento PIX Transferência' ||
+    Boolean(order?.pixTransferenciaInfo)
+  );
+
+  const isPixOnlineOrder = Boolean(
+    !isPixTransferencia && (
+      order?.metodoPagamento === 'PIX' ||
+      (order?.formaPagamentoDetalhe && /pix/i.test(order.formaPagamentoDetalhe))
+    )
+  );
+
+  const isPixOrder = isPixOnlineOrder || isPixTransferencia;
+
+  const isPixTransferenciaPending =
+    !isOrderCancelled &&
+    isPixTransferencia &&
+    (order?.status === 'Aguardando Pagamento' || order?.pagamentoPendente === true);
+
   const isPixPending =
     !isOrderCancelled &&
-    (order?.status === 'Aguardando Pagamento' || (order?.metodoPagamento === 'PIX' && order?.pagamentoPendente));
+    isPixOnlineOrder &&
+    (order?.status === 'Aguardando Pagamento' || order?.pagamentoPendente === true);
+
+  const isDeliveryPayPending =
+    !isOrderCancelled &&
+    !isPixOnlineOrder &&
+    !isPixTransferencia &&
+    Boolean(order?.pagamentoPendente);
 
   const displayPaymentDetail = useMemo(() => {
     if (!order) return '';
@@ -372,22 +493,34 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
       {/* Main Content Container */}
       <div className="flex-1 max-w-2xl w-full mx-auto p-4 sm:p-6 -mt-4 z-20 space-y-6">
         {!order ? (
-          <div className="bg-white rounded-2xl p-8 shadow-sm border border-stone-200 text-center space-y-4">
-            <div className="w-16 h-16 bg-amber-500/10 text-amber-600 rounded-full flex items-center justify-center mx-auto border border-amber-500/20">
-              <AlertCircle size={32} />
+          isSearchingBackend ? (
+            <div className="bg-white rounded-2xl p-10 shadow-sm border border-stone-200 text-center space-y-4">
+              <div className="w-14 h-14 bg-stone-100 text-[#D94B2B] rounded-full flex items-center justify-center mx-auto">
+                <Loader2 size={28} className="animate-spin" />
+              </div>
+              <h2 className="text-base font-serif font-bold text-stone-900">Localizando seu pedido...</h2>
+              <p className="text-xs text-stone-500 max-w-xs mx-auto">
+                Consultando o status em tempo real. Só um instante...
+              </p>
             </div>
-            <h2 className="text-lg font-serif font-bold text-stone-900">Pedido não encontrado</h2>
-            <p className="text-xs text-stone-600 max-w-sm mx-auto leading-relaxed">
-              O link de acompanhamento pode ter expirado ou o código do pedido é inválido. Verifique o link enviado no seu WhatsApp.
-            </p>
-            <a 
-              href={window.location.origin}
-              className="inline-flex items-center gap-2 bg-[#D94B2B] hover:bg-[#b83b1e] text-white px-5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-md"
-            >
-              <span>Voltar ao Início</span>
-              <ArrowRight size={14} />
-            </a>
-          </div>
+          ) : (
+            <div className="bg-white rounded-2xl p-8 shadow-sm border border-stone-200 text-center space-y-4">
+              <div className="w-16 h-16 bg-amber-500/10 text-amber-600 rounded-full flex items-center justify-center mx-auto border border-amber-500/20">
+                <AlertCircle size={32} />
+              </div>
+              <h2 className="text-lg font-serif font-bold text-stone-900">Pedido não encontrado</h2>
+              <p className="text-xs text-stone-600 max-w-sm mx-auto leading-relaxed">
+                O link de acompanhamento pode ter expirado ou o código do pedido é inválido. Verifique o link enviado no seu WhatsApp.
+              </p>
+              <a 
+                href={window.location.origin}
+                className="inline-flex items-center gap-2 bg-[#D94B2B] hover:bg-[#b83b1e] text-white px-5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-md"
+              >
+                <span>Voltar ao Início</span>
+                <ArrowRight size={14} />
+              </a>
+            </div>
+          )
         ) : (
           <>
             {/* Status Card */}
@@ -395,7 +528,7 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-4">
                 <div>
                   <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider">Número do Pedido</span>
-                  <h2 className="text-2xl font-serif font-bold text-stone-900">#{order.senha}</h2>
+                  <h2 className="text-2xl font-serif font-bold text-stone-900">{formatOrderNumber(order.senha)}</h2>
                 </div>
                 <div className="text-right">
                   <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider block">Status Atual</span>
@@ -409,19 +542,27 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                       ? 'Em Preparo'
                       : isDelivering
                       ? 'Saiu para Entrega'
+                      : (order.status === 'Aguardando Pagamento' && isPixTransferencia)
+                      ? 'Aguardando Transferência'
+                      : (order.status === 'Aguardando Pagamento' && !isPixOrder)
+                      ? 'Recebido'
                       : order.status;
 
                     return (
                       <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold mt-1 ${
                         isOrderCancelled ? 'bg-red-50 text-red-700 border border-red-200' :
                         order.status === 'Entregue' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                        order.status === 'Aguardando Pagamento' ? 'bg-amber-50 text-amber-800 border border-amber-300' :
+                        (order.status === 'Aguardando Pagamento' && isPixTransferencia) ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' :
+                        (order.status === 'Aguardando Pagamento' && isPixOnlineOrder) ? 'bg-amber-50 text-amber-800 border border-amber-300' :
+                        (order.status === 'Aguardando Pagamento' && !isPixOrder) || order.status === 'Pago' ? 'bg-emerald-50 text-emerald-800 border border-emerald-300' :
                         isDelivering || order.status === 'Pronto' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
                         'bg-stone-100 text-stone-700 border border-stone-200'
                       }`}>
                         {isOrderCancelled && <XCircle size={13} />}
                         {!isOrderCancelled && order.status === 'Entregue' && <CheckCircle2 size={13} />}
-                        {!isOrderCancelled && order.status === 'Aguardando Pagamento' && <Clock size={13} className="text-amber-600" />}
+                        {!isOrderCancelled && order.status === 'Aguardando Pagamento' && isPixTransferencia && <Building2 size={13} className="text-emerald-700" />}
+                        {!isOrderCancelled && order.status === 'Aguardando Pagamento' && isPixOnlineOrder && <Clock size={13} className="text-amber-600" />}
+                        {!isOrderCancelled && ((order.status === 'Aguardando Pagamento' && !isPixOrder) || order.status === 'Pago') && <CheckCircle2 size={13} className="text-emerald-600" />}
                         {!isOrderCancelled && order.status === 'Pronto' && !isDeliveryNotOutYet && <ChefHat size={13} />}
                         {!isOrderCancelled && isDelivering && <Bike size={13} />}
                         {!isOrderCancelled && (order.status === 'Preparando' || isDeliveryNotOutYet) && <Clock size={13} />}
@@ -431,6 +572,120 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                   })()}
                 </div>
               </div>
+
+              {/* Status Notice for PIX Transferência Manual */}
+              {isPixTransferencia && !isOrderCancelled && (
+                isPixTransferenciaPending ? (
+                  <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-4 text-emerald-950 text-xs space-y-3 shadow-2xs">
+                    <div className="flex items-start gap-2.5">
+                      <div className="p-2 bg-emerald-600 text-white rounded-xl shrink-0 mt-0.5 shadow-2xs">
+                        <Building2 size={18} />
+                      </div>
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between flex-wrap gap-1">
+                          <span className="font-bold block text-sm text-emerald-950">
+                            Dados para Transferência PIX
+                          </span>
+                          <span className="text-[10px] font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-300">
+                            Aguardando Aprovação Manual
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-emerald-900 block mt-1">
+                          Efetue a transferência no aplicativo do seu banco com os dados abaixo. O operador da loja conferirá o comprovante e marcará seu pedido como pago no sistema.
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="bg-white p-3.5 rounded-xl border border-emerald-200 space-y-2.5 text-xs">
+                      <div className="flex justify-between items-center pb-2 border-b border-stone-100">
+                        <span className="text-stone-500 font-medium">Valor exato da transferência:</span>
+                        <span className="text-base font-extrabold text-emerald-800 font-mono">
+                          R$ {order.total.toFixed(2).replace('.', ',')}
+                        </span>
+                      </div>
+
+                      {/* Chave PIX */}
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-bold text-stone-600 block uppercase tracking-wider">
+                          Chave PIX da Loja:
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 bg-stone-50 p-2.5 rounded-lg border border-stone-200 font-mono text-xs font-bold text-stone-900 break-all select-all">
+                            {order.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || 'Consulte a loja'}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyPixTransferChave(order.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || '')}
+                            className={`px-3 py-2.5 rounded-lg font-bold text-xs flex items-center gap-1.5 transition-all shadow-2xs shrink-0 cursor-pointer ${
+                              copiedPixTransferChave
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-stone-900 hover:bg-stone-800 text-white'
+                            }`}
+                          >
+                            {copiedPixTransferChave ? <Check size={14} /> : <Copy size={14} />}
+                            <span>{copiedPixTransferChave ? 'Copiado!' : 'Copiar Chave'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Favorecido e Banco */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-stone-100 text-[11px]">
+                        <div>
+                          <span className="text-stone-500 block font-medium">Nome do Favorecido:</span>
+                          <strong className="text-stone-900 font-bold block">
+                            {order.pixTransferenciaInfo?.nome || settings.pixTransferenciaNome || settings.nomeLoja}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-stone-500 block font-medium">Banco / Instituição:</span>
+                          <strong className="text-stone-900 font-bold block">
+                            {order.pixTransferenciaInfo?.banco || settings.pixTransferenciaBanco || 'Informado pela loja'}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-amber-950 text-xs flex items-start gap-2">
+                      <AlertCircle size={15} className="text-amber-700 shrink-0 mt-0.5" />
+                      <div className="text-[11px] leading-snug">
+                        Após realizar o PIX no app do seu banco, envie o comprovante para o WhatsApp da loja para que o operador faça a conferência e libere o pedido.
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-emerald-200">
+                      <button
+                        type="button"
+                        onClick={handleSendWhatsAppProof}
+                        className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <MessageCircle size={15} />
+                        <span>Enviar Comprovante pelo WhatsApp</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowChangePaymentModal(true)}
+                        className="px-3.5 py-2 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 font-bold text-xs rounded-xl shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw size={14} />
+                        <span>Trocar Forma de Pagamento</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-3.5 text-emerald-950 text-xs flex items-start gap-2.5">
+                    <CheckCircle2 size={18} className="text-emerald-700 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold block text-sm text-emerald-950">
+                        Transferência PIX Confirmada pelo Operador!
+                      </span>
+                      <span className="text-[11px] text-emerald-800 block mt-0.5">
+                        O operador da loja conferiu o comprovante de R$ {order.total.toFixed(2).replace('.', ',')} e marcou seu pedido como pago.
+                      </span>
+                    </div>
+                  </div>
+                )
+              )}
 
               {/* Status Notice for Waiting Payment (strictly hidden if cancelled) */}
               {isPixPending && !isOrderCancelled && (
@@ -462,6 +717,45 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                       className="px-3.5 py-2 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 font-bold text-xs rounded-xl shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer"
                     >
                       <RefreshCw size={14} />
+                      <span>Trocar Forma de Pagamento</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Status Notice for Payment on Delivery (Cash / Card) */}
+              {isDeliveryPayPending && !isOrderCancelled && (
+                <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5 text-blue-950 text-xs space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <div className="p-2 bg-blue-600 text-white rounded-lg shrink-0 mt-0.5 shadow-2xs">
+                      {order.formaPagamentoDetalhe?.toLowerCase().includes('dinheiro') ? (
+                        <Banknote size={16} />
+                      ) : (
+                        <CreditCard size={16} />
+                      )}
+                    </div>
+                    <div className="flex-1">
+                      <span className="font-bold block text-sm text-blue-950">
+                        Pagamento na Entrega ({order.formaPagamentoDetalhe || order.metodoPagamento})
+                      </span>
+                      <span className="text-[11px] text-blue-800 block mt-0.5">
+                        O valor de <strong>R$ {order.total.toFixed(2).replace('.', ',')}</strong> será pago diretamente ao entregador no momento da entrega.
+                        {order.trocoPara && (
+                          <span className="block font-bold text-emerald-800 mt-0.5">
+                            💵 Troco solicitado para R$ {order.trocoPara}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-blue-100">
+                    <button
+                      type="button"
+                      onClick={() => setShowChangePaymentModal(true)}
+                      className="px-3 py-1.5 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 font-bold text-xs rounded-xl shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw size={13} />
                       <span>Trocar Forma de Pagamento</span>
                     </button>
                   </div>
@@ -893,6 +1187,32 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                   />
                 </label>
 
+                {(settings.deliveryAceitaPixTransferencia !== false) && (
+                  <label 
+                    onClick={() => setNewPaymentMethod('PixTransferencia')}
+                    className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                      newPaymentMethod === 'PixTransferencia'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
+                        : 'border-stone-200 hover:bg-stone-50 text-stone-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <Building2 size={18} className="text-emerald-700" />
+                      <div>
+                        <span className="text-xs block">Pagamento PIX Transferência</span>
+                        <span className="text-[10px] text-stone-500 font-normal">Chave, nome e banco para transferência com confirmação do operador</span>
+                      </div>
+                    </div>
+                    <input
+                      type="radio"
+                      name="newPayment"
+                      checked={newPaymentMethod === 'PixTransferencia'}
+                      onChange={() => setNewPaymentMethod('PixTransferencia')}
+                      className="accent-emerald-600"
+                    />
+                  </label>
+                )}
+
                 <label 
                   onClick={() => setNewPaymentMethod('Dinheiro')}
                   className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all ${
@@ -1085,7 +1405,7 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                   <MessageCircle size={18} />
                 </div>
                 <div>
-                  <h3 className="font-serif font-bold text-sm leading-tight">Atendimento PDV • Pedido #{order.senha}</h3>
+                  <h3 className="font-serif font-bold text-sm leading-tight">Atendimento PDV • Pedido {formatOrderNumber(order.senha)}</h3>
                   <span className="text-[10px] text-emerald-400 flex items-center gap-1 font-sans">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span> Operador Online
                   </span>

@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Product, OrderItem, SelectedComplement, PaymentMethod, Order, DeliveryRadiusTier, ComplementGroup, Ingredient, Category } from '../types';
+import { Product, OrderItem, SelectedComplement, PaymentMethod, Order, OrderStatus, DeliveryRadiusTier, ComplementGroup, Ingredient, Category } from '../types';
 import { getAvailableProductsForCurrentShift, getAvailableScheduleSlots } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { parseAddressString, formatDeliveryAddress, extractValidCep, normalizeAddressForDistance, getDeliveryRadiusInfo } from '../utils/addressUtils';
 import { formatProductDisplayPrice } from '../utils/productPriceUtils';
+import { formatOrderNumber } from '../utils/orderUtils';
 import {
   Bike,
   Store,
@@ -40,6 +41,7 @@ import {
   Home,
   Compass,
   XCircle,
+  Building2,
 } from 'lucide-react';
 
 interface DeliveryViewProps {
@@ -339,8 +341,9 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   };
 
   // Payment Details
-  const [paymentMethod, setPaymentMethod] = useState<'PIX' | 'Dinheiro' | 'Credito' | 'Debito' | ''>('');
+  const [paymentMethod, setPaymentMethod] = useState<'PIX' | 'PixTransferencia' | 'Dinheiro' | 'Credito' | 'Debito' | ''>('');
   const [trocoPara, setTrocoPara] = useState('');
+  const [copiedPixTransferChave, setCopiedPixTransferChave] = useState<boolean>(false);
 
   // Generated Order & PIX State
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
@@ -1055,6 +1058,10 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       paymentMethodCode = 'PIX';
       detailLabel = 'PIX Online (Aguardando Pagamento)';
       isPendente = true; // Aguardar confirmação real do pagamento PIX!
+    } else if (paymentMethod === 'PixTransferencia') {
+      paymentMethodCode = 'PIX';
+      detailLabel = 'Pagamento PIX Transferência';
+      isPendente = true; // Aguardar operador marcar como pago manualmente!
     } else if (paymentMethod === 'Dinheiro') {
       paymentMethodCode = 'Caixa';
       detailLabel = trocoPara ? `Dinheiro (Troco para R$ ${trocoPara})` : 'Dinheiro na Entrega';
@@ -1084,10 +1091,19 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
     const finalAgendadoPara = agendadoPara.trim();
 
+    // Se for PIX Online ou PIX Transferência, o status aguarda confirmação de pagamento para liberar a cozinha.
+    // Se for pagamento na entrega (Cartão/Dinheiro), o status entra liberado ('Pago'/Recebido) e pagamentoPendente = true a cobrar na entrega.
+    const initialStatus: OrderStatus = (paymentMethod === 'PIX' || paymentMethod === 'PixTransferencia') ? 'Aguardando Pagamento' : 'Pago';
+
     const orderOptions = {
       formaPagamentoDetalhe: detailLabel,
       pagamentoPendente: isPendente,
-      status: (isPendente ? 'Aguardando Pagamento' : 'Pago') as any,
+      status: initialStatus as any,
+      pixTransferenciaInfo: paymentMethod === 'PixTransferencia' ? {
+        chave: settings.pixTransferenciaChave || '',
+        nome: settings.pixTransferenciaNome || '',
+        banco: settings.pixTransferenciaBanco || '',
+      } : undefined,
       tipoPedido: (orderType === 'delivery' ? 'delivery' : 'retirada') as any,
       isAgendado: finalIsAgendado,
       agendadoPara: finalIsAgendado ? finalAgendadoPara : undefined,
@@ -1154,7 +1170,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
           const mapsUrl = `https://www.google.com/maps?q=${latitude},${longitude}`;
           setGpsLocationUrl(mapsUrl);
 
-          let msg = `📍 *LOCALIZAÇÃO GPS PARA ENTREGA (Pedido #${createdOrder.senha})*\n\n`;
+          let msg = `📍 *LOCALIZAÇÃO GPS PARA ENTREGA (Pedido ${formatOrderNumber(createdOrder.senha)})*\n\n`;
           msg += `*Cliente:* ${createdOrder.cliente}\n`;
           msg += `*Link Google Maps:* ${mapsUrl}\n`;
           if (fullAddr) msg += `*Endereço:* ${fullAddr}\n`;
@@ -1168,7 +1184,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
           const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddr || 'Brasil')}`;
           setGpsLocationUrl(mapsUrl);
 
-          let msg = `📍 *LOCALIZAÇÃO DE ENTREGA (Pedido #${createdOrder.senha})*\n\n`;
+          let msg = `📍 *LOCALIZAÇÃO DE ENTREGA (Pedido ${formatOrderNumber(createdOrder.senha)})*\n\n`;
           msg += `*Cliente:* ${createdOrder.cliente}\n`;
           msg += `*Link Google Maps:* ${mapsUrl}\n`;
           if (fullAddr) msg += `*Endereço:* ${fullAddr}\n`;
@@ -1183,7 +1199,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddr || 'Brasil')}`;
       setGpsLocationUrl(mapsUrl);
 
-      let msg = `📍 *LOCALIZAÇÃO DE ENTREGA (Pedido #${createdOrder.senha})*\n\n`;
+      let msg = `📍 *LOCALIZAÇÃO DE ENTREGA (Pedido ${formatOrderNumber(createdOrder.senha)})*\n\n`;
       msg += `*Cliente:* ${createdOrder.cliente}\n`;
       msg += `*Link Google Maps:* ${mapsUrl}\n`;
       if (fullAddr) msg += `*Endereço:* ${fullAddr}\n`;
@@ -1204,6 +1220,19 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     }
     setCopiedPix(true);
     setTimeout(() => setCopiedPix(false), 2500);
+  };
+
+  const handleCopyPixTransferChave = (chave: string) => {
+    if (!chave) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(chave).catch(() => {
+        fallbackCopyTextToClipboard(chave);
+      });
+    } else {
+      fallbackCopyTextToClipboard(chave);
+    }
+    setCopiedPixTransferChave(true);
+    setTimeout(() => setCopiedPixTransferChave(false), 2500);
   };
 
   const fallbackCopyTextToClipboard = (text: string) => {
@@ -1236,7 +1265,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
           .join('\n') + `\n`;
     }
 
-    let msg = `*🛍️ NOVO PEDIDO DELIVERY #${createdOrder.senha}*\n\n`;
+    let msg = `*🛍️ NOVO PEDIDO DELIVERY ${formatOrderNumber(createdOrder.senha)}*\n\n`;
     msg += `*Cliente:* ${createdOrder.cliente}\n`;
     msg += `*Telefone:* ${createdOrder.whatsapp}\n`;
     msg += `*Tipo:* ${createdOrder.tipoPedido === 'delivery' ? 'Entrega em Casa' : 'Retirada na Loja'}\n`;
@@ -1253,8 +1282,19 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     if (complementsBagText) msg += complementsBagText;
 
     if (isOrderPaid) {
-      msg += `\n*Pagamento:* PIX Online (Confirmado ✅)\n`;
+      msg += `\n*Pagamento:* ${createdOrder.formaPagamentoDetalhe || 'PIX'} (Confirmado ✅)\n`;
       msg += `*Status:* ✅ PAGO E CONFIRMADO\n`;
+    } else if (paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência') {
+      const pixChave = createdOrder.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || '';
+      const pixNome = createdOrder.pixTransferenciaInfo?.nome || settings.pixTransferenciaNome || '';
+      const pixBanco = createdOrder.pixTransferenciaInfo?.banco || settings.pixTransferenciaBanco || '';
+
+      msg += `\n*Pagamento:* Pagamento PIX Transferência (Aguardando Transferência ⏳)\n`;
+      msg += `*Status:* ⏳ AGUARDANDO TRANSFERÊNCIA PIX\n`;
+      if (pixChave) msg += `*Chave PIX:* ${pixChave}\n`;
+      if (pixNome) msg += `*Favorecido:* ${pixNome}\n`;
+      if (pixBanco) msg += `*Banco:* ${pixBanco}\n`;
+      msg += `⚠️ *Aviso:* Por favor, envie o comprovante da transferência aqui para o operador confirmar o pagamento manualmente e liberar a produção na cozinha.\n`;
     } else if (paymentMethod === 'PIX') {
       msg += `\n*Pagamento:* PIX Online (Aguardando Pagamento ⏳)\n`;
       msg += `*Status:* ⏳ AGUARDANDO PAGAMENTO DO PIX\n`;
@@ -1273,6 +1313,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
     if (isOrderPaid) {
       msg += `Aguardando preparo da loja!`;
+    } else if (paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência') {
+      msg += `Seguem dados do pedido e comprovante do PIX Transferência para conferência manual da loja!`;
     } else if (paymentMethod === 'PIX') {
       msg += `Seguem dados do pedido. Aguardando conferência do PIX!`;
     } else {
@@ -3041,6 +3083,71 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       </button>
                     )}
 
+                    {/* Pagamento PIX Transferência (Manual) */}
+                    {settings.deliveryAceitaPixTransferencia && (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPaymentMethod('PixTransferencia');
+                            setCheckoutError(null);
+                          }}
+                          className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between transition-all cursor-pointer ${
+                            paymentMethod === 'PixTransferencia'
+                              ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold shadow-2xs ring-1 ring-emerald-500'
+                              : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <Building2 size={20} className="text-emerald-700" />
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="block text-xs font-bold">Pagamento PIX Transferência</span>
+                                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded-md">
+                                  Manual
+                                </span>
+                              </div>
+                              <span className="block text-[11px] text-stone-500 font-normal">
+                                Transfira para a chave da loja (operador confere manualmente)
+                              </span>
+                            </div>
+                          </div>
+                          {paymentMethod === 'PixTransferencia' && <Check size={16} className="text-emerald-800" />}
+                        </button>
+
+                        {paymentMethod === 'PixTransferencia' && (
+                          <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl text-xs text-emerald-950 space-y-1.5 ml-1">
+                            <span className="font-bold block text-[11px] uppercase tracking-wider text-emerald-900">
+                              🏦 Dados para Transferência:
+                            </span>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[11px] bg-white p-2 rounded-lg border border-emerald-100">
+                              <div>
+                                <span className="text-stone-500 block">Chave PIX:</span>
+                                <strong className="text-stone-900 font-mono select-all font-semibold">
+                                  {settings.pixTransferenciaChave || 'Configurada pela loja'}
+                                </strong>
+                              </div>
+                              <div>
+                                <span className="text-stone-500 block">Titular:</span>
+                                <strong className="text-stone-900 font-semibold">
+                                  {settings.pixTransferenciaNome || settings.nomeLoja}
+                                </strong>
+                              </div>
+                              <div>
+                                <span className="text-stone-500 block">Banco:</span>
+                                <strong className="text-stone-900 font-semibold">
+                                  {settings.pixTransferenciaBanco || 'Informado pela loja'}
+                                </strong>
+                              </div>
+                            </div>
+                            <p className="text-[10px] text-emerald-800 font-medium">
+                              ℹ️ Ao finalizar o pedido, os dados completos para transferência e opção de copiar chave serão exibidos na tela.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* Dinheiro */}
                     {settings.deliveryAceitaDinheiro !== false && (
                       <div className="space-y-2">
@@ -3205,14 +3312,22 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     </div>
 
                     {/* Selected Payment Method */}
-                    <div className="bg-white p-3 rounded-xl border border-amber-100 text-xs shadow-2xs flex justify-between items-center">
-                      <span className="text-stone-600 font-bold uppercase text-[11px]">Forma de Pagamento:</span>
-                      <span className="font-bold text-emerald-900 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 text-xs">
-                        {paymentMethod === 'PIX' && 'PIX Online'}
-                        {paymentMethod === 'Dinheiro' && (trocoPara ? `Dinheiro (Troco para R$ ${trocoPara})` : 'Dinheiro na Entrega')}
-                        {paymentMethod === 'Credito' && 'Cartão de Crédito'}
-                        {paymentMethod === 'Debito' && 'Cartão de Débito'}
-                      </span>
+                    <div className="bg-white p-3 rounded-xl border border-amber-100 text-xs shadow-2xs space-y-1.5">
+                      <div className="flex justify-between items-center">
+                        <span className="text-stone-600 font-bold uppercase text-[11px]">Forma de Pagamento:</span>
+                        <span className="font-bold text-emerald-900 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 text-xs">
+                          {paymentMethod === 'PIX' && 'PIX Online'}
+                          {paymentMethod === 'PixTransferencia' && 'Pagamento PIX Transferência'}
+                          {paymentMethod === 'Dinheiro' && (trocoPara ? `Dinheiro (Troco para R$ ${trocoPara})` : 'Dinheiro na Entrega')}
+                          {paymentMethod === 'Credito' && 'Cartão de Crédito'}
+                          {paymentMethod === 'Debito' && 'Cartão de Débito'}
+                        </span>
+                      </div>
+                      {paymentMethod === 'PixTransferencia' && (
+                        <div className="text-[11px] text-emerald-800 bg-emerald-50/70 p-2 rounded-lg border border-emerald-200">
+                          Transferência para: <strong>{settings.pixTransferenciaChave || 'Chave cadastrada'}</strong> ({settings.pixTransferenciaNome || settings.nomeLoja} - {settings.pixTransferenciaBanco || 'Banco'})
+                        </div>
+                      )}
                     </div>
 
                     {/* Item List Summary */}
@@ -3315,7 +3430,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           Pedido Cancelado
                         </span>
                         <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-2">
-                          #{createdOrder.senha}
+                          {formatOrderNumber(createdOrder.senha)}
                         </h2>
                         <p className="text-xs text-red-700 font-semibold mt-1">
                           Este pedido foi cancelado. Nenhuma cobrança pendente.
@@ -3332,10 +3447,27 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           Pagamento Confirmado!
                         </span>
                         <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-2">
-                          #{createdOrder.senha}
+                          {formatOrderNumber(createdOrder.senha)}
                         </h2>
                         <p className="text-xs text-emerald-800 font-semibold mt-1">
                           ✅ Pagamento aprovado! Pedido enviado para a cozinha da loja.
+                        </p>
+                      </div>
+                    </>
+                  ) : (paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência') ? (
+                    <>
+                      <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center mx-auto shadow-inner ring-4 ring-emerald-50">
+                        <Building2 size={34} className="text-emerald-700" />
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold uppercase tracking-widest text-emerald-900 bg-emerald-100 px-3 py-1 rounded-full border border-emerald-300">
+                          Aguardando Transferência PIX
+                        </span>
+                        <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-2">
+                          {formatOrderNumber(createdOrder.senha)}
+                        </h2>
+                        <p className="text-xs text-stone-600 mt-1.5 max-w-sm mx-auto">
+                          Pedido registrado no sistema! <strong>Efetue a transferência com os dados abaixo para o operador confirmar manualmente.</strong>
                         </p>
                       </div>
                     </>
@@ -3349,7 +3481,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           Aguardando Pagamento PIX
                         </span>
                         <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-2">
-                          #{createdOrder.senha}
+                          {formatOrderNumber(createdOrder.senha)}
                         </h2>
                         <p className="text-xs text-stone-600 mt-1.5 max-w-sm mx-auto">
                           Pedido registrado no sistema! <strong>Efetue o pagamento PIX abaixo para liberar o envio para a cozinha.</strong>
@@ -3366,13 +3498,128 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           Número do Pedido
                         </span>
                         <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-1">
-                          #{createdOrder.senha}
+                          {formatOrderNumber(createdOrder.senha)}
                         </h2>
                         <p className="text-xs text-stone-600 mt-1">
                           Pedido recebido! Pagamento na {createdOrder.tipoPedido === 'delivery' ? 'entrega' : 'retirada'}.
                         </p>
                       </div>
                     </>
+                  )}
+
+                  {/* PIX Transferência Manual Section */}
+                  {(paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência') && (
+                    <div className={`p-4 rounded-2xl border transition-all space-y-3 ${
+                      isOrderCancelled
+                        ? 'bg-red-50/80 border-red-200'
+                        : isOrderPaid
+                        ? 'bg-emerald-50/80 border-emerald-300'
+                        : 'bg-emerald-50/80 border-emerald-300'
+                    }`}>
+                      {isOrderCancelled ? (
+                        <div className="py-2 space-y-2 text-center">
+                          <div className="w-12 h-12 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto shadow-2xs">
+                            <XCircle size={26} />
+                          </div>
+                          <h4 className="text-sm font-bold text-red-900">
+                            Cobrança PIX Cancelada
+                          </h4>
+                          <p className="text-xs text-red-700">
+                            O pedido foi cancelado. A transferência não é mais necessária.
+                          </p>
+                        </div>
+                      ) : isOrderPaid ? (
+                        <div className="py-2 space-y-2 text-center">
+                          <div className="w-12 h-12 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto shadow-2xs">
+                            <CheckCircle2 size={26} />
+                          </div>
+                          <h4 className="text-sm font-bold text-emerald-900">
+                            PIX de R$ {createdOrder.total.toFixed(2).replace('.', ',')} Confirmado pelo Operador!
+                          </h4>
+                          <p className="text-xs text-emerald-800">
+                            O pagamento foi conferido manualmente pela equipe e seu pedido já está liberado para produção na cozinha.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between border-b border-emerald-200 pb-2">
+                            <h4 className="text-xs font-bold text-emerald-950 uppercase tracking-wider flex items-center gap-1.5">
+                              <Building2 size={16} className="text-emerald-700" /> Dados para Pagamento PIX Transferência
+                            </h4>
+                            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-200/80 px-2 py-0.5 rounded-full border border-emerald-300">
+                              Aprovação Manual
+                            </span>
+                          </div>
+
+                          <div className="bg-white p-3.5 rounded-xl border border-emerald-200 space-y-3 text-xs">
+                            <div className="flex justify-between items-center pb-2 border-b border-stone-100">
+                              <span className="text-stone-500 font-medium">Valor exato da transferência:</span>
+                              <span className="text-base font-extrabold text-emerald-800 font-mono">
+                                R$ {createdOrder.total.toFixed(2).replace('.', ',')}
+                              </span>
+                            </div>
+
+                            {/* Chave PIX */}
+                            <div className="space-y-1">
+                              <span className="text-[11px] font-bold text-stone-600 block uppercase tracking-wider">
+                                Chave PIX da Loja:
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <div className="flex-1 bg-stone-50 p-2.5 rounded-lg border border-stone-200 font-mono text-xs font-bold text-stone-900 break-all select-all">
+                                  {createdOrder.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || 'Consulte a loja'}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyPixTransferChave(createdOrder.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || '')}
+                                  className={`px-3 py-2.5 rounded-lg font-bold text-xs flex items-center gap-1.5 transition-all shadow-2xs shrink-0 cursor-pointer ${
+                                    copiedPixTransferChave
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-stone-900 hover:bg-stone-800 text-white'
+                                  }`}
+                                >
+                                  {copiedPixTransferChave ? <Check size={14} /> : <Copy size={14} />}
+                                  <span>{copiedPixTransferChave ? 'Copiado!' : 'Copiar Chave'}</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Nome e Banco */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-stone-100 text-[11px]">
+                              <div>
+                                <span className="text-stone-500 block font-medium">Nome do Favorecido:</span>
+                                <strong className="text-stone-900 font-bold block">
+                                  {createdOrder.pixTransferenciaInfo?.nome || settings.pixTransferenciaNome || settings.nomeLoja}
+                                </strong>
+                              </div>
+                              <div>
+                                <span className="text-stone-500 block font-medium">Banco / Instituição:</span>
+                                <strong className="text-stone-900 font-bold block">
+                                  {createdOrder.pixTransferenciaInfo?.banco || settings.pixTransferenciaBanco || 'Informado pela loja'}
+                                </strong>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-950 flex items-start gap-2">
+                            <Info size={16} className="text-amber-700 shrink-0 mt-0.5" />
+                            <div className="space-y-1 text-[11px] leading-snug">
+                              <p className="font-semibold text-amber-900">
+                                Como funciona a liberação do pedido?
+                              </p>
+                              <p>
+                                1. Realize a transferência no aplicativo do seu banco com os dados acima.
+                              </p>
+                              <p>
+                                2. Envie o comprovante pelo botão do WhatsApp abaixo.
+                              </p>
+                              <p>
+                                3. O operador da loja conferirá o recebimento e marcará seu pedido como <strong>Pago</strong> manualmente no sistema para iniciar a preparação.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   )}
 
                   {/* PIX Payment Section */}
@@ -3492,6 +3739,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       <span className="font-bold text-stone-900">
                         {paymentMethod === 'PIX'
                           ? (isOrderCancelled ? 'PIX Online (Cancelado)' : 'PIX Online')
+                          : (paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência')
+                          ? (isOrderCancelled ? 'PIX Transferência (Cancelado)' : 'Pagamento PIX Transferência')
                           : (isOrderCancelled
                               ? (createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento).replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '').trim()
                               : createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento)}
@@ -3505,6 +3754,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           ? 'bg-red-100 text-red-800 border border-red-300'
                           : isOrderPaid
                           ? 'bg-emerald-100 text-emerald-800'
+                          : (paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência')
+                          ? 'bg-amber-100 text-amber-900 border border-amber-300'
                           : paymentMethod === 'PIX'
                           ? 'bg-amber-100 text-amber-900 border border-amber-300'
                           : 'bg-stone-200 text-stone-800'
@@ -3513,6 +3764,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           ? '❌ Cancelado'
                           : isOrderPaid
                           ? '✅ Pago e Confirmado'
+                          : (paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência')
+                          ? '⏳ Aguardando Transferência e Liberação Manual'
                           : paymentMethod === 'PIX'
                           ? '⏳ Aguardando Pagamento Real'
                           : '💵 A Pagar na Entrega/Retirada'}

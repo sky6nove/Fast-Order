@@ -292,7 +292,20 @@ async function startServer() {
         storeState.products = incomingState.products;
       }
       if (Array.isArray(incomingState.orders)) {
-        storeState.orders = incomingState.orders;
+        const existingOrders = Array.isArray(storeState.orders) ? storeState.orders : [];
+        const incomingOrders = incomingState.orders;
+        const incomingIds = new Set(incomingOrders.map((o: any) => o.id));
+
+        // Start with incoming orders
+        const mergedOrders = [...incomingOrders];
+
+        // Ensure we NEVER lose existing orders that are absent in incomingState due to client-side race conditions
+        for (const existOrder of existingOrders) {
+          if (existOrder && existOrder.id && !incomingIds.has(existOrder.id)) {
+            mergedOrders.push(existOrder);
+          }
+        }
+        storeState.orders = mergedOrders;
       }
       if (Array.isArray(incomingState.users)) {
         storeState.users = incomingState.users;
@@ -309,6 +322,109 @@ async function startServer() {
     } catch (error: any) {
       console.error('Erro ao salvar estado do servidor:', error);
       return res.status(500).json({ success: false, error: error?.message || 'Erro ao salvar dados.' });
+    }
+  });
+
+  // Dedicated API Endpoint to atomically create or update an order with immediate disk write
+  app.post('/api/orders', async (req, res) => {
+    try {
+      const { order } = req.body || {};
+      if (!order || typeof order !== 'object' || !order.id) {
+        return res.status(400).json({ success: false, error: 'Pedido inválido.' });
+      }
+
+      loadStoreStateFromDisk();
+      if (!storeState) storeState = {};
+      if (!Array.isArray(storeState.orders)) storeState.orders = [];
+
+      const existingIndex = storeState.orders.findIndex((o: any) => o.id === order.id);
+      if (existingIndex >= 0) {
+        storeState.orders[existingIndex] = {
+          ...storeState.orders[existingIndex],
+          ...order,
+          dataAtualizacao: order.dataAtualizacao || new Date().toLocaleString('pt-BR'),
+        };
+      } else {
+        // Prepend new order
+        storeState.orders.unshift(order);
+      }
+
+      // Automatically keep settings.contadorSenha consistent
+      if (order.senha) {
+        const numMatch = String(order.senha).match(/\d+/);
+        if (numMatch) {
+          const orderNum = parseInt(numMatch[0], 10);
+          if (!storeState.settings) storeState.settings = {};
+          if (!storeState.settings.contadorSenha || storeState.settings.contadorSenha <= orderNum) {
+            storeState.settings.contadorSenha = orderNum + 1;
+          }
+        }
+      }
+
+      lastUpdated = Date.now();
+      await saveStoreStateToDisk();
+
+      console.log(`[API /api/orders] Pedido salvo com sucesso: ${order.senha || order.id} (${order.cliente})`);
+
+      return res.json({
+        success: true,
+        order,
+        updatedAt: lastUpdated,
+        orders: storeState.orders,
+      });
+    } catch (err: any) {
+      console.error('Erro ao salvar pedido atomicamente:', err);
+      return res.status(500).json({ success: false, error: err?.message || 'Erro ao salvar pedido.' });
+    }
+  });
+
+  // Dedicated API Endpoint to explicitly delete an order from disk
+  app.delete('/api/orders/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      loadStoreStateFromDisk();
+      if (!storeState || !Array.isArray(storeState.orders)) {
+        return res.json({ success: true });
+      }
+
+      storeState.orders = storeState.orders.filter((o: any) => o.id !== id);
+      lastUpdated = Date.now();
+      await saveStoreStateToDisk();
+
+      return res.json({ success: true, updatedAt: lastUpdated });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: 'Erro ao remover pedido.' });
+    }
+  });
+
+  // Dedicated API Endpoint to track an order by trackingToken, id, senha, or codigoLocalizador
+  app.get('/api/orders/track/:token', (req, res) => {
+    try {
+      loadStoreStateFromDisk();
+      const token = decodeURIComponent(req.params.token || '').trim();
+      if (!token) {
+        return res.status(400).json({ success: false, error: 'Token não fornecido.' });
+      }
+
+      const orders = Array.isArray(storeState?.orders) ? storeState.orders : [];
+      const cleanToken = token.replace(/^#/, '');
+
+      const found = orders.find((o: any) => {
+        if (!o) return false;
+        if (o.trackingToken && o.trackingToken === token) return true;
+        if (o.id && o.id === token) return true;
+        if (o.senha && (o.senha === token || o.senha === `#${cleanToken}`)) return true;
+        if (o.codigoLocalizador && o.codigoLocalizador.toUpperCase() === token.toUpperCase()) return true;
+        return false;
+      });
+
+      if (found) {
+        return res.json({ success: true, order: found });
+      }
+
+      return res.status(404).json({ success: false, error: 'Pedido não encontrado.' });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: 'Erro ao consultar pedido.' });
     }
   });
 

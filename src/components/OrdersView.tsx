@@ -43,6 +43,7 @@ import {
   SlidersHorizontal,
   Layers,
   RefreshCw,
+  Building2,
 } from 'lucide-react';
 
 export function parseOrderDate(dateStr: string): Date {
@@ -467,7 +468,8 @@ export const OrdersView: React.FC = () => {
 
   const openCashierPaymentModal = (ord: Order) => {
     setPaymentModalOrder(ord);
-    setSelectedCashierMethod(null);
+    const isPixTransf = ord.formaPagamentoDetalhe === 'Pagamento PIX Transferência' || Boolean(ord.pixTransferenciaInfo);
+    setSelectedCashierMethod(isPixTransf ? 'Pagamento PIX Transferência' : null);
     setCashierTroco('');
     setCashierPixQrBase64('');
     setCashierPixCopiaCola('');
@@ -1164,9 +1166,21 @@ export const OrdersView: React.FC = () => {
                                     <div className="space-y-1">
                                       <button
                                         onClick={() => openCashierPaymentModal(ord)}
-                                        className="w-full py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-lg shadow-2xs transition-all flex items-center justify-center gap-1.5 uppercase tracking-wider cursor-pointer"
+                                        className={`w-full py-1.5 font-bold text-xs rounded-lg shadow-2xs transition-all flex items-center justify-center gap-1.5 uppercase tracking-wider cursor-pointer ${
+                                          (ord.formaPagamentoDetalhe === 'Pagamento PIX Transferência' || Boolean(ord.pixTransferenciaInfo))
+                                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-500/40'
+                                            : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                                        }`}
                                       >
-                                        <Banknote size={13} /> Receber no Caixa
+                                        {(ord.formaPagamentoDetalhe === 'Pagamento PIX Transferência' || Boolean(ord.pixTransferenciaInfo)) ? (
+                                          <>
+                                            <Building2 size={13} /> Confirmar PIX Transferência
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Banknote size={13} /> Receber no Caixa
+                                          </>
+                                        )}
                                       </button>
                                       <button
                                         onClick={() => allowPrepPayOnDelivery(ord.id)}
@@ -1389,9 +1403,21 @@ export const OrdersView: React.FC = () => {
                         {ord.status === 'Aguardando Pagamento' && (
                           <button
                             onClick={() => openCashierPaymentModal(ord)}
-                            className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] rounded-lg shadow-2xs transition-colors inline-flex items-center gap-1"
+                            className={`px-3 py-1.5 font-bold text-[11px] rounded-lg shadow-2xs transition-colors inline-flex items-center gap-1 ${
+                              (ord.formaPagamentoDetalhe === 'Pagamento PIX Transferência' || Boolean(ord.pixTransferenciaInfo))
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                            }`}
                           >
-                            <Banknote size={13} /> Receber
+                            {(ord.formaPagamentoDetalhe === 'Pagamento PIX Transferência' || Boolean(ord.pixTransferenciaInfo)) ? (
+                              <>
+                                <Building2 size={13} /> Confirmar PIX
+                              </>
+                            ) : (
+                              <>
+                                <Banknote size={13} /> Receber
+                              </>
+                            )}
                           </button>
                         )}
                         {settings.impressoras?.pedidos?.modo !== 'desativado' && (
@@ -1953,6 +1979,24 @@ export const OrdersView: React.FC = () => {
               </div>
             </div>
 
+            {/* Aviso especial se o pedido foi feito via PIX Transferência */}
+            {(paymentModalOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência' || Boolean(paymentModalOrder.pixTransferenciaInfo)) && (
+              <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl text-xs text-emerald-950 space-y-2">
+                <div className="flex items-center gap-1.5 font-bold text-emerald-900">
+                  <Building2 size={16} className="text-emerald-700 shrink-0" />
+                  <span>Pedido via Pagamento PIX Transferência (Aprovação Manual)</span>
+                </div>
+                <p className="text-[11px] text-emerald-800 leading-snug">
+                  O cliente fez o pedido para transferir diretamente na conta da loja. Confira o extrato bancário ou comprovante e clique em <strong>Confirmar Pagamento</strong>.
+                </p>
+                <div className="bg-white p-2.5 rounded-lg border border-emerald-200 text-[11px] space-y-1 text-stone-800">
+                  <div>Chave PIX: <strong className="font-mono">{paymentModalOrder.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || 'Chave da Loja'}</strong></div>
+                  <div>Favorecido: <strong>{paymentModalOrder.pixTransferenciaInfo?.nome || settings.pixTransferenciaNome || settings.nomeLoja}</strong></div>
+                  <div>Banco: <strong>{paymentModalOrder.pixTransferenciaInfo?.banco || settings.pixTransferenciaBanco || 'Banco cadastrado'}</strong></div>
+                </div>
+              </div>
+            )}
+
             {paymentSuccessMsg ? (
               <div className="p-6 bg-emerald-50 rounded-xl border border-emerald-200 text-center space-y-2">
                 <CheckCircle2 size={36} className="text-emerald-600 mx-auto" />
@@ -1969,6 +2013,21 @@ export const OrdersView: React.FC = () => {
 
                 {/* Grid of enabled cashier payment methods */}
                 <div className="grid grid-cols-2 gap-2.5">
+                  {(paymentModalOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência' || Boolean(paymentModalOrder.pixTransferenciaInfo) || settings.deliveryAceitaPixTransferencia !== false) && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectPaymentMethod('Pagamento PIX Transferência')}
+                      className={`p-3.5 rounded-xl border font-semibold text-xs transition-all flex flex-col items-center gap-1.5 col-span-2 sm:col-span-1 ${
+                        selectedCashierMethod === 'Pagamento PIX Transferência'
+                          ? 'border-emerald-700 bg-emerald-100 text-emerald-950 ring-2 ring-emerald-600/30'
+                          : 'border-stone-200 bg-white text-stone-800 hover:bg-[#FAF8F5]'
+                      }`}
+                    >
+                      <Building2 size={20} className="text-emerald-700" />
+                      <span>PIX Transferência</span>
+                    </button>
+                  )}
+
                   {(settings.caixaAceitaDinheiro ?? true) && (
                     <button
                       type="button"
@@ -2190,6 +2249,27 @@ export const OrdersView: React.FC = () => {
                         )}
                       </>
                     )}
+                  </div>
+                )}
+
+                {/* PIX Transferência Info Box */}
+                {selectedCashierMethod === 'Pagamento PIX Transferência' && (
+                  <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-300 space-y-2 text-xs text-emerald-950">
+                    <div className="flex items-center gap-1.5 font-bold text-emerald-900">
+                      <Building2 size={16} className="text-emerald-700" />
+                      <span>Conferência da Transferência PIX</span>
+                    </div>
+                    <p className="text-[11px] text-emerald-800 leading-snug">
+                      Certifique-se de que a transferência no valor de <strong>R$ {paymentModalOrder.total.toFixed(2).replace('.', ',')}</strong> foi efetuada pelo cliente para a conta da loja antes de aprovar.
+                    </p>
+                    <div className="bg-white p-2.5 rounded-lg border border-emerald-200 text-[11px] space-y-1 text-stone-800 font-medium">
+                      <div>Chave PIX: <span className="font-mono font-bold text-stone-900">{paymentModalOrder.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || 'Chave da loja'}</span></div>
+                      <div>Favorecido: <strong className="text-stone-900">{paymentModalOrder.pixTransferenciaInfo?.nome || settings.pixTransferenciaNome || settings.nomeLoja}</strong></div>
+                      <div>Banco: <strong className="text-stone-900">{paymentModalOrder.pixTransferenciaInfo?.banco || settings.pixTransferenciaBanco || 'Banco cadastrado'}</strong></div>
+                    </div>
+                    <p className="text-[10px] text-emerald-700 font-semibold pt-0.5">
+                      ✓ Clique abaixo para marcar o pedido como PAGO manualmente e liberar o preparo.
+                    </p>
                   </div>
                 )}
 

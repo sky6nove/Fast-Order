@@ -97,7 +97,12 @@ export interface Order {
   complementosPedido?: SelectedComplement[]; // Complementos específicos de final de pedido / sacola (sachês, talheres, etc.)
   total: number;
   metodoPagamento: PaymentMethod;
-  formaPagamentoDetalhe?: string; // e.g. 'Dinheiro', 'Cartão de Crédito', 'Cartão de Débito', 'PIX Caixa', 'PIX Delivery'
+  formaPagamentoDetalhe?: string; // e.g. 'Dinheiro', 'Cartão de Crédito', 'Cartão de Débito', 'PIX Caixa', 'PIX Delivery', 'Pagamento PIX Transferência'
+  pixTransferenciaInfo?: {
+    chave: string;
+    nome: string;
+    banco: string;
+  };
   status: OrderStatus;
   noPainel?: boolean;
   pagamentoPendente?: boolean;
@@ -331,9 +336,14 @@ export interface StoreSettings {
   deliveryDrivers?: DeliveryDriver[];
   deliveryExibirTaxaDuranteEntrega?: boolean; // Padrão global se a taxa de entrega deve ser exibida durante a rota ou apenas após conclusão
   deliveryAceitaPix?: boolean;
+  deliveryAceitaPixTransferencia?: boolean;
+  pixTransferenciaChave?: string;
+  pixTransferenciaNome?: string;
+  pixTransferenciaBanco?: string;
   deliveryAceitaDinheiro?: boolean;
   deliveryAceitaCredito?: boolean;
   deliveryAceitaDebito?: boolean;
+  deliveryAlertaFormaPagamentoItinerario?: boolean; // Ligar alerta de forma de pagamento no itinerário (maquininha 1x por itinerário, troco em todos os pedidos)
   deliveryModoRetiradaAtivo?: boolean;
   deliveryTaxaFixa?: number;
   deliveryTempoEstimado?: string;

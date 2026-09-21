@@ -1,11 +1,11 @@
 {
   "settings": {
     "nomeLoja": "Pizzaria do Futuro",
-    "enderecoLoja": "Rua Niterói, 668 - vila",
+    "enderecoLoja": "Rua Niterói, 668 - vila seabra - mongagua/sp",
     "telefoneLoja": "(13) 99876-5432",
     "logoUrl": "",
     "bannerUrl": "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1200&auto=format&fit=crop&q=80",
-    "contadorSenha": 2,
+    "contadorSenha": 11,
     "mercadoPagoToken": "••••••••••••••••••••••••••••••••••••••••••••",
     "whatsappAtivo": true,
     "autoPreencherEndereco": true,
@@ -25,7 +25,7 @@
     "cozinhaToken": "kds_7e1b4c9a2f6d8b0c5e3f1a7b9c2",
     "painelToken": "pnl_3a9f2b8c7d1e5a0f4b6c9d2e5a7",
     "deliveryToken": "dlv_6b4c8e2a0f1d9e5b7c3a1f4e5b8",
-    "deliveryAceitaPix": true,
+    "deliveryAceitaPix": false,
     "deliveryAceitaDinheiro": true,
     "deliveryAceitaCredito": true,
     "deliveryAceitaDebito": true,
@@ -37,159 +37,44 @@
     "deliveryMinutosAntesFechar": 30,
     "deliveryTiers": [
       {
-        "distanciaKm": 0.5,
-        "tempoMin": 35,
-        "taxa": 3.99
-      },
-      {
         "distanciaKm": 1,
-        "tempoMin": 39,
-        "taxa": 3.99
-      },
-      {
-        "distanciaKm": 1.5,
-        "tempoMin": 42,
-        "taxa": 5.99
+        "taxa": 5,
+        "tempoMin": 30,
+        "cor": "#F59E0B",
+        "nome": "Aro 1 (Até 1 km)"
       },
       {
         "distanciaKm": 2,
-        "tempoMin": 44,
-        "taxa": 5.99
-      },
-      {
-        "distanciaKm": 2.5,
-        "tempoMin": 45,
-        "taxa": 6.99
+        "taxa": 6,
+        "tempoMin": 35,
+        "cor": "#10B981",
+        "nome": "Aro 2 (Até 2 km)"
       },
       {
         "distanciaKm": 3,
-        "tempoMin": 47,
-        "taxa": 6.99
-      },
-      {
-        "distanciaKm": 3.5,
-        "tempoMin": 49,
-        "taxa": 7.99
+        "taxa": 8,
+        "tempoMin": 40,
+        "cor": "#EF4444",
+        "nome": "Aro 3 (Até 3 km)"
       },
       {
         "distanciaKm": 4,
-        "tempoMin": 52,
-        "taxa": 7.99
-      },
-      {
-        "distanciaKm": 4.5,
-        "tempoMin": 54,
-        "taxa": 9.99
+        "taxa": 9,
+        "tempoMin": 45,
+        "cor": "#06B6D4",
+        "nome": "Aro 4 (Até 4 km)"
       },
       {
         "distanciaKm": 5,
-        "tempoMin": 55,
-        "taxa": 9.99
-      },
-      {
-        "distanciaKm": 5.5,
-        "tempoMin": 57,
-        "taxa": 10.99
-      },
-      {
-        "distanciaKm": 6,
-        "tempoMin": 58,
-        "taxa": 11.99
-      },
-      {
-        "distanciaKm": 6.5,
-        "tempoMin": 60,
-        "taxa": 12.99
-      },
-      {
-        "distanciaKm": 7,
-        "tempoMin": 60,
-        "taxa": 13.99
-      },
-      {
-        "distanciaKm": 7.5,
-        "tempoMin": 61,
-        "taxa": 14.99
-      },
-      {
-        "distanciaKm": 8,
-        "tempoMin": 62,
-        "taxa": 15.99
-      },
-      {
-        "distanciaKm": 8.5,
-        "tempoMin": 63,
-        "taxa": 16.99
-      },
-      {
-        "distanciaKm": 9,
-        "tempoMin": 64,
-        "taxa": 16.99
-      },
-      {
-        "distanciaKm": 9.5,
-        "tempoMin": 66,
-        "taxa": 17.99
-      },
-      {
-        "distanciaKm": 10,
-        "tempoMin": 67,
-        "taxa": 17.99
-      },
-      {
-        "distanciaKm": 10.5,
-        "tempoMin": 69,
-        "taxa": 18.99
-      },
-      {
-        "distanciaKm": 11,
-        "tempoMin": 70,
-        "taxa": 18.99
-      },
-      {
-        "distanciaKm": 11.5,
-        "tempoMin": 72,
-        "taxa": 19.99
-      },
-      {
-        "distanciaKm": 12,
-        "tempoMin": 74,
-        "taxa": 22.99
-      },
-      {
-        "distanciaKm": 12.5,
-        "tempoMin": 76,
-        "taxa": 22.99
-      },
-      {
-        "distanciaKm": 13,
-        "tempoMin": 78,
-        "taxa": 24.99
-      },
-      {
-        "distanciaKm": 13.5,
-        "tempoMin": 80,
-        "taxa": 24.99
-      },
-      {
-        "distanciaKm": 14,
-        "tempoMin": 82,
-        "taxa": 24.99
-      },
-      {
-        "distanciaKm": 14.5,
-        "tempoMin": 84,
-        "taxa": 24.99
-      },
-      {
-        "distanciaKm": 15,
-        "tempoMin": 85,
-        "taxa": 24.99
+        "taxa": 18,
+        "tempoMin": 50,
+        "cor": "#8B5CF6",
+        "nome": "Aro 5 (Até 5 km)"
       }
     ],
-    "pdvAdicionarSemVariacaoUmClique": false,
+    "pdvAdicionarSemVariacaoUmClique": true,
     "alertaSonoroCozinha": true,
-    "regraCalculoMeiaMeia": "maior_valor",
+    "regraCalculoMeiaMeia": "media",
     "impressoras": {
       "totem": {
         "modo": "botao",
@@ -209,7 +94,7 @@
     },
     "turno": {
       "ativo": true,
-      "horarioInicio": "18:30",
+      "horarioInicio": "01:30",
       "horarioFim": "00:30",
       "diasSemana": {
         "domingo": true,
@@ -226,7 +111,7 @@
           "nome": "Turno Principal (Noturno)",
           "tipo": "normal",
           "ativo": true,
-          "horarioInicio": "18:30",
+          "horarioInicio": "01:30",
           "horarioFim": "00:30",
           "diasSemana": {
             "domingo": true,
@@ -275,9 +160,81 @@
       ]
     },
     "pdvBuscarClientePorNomeEmBranco": true,
-    "imprimirAutoPdv": true
+    "imprimirAutoPdv": true,
+    "whatsappMsgNovoPedido": true,
+    "whatsappMsgPreparo": true,
+    "whatsappMsgSaiuEntrega": true,
+    "whatsappMsgPronto": true,
+    "whatsappMsgConcluido": true,
+    "whatsappMsgCancelado": true,
+    "whatsappTextoNovoPedido": "Olá {cliente}! Seu pedido *#{senha}* foi recebido com sucesso em *{loja}*! 🚀\nTotal: R$ {total}\n\nAcompanhe seu pedido em tempo real pelo link:\n{link}",
+    "whatsappTextoPreparo": "Olá {cliente}! Seu pedido *#{senha}* já está *sendo preparado* com todo capricho em *{loja}*! 👨‍🍳🔥\n\nAcompanhe em tempo real:\n{link}",
+    "whatsappTextoSaiuEntrega": "Oba, {cliente}! Seu pedido *#{senha}* *saiu para entrega*! 🛵💨\nO entregador está a caminho do seu endereço.\n\nAcompanhe em tempo real:\n{link}",
+    "whatsappTextoPronto": "Olá {cliente}! Seu pedido *#{senha}* já está *pronto para retirada* no balcão! 🎉\n\nAcompanhe em tempo real:\n{link}",
+    "whatsappTextoConcluido": "Olá {cliente}! Seu pedido *#{senha}* foi *concluído* com sucesso. Agradecemos muito a preferência e esperamos vê-lo em breve! ⭐",
+    "whatsappTextoCancelado": "Olá {cliente}, informamos que o seu pedido *#{senha}* foi *cancelado*. Em caso de dúvidas, entre em contato conosco.",
+    "entregadoresToken": "ent_5b8c3a1f4e2d7f9a0c6b3e1f4d8",
+    "deliveryDrivers": [
+      {
+        "id": "drv-1",
+        "nome": "Carlos Entregador",
+        "telefone": "11988887777",
+        "token": "drv_tok_1a2b3c",
+        "ativo": true,
+        "permissaoVerProntos": true,
+        "exibirTaxaDuranteEntrega": false
+      },
+      {
+        "id": "drv-2",
+        "nome": "Marcos Motoboy",
+        "telefone": "11977776666",
+        "token": "drv_tok_4d5e6f",
+        "ativo": true,
+        "permissaoVerProntos": false,
+        "exibirTaxaDuranteEntrega": true
+      }
+    ],
+    "deliveryModoZonas": "aros",
+    "deliveryHexagons": [
+      {
+        "id": "hex-dificil-acesso",
+        "nome": "Morro / Zona Alta Dificuldade",
+        "descricao": "Subida íngreme com curvas estreitas e acesso restrito para motos",
+        "lat": -24.088,
+        "lon": -46.615,
+        "raioKm": 1.8,
+        "taxa": 14,
+        "tipoPreco": "fixo",
+        "tempoMin": 55,
+        "bloqueado": false,
+        "cor": "#8B5CF6",
+        "ativa": true
+      },
+      {
+        "id": "hex-centro-express",
+        "nome": "Área Central / Alta Demanda",
+        "descricao": "Região com taxa diferenciada por trânsito intenso e pedágio urbano",
+        "lat": -24.102,
+        "lon": -46.632,
+        "raioKm": 2.2,
+        "taxa": 6,
+        "tipoPreco": "adicional",
+        "tempoMin": 45,
+        "bloqueado": false,
+        "cor": "#EF4444",
+        "ativa": true
+      }
+    ],
+    "lojaLat": -24.1049522,
+    "lojaLon": -46.659343,
+    "deliveryAlertaFormaPagamentoItinerario": true,
+    "alertaSonoroPixPendente": true,
+    "deliveryAceitaPixTransferencia": true,
+    "pixTransferenciaChave": "13997244411",
+    "pixTransferenciaNome": "Pizzaria Bella Italia Ltda",
+    "pixTransferenciaBanco": "Nubank (260)"
   },
-  "_updatedAt": 1787691291266,
+  "_updatedAt": 1789976307118,
   "categories": [
     {
       "id": "cat-1",
@@ -553,7 +510,11 @@
       ],
       "tempoPreparo": 12,
       "ativo": true,
-      "destaque": false
+      "destaque": false,
+      "turnosIds": [],
+      "permiteMeiaMeia": false,
+      "alertaEsquecimento": true,
+      "iconeEsquecimento": "aviso"
     },
     {
       "id": "prod-4",
@@ -656,6 +617,556 @@
   ],
   "orders": [
     {
+      "id": "ord-1789974960831",
+      "senha": "#009",
+      "codigoLocalizador": "14462597",
+      "cliente": "skay",
+      "whatsapp": "(13) 99618-8674",
+      "trackingToken": "trc_v7vtvr5gay2lx1sqa019s",
+      "itens": [
+        {
+          "id": "item-1789974942297-06r4",
+          "produtoId": "prod-4",
+          "nomeProduto": "Batata Frita",
+          "precoUnitario": 15.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": []
+        }
+      ],
+      "complementosPedido": [],
+      "total": 20.9,
+      "metodoPagamento": "PIX",
+      "formaPagamentoDetalhe": "PIX Online (Aguardando Pagamento)",
+      "pagamentoPendente": true,
+      "tipoPedido": "delivery",
+      "isAgendado": false,
+      "enderecoEntrega": {
+        "rua": "Rua Santa Isabel",
+        "numero": "668",
+        "bairro": "Jardim Praia Grande",
+        "cidade": "Mongaguá",
+        "cep": "11733-106",
+        "taxaEntrega": 5
+      },
+      "status": "Preparando",
+      "dataCriacao": "21/09/2026 04:16",
+      "dataAtualizacao": "04:19"
+    },
+    {
+      "id": "ord-1789974584355",
+      "senha": "#008",
+      "codigoLocalizador": "63846409",
+      "cliente": "skay",
+      "whatsapp": "(13) 99618-8674",
+      "trackingToken": "trc_smv3jwtsnl1xvxvxw2g3kh",
+      "itens": [
+        {
+          "id": "item-1789974468299-h2lg",
+          "produtoId": "prod-7",
+          "nomeProduto": "X-Bacon",
+          "precoUnitario": 29.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": [
+            {
+              "grupoId": "grp-3",
+              "grupoNome": "Ponto da Carne",
+              "ingredienteId": "ing-16",
+              "ingredienteNome": "Bem Passado",
+              "preco": 0
+            },
+            {
+              "grupoId": "grp-4",
+              "grupoNome": "Adicionais",
+              "ingredienteId": "ing-18",
+              "ingredienteNome": "Ovo",
+              "preco": 2
+            }
+          ],
+          "isMeiaMeia": false
+        },
+        {
+          "id": "item-1789974474863-6xf3",
+          "produtoId": "prod-6",
+          "nomeProduto": "Guaraná",
+          "precoUnitario": 6.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": [
+            {
+              "grupoId": "grp-2",
+              "grupoNome": "Tamanho Bebida",
+              "ingredienteId": "ing-13",
+              "ingredienteNome": "1 Litro",
+              "preco": 5
+            }
+          ],
+          "isMeiaMeia": false
+        },
+        {
+          "id": "item-1789974481548-65x0",
+          "produtoId": "prod-3",
+          "nomeProduto": "X-Tudo",
+          "precoUnitario": 34.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": [
+            {
+              "grupoId": "grp-1",
+              "grupoNome": "Batata",
+              "ingredienteId": "ing-8",
+              "ingredienteNome": "Batata P",
+              "preco": 0
+            },
+            {
+              "grupoId": "grp-3",
+              "grupoNome": "Ponto da Carne",
+              "ingredienteId": "ing-14",
+              "ingredienteNome": "Mal Passado",
+              "preco": 0
+            }
+          ],
+          "isMeiaMeia": false,
+          "alertaEsquecimento": true,
+          "iconeEsquecimento": "aviso"
+        }
+      ],
+      "complementosPedido": [],
+      "total": 83.69999999999999,
+      "metodoPagamento": "Caixa",
+      "formaPagamentoDetalhe": "Cartão de Crédito na Entrega",
+      "pagamentoPendente": true,
+      "tipoPedido": "delivery",
+      "isAgendado": false,
+      "enderecoEntrega": {
+        "rua": "Rua Santa Isabel",
+        "numero": "150",
+        "bairro": "Jardim Praia Grande",
+        "cidade": "Mongaguá",
+        "cep": "11733-106",
+        "complemento": "Sem complemento",
+        "taxaEntrega": 5
+      },
+      "status": "Preparando",
+      "dataCriacao": "21/09/2026 04:09",
+      "dataAtualizacao": "04:19"
+    },
+    {
+      "id": "ord-1789956022405",
+      "senha": "#007",
+      "codigoLocalizador": "26451916",
+      "cliente": "skay",
+      "whatsapp": "(13) 99618-8674",
+      "trackingToken": "trc_ekwooc1yvevmzqt6olna4p",
+      "itens": [
+        {
+          "id": "item-1789955997422-y2m8",
+          "produtoId": "prod-6",
+          "nomeProduto": "Guaraná",
+          "precoUnitario": 6.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": [
+            {
+              "grupoId": "grp-2",
+              "grupoNome": "Tamanho Bebida",
+              "ingredienteId": "ing-13",
+              "ingredienteNome": "1 Litro",
+              "preco": 5
+            }
+          ],
+          "isMeiaMeia": false
+        }
+      ],
+      "complementosPedido": [],
+      "total": 16.9,
+      "metodoPagamento": "Caixa",
+      "formaPagamentoDetalhe": "Cartão de Débito na Entrega",
+      "pagamentoPendente": true,
+      "tipoPedido": "delivery",
+      "isAgendado": false,
+      "enderecoEntrega": {
+        "rua": "Rua Santa Isabel",
+        "numero": "668",
+        "bairro": "Jardim Praia Grande",
+        "cidade": "Mongaguá",
+        "cep": "11733-106",
+        "taxaEntrega": 5
+      },
+      "status": "Preparando",
+      "dataCriacao": "20/09/2026 23:00",
+      "dataAtualizacao": "04:21"
+    },
+    {
+      "id": "ord-1789949721142",
+      "senha": "#007",
+      "codigoLocalizador": "40012526",
+      "cliente": "skay",
+      "whatsapp": "(13) 99618-8674",
+      "trackingToken": "trc_nun3bnr43bavnwl48zjd3",
+      "itens": [
+        {
+          "id": "item-1789949691415-rvrf",
+          "produtoId": "prod-2",
+          "nomeProduto": "Onion Rings",
+          "precoUnitario": 18.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": []
+        }
+      ],
+      "complementosPedido": [],
+      "total": 23.9,
+      "metodoPagamento": "Caixa",
+      "formaPagamentoDetalhe": "Dinheiro (Troco para R$ 50)",
+      "pagamentoPendente": true,
+      "tipoPedido": "delivery",
+      "isAgendado": false,
+      "enderecoEntrega": {
+        "rua": "Rua Santa Isabel",
+        "numero": "668",
+        "bairro": "Jardim Praia Grande",
+        "cidade": "Mongaguá",
+        "cep": "11733-106",
+        "taxaEntrega": 5
+      },
+      "trocoPara": "50",
+      "status": "Saiu para Entrega",
+      "dataCriacao": "20/09/2026 21:15",
+      "dataAtualizacao": "22:59",
+      "prontoCozinha": true,
+      "saiuParaEntrega": true
+    },
+    {
+      "id": "ord-1789944130799",
+      "senha": "#006",
+      "codigoLocalizador": "31023657",
+      "cliente": "skay",
+      "whatsapp": "(13) 99618-8674",
+      "trackingToken": "trc_66huh3szk5h65twicv0ll4",
+      "itens": [
+        {
+          "id": "item-1789944116429-4w1u",
+          "produtoId": "prod-3",
+          "nomeProduto": "X-Tudo",
+          "precoUnitario": 34.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": [
+            {
+              "grupoId": "grp-1",
+              "grupoNome": "Batata",
+              "ingredienteId": "ing-9",
+              "ingredienteNome": "Batata M",
+              "preco": 3
+            },
+            {
+              "grupoId": "grp-3",
+              "grupoNome": "Ponto da Carne",
+              "ingredienteId": "ing-16",
+              "ingredienteNome": "Bem Passado",
+              "preco": 0
+            }
+          ],
+          "isMeiaMeia": false,
+          "alertaEsquecimento": true,
+          "iconeEsquecimento": "aviso"
+        }
+      ],
+      "complementosPedido": [],
+      "total": 42.9,
+      "metodoPagamento": "Caixa",
+      "formaPagamentoDetalhe": "Dinheiro na Entrega",
+      "pagamentoPendente": true,
+      "tipoPedido": "delivery",
+      "isAgendado": false,
+      "enderecoEntrega": {
+        "rua": "Rua Santa Isabel",
+        "numero": "668",
+        "bairro": "Jardim Praia Grande",
+        "cidade": "Mongaguá",
+        "cep": "11733-106",
+        "taxaEntrega": 5
+      },
+      "status": "Saiu para Entrega",
+      "dataCriacao": "20/09/2026 19:42",
+      "dataAtualizacao": "20:38",
+      "mensagensChat": [
+        {
+          "id": "msg-1789944385350-8ols",
+          "remetente": "operador",
+          "nomeRemetente": "Operador PDV",
+          "texto": "oi",
+          "dataHora": "19:46",
+          "lida": true
+        },
+        {
+          "id": "msg-1789944405206-jsu4",
+          "remetente": "operador",
+          "nomeRemetente": "Operador PDV",
+          "texto": "Seu pagamento via PIX foi confirmado com sucesso! Obrigado.",
+          "dataHora": "19:46",
+          "lida": true
+        }
+      ],
+      "chatMessages": [
+        {
+          "id": "msg-1789944385350-8ols",
+          "sender": "operador",
+          "text": "oi",
+          "timestamp": "19:46",
+          "read": true
+        },
+        {
+          "id": "msg-1789944405206-jsu4",
+          "sender": "operador",
+          "text": "Seu pagamento via PIX foi confirmado com sucesso! Obrigado.",
+          "timestamp": "19:46",
+          "read": true
+        }
+      ],
+      "prontoCozinha": true,
+      "saiuParaEntrega": true
+    },
+    {
+      "id": "ord-1789815730031",
+      "senha": "#005",
+      "codigoLocalizador": "39626045",
+      "cliente": "tyureimut",
+      "whatsapp": "(13) 5563-3464",
+      "trackingToken": "trc_plqc9kel40cavqhc5rguw",
+      "itens": [
+        {
+          "id": "item-1789815670208-akcm",
+          "produtoId": "prod-1",
+          "nomeProduto": "teste",
+          "precoUnitario": 1,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": []
+        }
+      ],
+      "complementosPedido": [],
+      "total": 19,
+      "metodoPagamento": "Caixa",
+      "formaPagamentoDetalhe": "Cartão de Débito na Entrega",
+      "pagamentoPendente": true,
+      "tipoPedido": "delivery",
+      "isAgendado": false,
+      "enderecoEntrega": {
+        "rua": "Avenida Getúlio Vargas",
+        "numero": "444",
+        "bairro": "Centro",
+        "cidade": "Mongaguá",
+        "cep": "11730-066",
+        "taxaEntrega": 18
+      },
+      "status": "Entregue",
+      "dataCriacao": "19/09/2026 08:02",
+      "dataAtualizacao": "08:07",
+      "deliveryDriverId": "drv-2",
+      "deliveryRouteOrder": 1,
+      "prontoCozinha": true,
+      "saiuParaEntrega": true
+    },
+    {
+      "id": "ord-1789812603020",
+      "senha": "#004",
+      "codigoLocalizador": "14626903",
+      "cliente": "Retife",
+      "whatsapp": "(13) 99675-4343",
+      "trackingToken": "trc_jgcv5yyhu3e92j26qdznkh",
+      "itens": [
+        {
+          "id": "item-1789812521689-oixw",
+          "produtoId": "prod-5",
+          "nomeProduto": "X-Burger",
+          "precoUnitario": 24.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": [
+            {
+              "grupoId": "grp-3",
+              "grupoNome": "Ponto da Carne",
+              "ingredienteId": "ing-15",
+              "ingredienteNome": "Ao Ponto",
+              "preco": 0
+            }
+          ],
+          "isMeiaMeia": false
+        }
+      ],
+      "complementosPedido": [],
+      "total": 29.9,
+      "metodoPagamento": "Caixa",
+      "formaPagamentoDetalhe": "Dinheiro (Troco para R$ 100)",
+      "pagamentoPendente": true,
+      "tipoPedido": "delivery",
+      "isAgendado": false,
+      "enderecoEntrega": {
+        "rua": "Rua das Ondinas",
+        "numero": "45",
+        "bairro": "Jardim Praia Grande",
+        "cidade": "Mongaguá",
+        "cep": "11733-126",
+        "taxaEntrega": 5
+      },
+      "trocoPara": "100",
+      "status": "Saiu para Entrega",
+      "dataCriacao": "19/09/2026 07:10",
+      "dataAtualizacao": "20:38",
+      "saiuParaEntrega": true
+    },
+    {
+      "id": "ord-1789807380031",
+      "senha": "#003",
+      "cliente": "skay",
+      "whatsapp": "(13) 99618-8674",
+      "trackingToken": "trc_3nb6ysisc4fiwktnmlidji",
+      "itens": [
+        {
+          "id": "item-1789807289020-ms2t",
+          "produtoId": "prod-3",
+          "nomeProduto": "X-Tudo",
+          "precoUnitario": 34.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": [
+            {
+              "grupoId": "grp-3",
+              "grupoNome": "Ponto da Carne",
+              "ingredienteId": "ing-14",
+              "ingredienteNome": "Mal Passado",
+              "preco": 0
+            },
+            {
+              "grupoId": "grp-1",
+              "grupoNome": "Batata",
+              "ingredienteId": "ing-9",
+              "ingredienteNome": "Batata M",
+              "preco": 3
+            }
+          ],
+          "isMeiaMeia": false
+        },
+        {
+          "id": "item-1789807296370-3o1d",
+          "produtoId": "prod-6",
+          "nomeProduto": "Guaraná",
+          "precoUnitario": 6.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": [
+            {
+              "grupoId": "grp-2",
+              "grupoNome": "Tamanho Bebida",
+              "ingredienteId": "ing-12",
+              "ingredienteNome": "500ml",
+              "preco": 2
+            }
+          ],
+          "isMeiaMeia": false
+        },
+        {
+          "id": "item-1789807298721-6rw8",
+          "produtoId": "prod-2",
+          "nomeProduto": "Onion Rings",
+          "precoUnitario": 18.9,
+          "quantidade": 2,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": []
+        },
+        {
+          "id": "item-1789807301161-howm",
+          "produtoId": "prod-1",
+          "nomeProduto": "teste",
+          "precoUnitario": 1,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": []
+        },
+        {
+          "id": "item-1789807302818-wrb6",
+          "produtoId": "prod-9",
+          "nomeProduto": "Milk Shake",
+          "precoUnitario": 14.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": []
+        }
+      ],
+      "complementosPedido": [],
+      "total": 105.5,
+      "metodoPagamento": "Caixa",
+      "formaPagamentoDetalhe": "Cartão de Crédito na Entrega",
+      "pagamentoPendente": true,
+      "tipoPedido": "delivery",
+      "isAgendado": false,
+      "enderecoEntrega": {
+        "rua": "Rua Santa Isabel",
+        "numero": "668",
+        "bairro": "Jardim Praia Grande",
+        "cidade": "Mongaguá",
+        "cep": "11733-106",
+        "taxaEntrega": 5
+      },
+      "status": "Entregue",
+      "dataCriacao": "19/09/2026 05:43",
+      "dataAtualizacao": "19:44",
+      "deliveryDriverId": "drv-2",
+      "deliveryRouteOrder": 2,
+      "prontoCozinha": true,
+      "saiuParaEntrega": true
+    },
+    {
+      "id": "ord-1789775841512",
+      "senha": "#002",
+      "cliente": "youit",
+      "whatsapp": "(11) 98765-4356",
+      "trackingToken": "trc_rxz1bpi992basgiyic7dr",
+      "itens": [
+        {
+          "id": "item-1789775617053-kikr",
+          "produtoId": "prod-8",
+          "nomeProduto": "Coca-Cola",
+          "precoUnitario": 6.9,
+          "quantidade": 1,
+          "ingredientesRemovidos": [],
+          "complementosSelecionados": [
+            {
+              "grupoId": "grp-2",
+              "grupoNome": "Tamanho Bebida",
+              "ingredienteId": "ing-12",
+              "ingredienteNome": "500ml",
+              "preco": 2
+            }
+          ],
+          "isMeiaMeia": false
+        }
+      ],
+      "complementosPedido": [],
+      "total": 16.9,
+      "metodoPagamento": "Caixa",
+      "formaPagamentoDetalhe": "Pagar na Coleta",
+      "pagamentoPendente": true,
+      "tipoPedido": "delivery",
+      "isAgendado": false,
+      "enderecoEntrega": {
+        "rua": "Rua Rodrigues Alves",
+        "numero": "43",
+        "bairro": "Centro",
+        "cidade": "Mongaguá",
+        "cep": "11730-026",
+        "taxaEntrega": 8
+      },
+      "status": "Entregue",
+      "dataCriacao": "18/09/2026 20:57",
+      "dataAtualizacao": "05:36",
+      "saiuParaEntrega": true,
+      "deliveryDriverId": "drv-1"
+    },
+    {
       "id": "ord-1787335364970",
       "senha": "#001",
       "cliente": "Cliente #1",
@@ -686,9 +1197,9 @@
       "pagamentoPendente": false,
       "tipoPedido": "balcao",
       "isAgendado": false,
-      "status": "Entregue",
+      "status": "Cancelado",
       "dataCriacao": "21/08/2026 15:02",
-      "dataAtualizacao": "15:03",
+      "dataAtualizacao": "20:51",
       "noPainel": true
     }
   ],

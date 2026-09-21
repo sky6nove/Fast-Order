@@ -105,6 +105,7 @@ interface StoreContextType {
   confirmOrderDelivery: (orderId: string) => void;
   markDriverDeliveriesPaid: (driverId: string) => void;
   deleteOrder: (orderId: string) => void;
+  syncOrderDirectly: (order: Order) => void;
 
   settings: StoreSettings;
   updateSettings: (newSettings: Partial<StoreSettings>) => void;
@@ -341,7 +342,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             if (Array.isArray(s.ingredients)) setIngredients(s.ingredients);
             if (Array.isArray(s.complementGroups)) setComplementGroups(s.complementGroups);
             if (Array.isArray(s.products)) setProducts(s.products);
-            if (Array.isArray(s.orders)) setOrders(s.orders);
+            if (Array.isArray(s.orders)) {
+              setOrders((prevOrders) => {
+                const incomingOrders = s.orders;
+                const incomingMap = new Map(incomingOrders.map((o: Order) => [o.id, o]));
+                const merged = [...incomingOrders];
+                for (const localOrd of prevOrders) {
+                  if (!incomingMap.has(localOrd.id)) {
+                    merged.unshift(localOrd);
+                  }
+                }
+                return merged;
+              });
+            }
             if (Array.isArray(s.users)) setUsers(s.users);
           }
         };
@@ -456,10 +469,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               } catch (e) {}
             }
             if (Array.isArray(s.orders)) {
-              setOrders(s.orders);
-              try {
-                localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(s.orders));
-              } catch (e) {}
+              setOrders((prevOrders) => {
+                const serverOrders = s.orders;
+                const serverMap = new Map(serverOrders.map((o: Order) => [o.id, o]));
+                const merged = [...serverOrders];
+                // Keep local orders that server doesn't have yet so they NEVER disappear!
+                for (const localOrd of prevOrders) {
+                  if (!serverMap.has(localOrd.id)) {
+                    merged.unshift(localOrd);
+                  }
+                }
+                try {
+                  localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(merged));
+                } catch (e) {}
+                return merged;
+              });
             }
             if (Array.isArray(s.users)) {
               setUsers(s.users);
@@ -993,13 +1017,48 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       dataAtualizacao: formattedDate,
     };
 
-    setOrders((prev) => [newOrder, ...prev]);
+    setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);
+
+    // Save immediately to localStorage so it is never lost on refresh or tab switch
+    try {
+      const existingStored = safeJsonParse<Order[]>(localStorage.getItem(STORAGE_KEYS.ORDERS), []);
+      const updatedStored = [newOrder, ...existingStored.filter((o) => o.id !== newOrder.id)];
+      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(updatedStored));
+    } catch (e) {}
+
+    // Eagerly persist order to backend server via atomic endpoint
+    fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ order: newOrder }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.updatedAt) {
+          lastSyncTimestampRef.current = data.updatedAt;
+        }
+      })
+      .catch((err) => console.warn('Falha ao persistir pedido imediatamente no servidor:', err));
+
+    // Instant multi-tab broadcast
+    try {
+      syncChannelRef.current?.postMessage({
+        type: 'STORE_SYNC',
+        state: { orders: [newOrder, ...orders.filter((o) => o.id !== newOrder.id)] },
+      });
+    } catch (e) {}
 
     // Increment store ticket counter
-    setSettings((prev) => ({
-      ...prev,
-      contadorSenha: prev.contadorSenha + 1,
-    }));
+    setSettings((prev) => {
+      const updated = {
+        ...prev,
+        contadorSenha: prev.contadorSenha + 1,
+      };
+      try {
+        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updated));
+      } catch (e) {}
+      return updated;
+    });
 
     // Automatic WhatsApp notification for new order if enabled
     if (settings.whatsappAtivo && whatsapp && settings.whatsappMsgNovoPedido !== false) {
@@ -1008,7 +1067,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const tpl = settings.whatsappTextoNovoPedido || defaultTpl;
       const formatWp = (template: string, vars: Record<string, string>) => {
         let res = template;
+        const cleanSenha = (vars.senha || '').replace(/^#+/, '');
+        res = res.replace(/#\{senha\}/g, `#${cleanSenha}`).replace(/\{senha\}/g, `#${cleanSenha}`);
         for (const [k, v] of Object.entries(vars)) {
+          if (k === 'senha') continue;
           res = res.replace(new RegExp(`\\{${k}\\}`, 'g'), v);
         }
         return res;
@@ -1066,7 +1128,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       const formatWp = (template: string, vars: Record<string, string>) => {
         let res = template;
+        const cleanSenha = (vars.senha || '').replace(/^#+/, '');
+        res = res.replace(/#\{senha\}/g, `#${cleanSenha}`).replace(/\{senha\}/g, `#${cleanSenha}`);
         for (const [k, v] of Object.entries(vars)) {
+          if (k === 'senha') continue;
           res = res.replace(new RegExp(`\\{${k}\\}`, 'g'), v);
         }
         return res;
@@ -1296,8 +1361,33 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteOrder = (orderId: string) => {
+    isLocalDirtyRef.current = true;
     setOrders((prev) => prev.filter((o) => o.id !== orderId));
+    try {
+      const existingStored = safeJsonParse<Order[]>(localStorage.getItem(STORAGE_KEYS.ORDERS), []);
+      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(existingStored.filter((o) => o.id !== orderId)));
+    } catch (e) {}
+    fetch(`/api/orders/${encodeURIComponent(orderId)}`, { method: 'DELETE' }).catch(() => {});
   };
+
+  const syncOrderDirectly = useCallback((orderToSync: Order) => {
+    if (!orderToSync || !orderToSync.id) return;
+    setOrders((prev) => {
+      const exists = prev.some((o) => o.id === orderToSync.id);
+      if (exists) {
+        return prev.map((o) => (o.id === orderToSync.id ? { ...o, ...orderToSync } : o));
+      }
+      return [orderToSync, ...prev];
+    });
+    try {
+      const existingStored = safeJsonParse<Order[]>(localStorage.getItem(STORAGE_KEYS.ORDERS), []);
+      const exists = existingStored.some((o) => o.id === orderToSync.id);
+      const updated = exists
+        ? existingStored.map((o) => (o.id === orderToSync.id ? { ...o, ...orderToSync } : o))
+        : [orderToSync, ...existingStored];
+      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(updated));
+    } catch (e) {}
+  }, []);
 
   // Chat & Cancelamento de Pedido
   const sendOrderChatMessage = (
@@ -1872,6 +1962,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         confirmOrderDelivery,
         markDriverDeliveriesPaid,
         deleteOrder,
+        syncOrderDirectly,
         users,
         currentUser,
         login,

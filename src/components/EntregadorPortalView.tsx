@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Order } from '../types';
-import { getOrderAttentionItems } from '../utils/alertIcons';
-import { getOrderCodigoLocalizador } from '../utils/orderUtils';
+import { getOrderAttentionItems, AttentionItemInfo } from '../utils/alertIcons';
+import { getOrderCodigoLocalizador, formatOrderNumber } from '../utils/orderUtils';
+import { orderRequiresCardMachine, getOrderTrocoInfo } from '../utils/paymentAlerts';
 import { isOrderInCurrentShift } from './OrdersView';
 import jsQR from 'jsqr';
 import {
@@ -35,6 +36,9 @@ import {
   MessageSquare,
   ChevronDown,
   ChevronUp,
+  CreditCard,
+  Banknote,
+  Coins,
 } from 'lucide-react';
 
 function playBeepSound() {
@@ -60,6 +64,7 @@ function playBeepSound() {
 export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({ onBackToAdmin }) => {
   const {
     orders,
+    products,
     settings,
     assignOrderDriver,
     updateOrderRouteOrder,
@@ -79,6 +84,12 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
   const [isLockedByToken, setIsLockedByToken] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+
+  // Alerta de conferência para Produto Passível de Esquecimento ao agregar ao itinerário
+  const [pendingAttentionOrder, setPendingAttentionOrder] = useState<{
+    order: Order;
+    attentionItems: AttentionItemInfo[];
+  } | null>(null);
 
   // Rastreamento dos pedidos concluídos na rota ativa atual
   // Regra: "a rota (itinerário) fica na tela até cocluir a rota ao apertar concluir o pedido vai para o ultimo da lista conluiu todos vai para o historico do turno do entregador"
@@ -196,9 +207,13 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
       if (ord.deliveryDriverId && ord.deliveryDriverId !== selectedDriverId) return false;
 
       // Se o pedido NÃO está atribuído a nenhum entregador (disponível para auto-coleta):
-      // Só visualiza se o entregador tiver permissão de ver prontos e o status for 'Pronto' (ou saiuParaEntrega)
+      // Regra rígida: só visualiza se o entregador tiver permissão de ver prontos
       if (!activeDriver?.permissaoVerProntos) return false;
       if (ord.status !== 'Pronto' && !ord.saiuParaEntrega) return false;
+    } else {
+      // Quando selectedDriverId === 'all':
+      // Se o entregador ativo não tem permissão para ver pedidos prontos, nunca exibe pedidos não atribuídos
+      if (!activeDriver?.permissaoVerProntos && !ord.deliveryDriverId) return false;
     }
     return true;
   });
@@ -213,11 +228,13 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
       return a.id.localeCompare(b.id);
     });
 
-  // Pedidos não atribuídos ou abertos para coleta (ou de todos se selectedDriverId === 'all')
-  const otherActiveOrders = filteredActiveOrders.filter((ord) => {
-    if (selectedDriverId === 'all') return true;
-    return ord.deliveryDriverId !== selectedDriverId;
-  });
+  // Pedidos não atribuídos ou abertos para coleta (somente exibidos se o entregador tiver permissão de ver prontos)
+  const otherActiveOrders = React.useMemo(() => {
+    // Se o entregador NÃO tem permissão de ver prontos, ele NUNCA pode ver pedidos disponíveis (agrega somente via QR code ou digitando)
+    if (!activeDriver?.permissaoVerProntos) return [];
+    if (selectedDriverId === 'all') return [];
+    return filteredActiveOrders.filter((ord) => !ord.deliveryDriverId);
+  }, [activeDriver, selectedDriverId, filteredActiveOrders]);
 
   // Pedidos entregues nesta rota ativa (que vão para o ÚLTIMO da lista até concluir toda a rota)
   // Regra: "a rota (itinerário) fica na tela até cocluir a rota ao apertar concluir o pedido vai para o ultimo da lista conluiu todos vai para o historico do turno do entregador"
@@ -271,6 +288,28 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
         ...filteredActiveOrders.sort((a, b) => (a.deliveryRouteOrder ?? 999) - (b.deliveryRouteOrder ?? 999)),
         ...myCompletedInRoute,
       ];
+
+  // Alerta de Forma de Pagamento no Itinerário (Configuração: deliveryAlertaFormaPagamentoItinerario)
+  // Regra: "ligar alerta de forma de pagamento para não esquecer a maquininha de cartão se caso pedido não estiver pago uma vez por itinerário,
+  // quando tiver que levar troco alertar entregador sobre troco em todos pedidos com troco maquininha somente a primeira vez mostre um icone para esse alerta de maquininha ou para troco junto com a mensagem."
+  const isPaymentAlertActive = settings.deliveryAlertaFormaPagamentoItinerario !== false;
+
+  // Identifica o primeiro pedido do itinerário que necessita de maquininha de cartão (regra: 1 vez por itinerário)
+  const firstCardOrderId = React.useMemo(() => {
+    if (!isPaymentAlertActive) return null;
+    const firstPending = myPendingOrders.find((o) => orderRequiresCardMachine(o));
+    if (firstPending) return firstPending.id;
+    const firstActive = sortedActiveOrders.find((o) => o.status !== 'Entregue' && orderRequiresCardMachine(o));
+    return firstActive ? firstActive.id : null;
+  }, [isPaymentAlertActive, myPendingOrders, sortedActiveOrders]);
+
+  const hasCardMachineInRoute = Boolean(firstCardOrderId);
+
+  // Pedidos que necessitam de troco no itinerário ativo
+  const trocoOrdersInRoute = React.useMemo(() => {
+    if (!isPaymentAlertActive) return [];
+    return myPendingOrders.filter((o) => o.status !== 'Entregue' && getOrderTrocoInfo(o).hasTroco);
+  }, [isPaymentAlertActive, myPendingOrders]);
 
   // Shift completed orders (Histórico do Turno Ativo)
   // Regra: mostram as entregas concluídas do turno ativo. O histórico fica ativo até o pagamento for concluído.
@@ -353,6 +392,84 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
     }
   };
 
+  // Executa a agregação definitiva do pedido ao itinerário do entregador ativo
+  const executeAggregateOrder = useCallback((targetOrder: Order) => {
+    if (!activeDriver) return;
+    const locCode = getOrderCodigoLocalizador(targetOrder);
+
+    // Agrega o pedido ao portal deste entregador e vincula para ser entregue
+    assignOrderDriver(targetOrder.id, activeDriver.id);
+
+    // Avança o status do pedido para 'Pronto'
+    if (targetOrder.status !== 'Pronto' && targetOrder.status !== 'Saiu para Entrega') {
+      updateOrderStatus(targetOrder.id, 'Pronto', { prontoCozinha: true });
+    }
+
+    // Define ordem na rota do entregador
+    const myOrders = allDeliveryOrders.filter(
+      (o) => o.deliveryDriverId === activeDriver.id && o.status !== 'Entregue' && o.status !== 'Cancelado'
+    );
+    updateOrderRouteOrder(targetOrder.id, myOrders.length + 1);
+
+    playBeepSound();
+    setActiveTab('itinerario');
+    setScanResult(null); // Mantém toda a rota visível
+
+    // Lembrete de pagamento ao agregar (se ativo)
+    let paymentTips = '';
+    if (settings.deliveryAlertaFormaPagamentoItinerario !== false) {
+      if (orderRequiresCardMachine(targetOrder)) {
+        const alreadyHadCard = myOrders.some((o) => orderRequiresCardMachine(o));
+        if (!alreadyHadCard) {
+          paymentTips += ' 💳 Lembrete: Levar a Maquininha de Cartão!';
+        }
+      }
+      const troco = getOrderTrocoInfo(targetOrder);
+      if (troco.hasTroco) {
+        paymentTips += ` 💵 Atenção: Levar troco para R$ ${troco.trocoParaText}!`;
+      }
+    }
+
+    setFeedbackMessage({
+      type: 'success',
+      text: `✅ Pedido ${formatOrderNumber(targetOrder.senha)} (Localizador: ${locCode}) agregado com sucesso! Status avançado para PRONTO.${paymentTips}`,
+    });
+  }, [activeDriver, allDeliveryOrders, assignOrderDriver, updateOrderStatus, updateOrderRouteOrder, settings.deliveryAlertaFormaPagamentoItinerario]);
+
+  // Inicia agregação verificando se há produtos marcados como "Produto Passível de Esquecimento"
+  const handleRequestAggregate = useCallback((targetOrder: Order, isFromCode = false) => {
+    if (!activeDriver) {
+      setFeedbackMessage({
+        type: 'error',
+        text: 'Selecione seu nome de entregador no topo do portal antes de agregar o pedido ao seu itinerário.',
+      });
+      return;
+    }
+
+    // Regra: "quando o entregador que não tem permissão para ver pedidos pronto mostro abaixo os outros pedidos disponiveis e ao clicar agregou isso não pode acontecer ele não pode ver somente agrega via qr code ou digitando"
+    if (!activeDriver.permissaoVerProntos && !isFromCode) {
+      setFeedbackMessage({
+        type: 'error',
+        text: 'Você não tem permissão para selecionar pedidos da lista visual. Para agregar ao seu itinerário, escaneie o QR Code ou digite o código/número.',
+      });
+      return;
+    }
+
+    // Regra: "quando o entregador agrega um pedido ao seu itinerário e estiver produtos marcados 'Produto Passível de Esquecimento' alerta e clica em ok coletado."
+    const attentionItems = getOrderAttentionItems(targetOrder, products);
+    if (attentionItems.length > 0) {
+      playBeepSound();
+      setPendingAttentionOrder({
+        order: targetOrder,
+        attentionItems,
+      });
+      return;
+    }
+
+    // Sem itens passíveis de esquecimento, agrega imediatamente
+    executeAggregateOrder(targetOrder);
+  }, [activeDriver, products, executeAggregateOrder]);
+
   // Action to locate an order by locator code or order number and aggregate it to the driver
   const handleLocateCode = useCallback((rawCode: string) => {
     const clean = rawCode.trim().replace(/[^a-zA-Z0-9]/g, '');
@@ -382,7 +499,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
     if (targetOrder.status === 'Cancelado') {
       setFeedbackMessage({
         type: 'error',
-        text: `O Pedido #${targetOrder.senha} foi cancelado pelo estabelecimento.`,
+        text: `O Pedido ${formatOrderNumber(targetOrder.senha)} foi cancelado pelo estabelecimento.`,
       });
       return;
     }
@@ -394,12 +511,12 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
         setActiveTab('historico');
         setFeedbackMessage({
           type: 'info',
-          text: `Pedido #${targetOrder.senha} já foi entregue por você neste turno! Detalhes disponíveis no Histórico do Turno.`,
+          text: `Pedido ${formatOrderNumber(targetOrder.senha)} já foi entregue por você neste turno! Detalhes disponíveis no Histórico do Turno.`,
         });
       } else {
         setFeedbackMessage({
           type: 'info',
-          text: `O Pedido #${targetOrder.senha} (Localizador: ${locCode}) já foi finalizado e entregue.`,
+          text: `O Pedido ${formatOrderNumber(targetOrder.senha)} (Localizador: ${locCode}) já foi finalizado e entregue.`,
         });
       }
       return;
@@ -412,7 +529,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
       const nomeOutro = outroEntregador ? outroEntregador.nome : 'outro entregador';
       setFeedbackMessage({
         type: 'error',
-        text: `⛔ Bloqueado: O Pedido #${targetOrder.senha} (Localizador: ${locCode}) já foi agregado pelo entregador "${nomeOutro}". Outro entregador não pode agregar o mesmo pedido! Somente o operador na Área do Entregador pode liberar este pedido para coleta novamente.`,
+        text: `⛔ Bloqueado: O Pedido ${formatOrderNumber(targetOrder.senha)} (Localizador: ${locCode}) já foi agregado pelo entregador "${nomeOutro}". Outro entregador não pode agregar o mesmo pedido! Somente o operador na Área do Entregador pode liberar este pedido para coleta novamente.`,
       });
       return;
     }
@@ -428,47 +545,18 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
       setScanResult(null); // Mantém toda a rota visível
       setFeedbackMessage({
         type: 'info',
-        text: `Pedido #${targetOrder.senha} conferido no seu itinerário! Status garantido como PRONTO.`,
+        text: `Pedido ${formatOrderNumber(targetOrder.senha)} conferido no seu itinerário! Status garantido como PRONTO.`,
       });
       return;
     }
 
     // Caso 5: Pedido DISPONÍVEL para coleta (sem entregador vinculado)
-    // Regra: "o entregador que não tem permissão de ver os pedidos prontos, ao scanear ou digitar o código localizador agrega o pedido ao seu portal de entrega, e vincula para ser entregue."
-    // Regra: "se caso o entregador escanear o pedido o status do pedido avança e altera para pronto."
+    // Regra: "quando o entregador agrega um pedido ao seu itinerário e estiver produtos marcados 'Produto Passível de Esquecimento' alerta e clica em ok coletado."
     if (!targetOrder.deliveryDriverId) {
-      if (!activeDriver) {
-        setFeedbackMessage({
-          type: 'error',
-          text: 'Selecione seu nome de entregador no topo do portal antes de agregar o pedido ao seu itinerário.',
-        });
-        return;
-      }
-
-      // Agrega o pedido ao portal deste entregador e vincula para ser entregue
-      assignOrderDriver(targetOrder.id, activeDriver.id);
-
-      // Avança o status do pedido para 'Pronto'
-      if (targetOrder.status !== 'Pronto' && targetOrder.status !== 'Saiu para Entrega') {
-        updateOrderStatus(targetOrder.id, 'Pronto', { prontoCozinha: true });
-      }
-
-      // Define ordem na rota do entregador
-      const myOrders = allDeliveryOrders.filter(
-        (o) => o.deliveryDriverId === activeDriver.id && o.status !== 'Entregue' && o.status !== 'Cancelado'
-      );
-      updateOrderRouteOrder(targetOrder.id, myOrders.length + 1);
-
-      playBeepSound();
-      setActiveTab('itinerario');
-      setScanResult(null); // Mantém toda a rota visível
-      setFeedbackMessage({
-        type: 'success',
-        text: `✅ Pedido #${targetOrder.senha} (Localizador: ${locCode}) agregado com sucesso! Status avançado para PRONTO e vinculado à sua rota.`,
-      });
+      handleRequestAggregate(targetOrder, true);
       return;
     }
-  }, [allDeliveryOrders, activeDriver, drivers, assignOrderDriver, updateOrderRouteOrder, updateOrderStatus, playBeepSound]);
+  }, [allDeliveryOrders, activeDriver, drivers, updateOrderStatus, handleRequestAggregate]);
 
   // Real-time camera scanner via jsQR
   const stopCamera = useCallback(() => {
@@ -828,6 +916,48 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
               </div>
             ) : (
               <div className="space-y-3">
+                {/* Banner de Conferência de Saída da Rota (se alerta ligado e houver maquininha ou troco) */}
+                {isPaymentAlertActive && activeDriver && (hasCardMachineInRoute || trocoOrdersInRoute.length > 0) && (
+                  <div className="bg-gradient-to-r from-amber-50 to-orange-50/90 border border-amber-300/80 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+                    <div className="flex items-center gap-2.5">
+                      <div className="p-2 bg-amber-500 text-white rounded-xl shrink-0 shadow-2xs">
+                        <AlertTriangle size={18} />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-black text-amber-950 uppercase tracking-wide">
+                            Conferência de Saída da Rota
+                          </span>
+                          <span className="text-[10px] bg-amber-200/90 text-amber-950 font-bold px-1.5 py-0.2 rounded">
+                            Antes de Sair
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-amber-900 mt-0.5">
+                          Verifique os itens financeiros antes de iniciar as entregas do itinerário:
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {hasCardMachineInRoute && (
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold shadow-2xs">
+                          <CreditCard size={14} className="text-blue-100" />
+                          <span>Levar Maquininha</span>
+                          <span className="text-[10px] bg-blue-800/80 px-1 py-0.2 rounded text-blue-100 font-medium">
+                            1x no Itinerário
+                          </span>
+                        </div>
+                      )}
+                      {trocoOrdersInRoute.length > 0 && (
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-2xs">
+                          <Banknote size={14} className="text-emerald-100" />
+                          <span>Levar Troco ({trocoOrdersInRoute.length} {trocoOrdersInRoute.length === 1 ? 'pedido' : 'pedidos'})</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {sortedActiveOrders.map((order, idx) => {
                   const attentionItems = getOrderAttentionItems(order);
                   const assignedDriver = drivers.find((d) => d.id === order.deliveryDriverId);
@@ -846,6 +976,11 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                   const isFirstInRoute = myPendingIdx === 0;
 
                   const isExpanded = expandedOrderIds.has(order.id);
+
+                  // Informações e alertas de pagamento
+                  const trocoInfo = getOrderTrocoInfo(order);
+                  const isCardMachineOrder = isPaymentAlertActive && !isDeliveredInRoute && order.id === firstCardOrderId;
+                  const isTrocoOrder = isPaymentAlertActive && !isDeliveredInRoute && trocoInfo.hasTroco;
 
                   return (
                     <div
@@ -910,7 +1045,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
 
                           {/* Pedido #senha */}
                           <span className="px-2 py-0.5 rounded-md bg-stone-900 text-white font-serif font-bold text-xs">
-                            Pedido #{order.senha}
+                            Pedido {formatOrderNumber(order.senha)}
                           </span>
 
                           {/* Código Localizador */}
@@ -929,15 +1064,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                           {isUnassigned && activeDriver && activeDriver.permissaoVerProntos && (
                             <button
                               onClick={() => {
-                                assignOrderDriver(order.id, activeDriver.id);
-                                if (order.status !== 'Pronto' && order.status !== 'Saiu para Entrega') {
-                                  updateOrderStatus(order.id, 'Pronto', { prontoCozinha: true });
-                                }
-                                playBeepSound();
-                                setFeedbackMessage({
-                                  type: 'success',
-                                  text: `Pedido #${order.senha} atribuído com sucesso a ${activeDriver.nome}!`,
-                                });
+                                handleRequestAggregate(order);
                               }}
                               className="inline-flex items-center gap-1 px-2 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
                               title="Coletar Pedido"
@@ -1071,6 +1198,58 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                         )}
                       </div>
 
+                      {/* Alertas de Forma de Pagamento no Itinerário (Maquininha 1x por itinerário / Troco em todos os pedidos com troco) */}
+                      {(isCardMachineOrder || isTrocoOrder) && (
+                        <div className="space-y-1.5 pt-0.5">
+                          {/* Alerta de Maquininha (somente a primeira vez por itinerário) */}
+                          {isCardMachineOrder && (
+                            <div className="flex items-center gap-2.5 p-2 px-3 rounded-xl bg-blue-50 border border-blue-200/90 text-blue-900 text-xs font-bold shadow-2xs">
+                              <div className="p-1.5 bg-blue-600 text-white rounded-lg shrink-0 flex items-center justify-center shadow-xs">
+                                <CreditCard size={15} />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-black text-blue-950 block leading-tight text-xs uppercase tracking-wide">
+                                    Não Esquecer a Maquininha de Cartão
+                                  </span>
+                                </div>
+                                <span className="text-[11px] font-medium text-blue-800 block truncate">
+                                  Cobrar no cartão na entrega ({order.formaPagamentoDetalhe || 'Cartão'}) • R$ {order.total.toFixed(2).replace('.', ',')}
+                                </span>
+                              </div>
+                              <span className="text-[10px] bg-blue-200/90 text-blue-950 font-bold px-1.5 py-0.5 rounded shrink-0">
+                                1x no Itinerário
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Alerta de Troco (em todos os pedidos com troco) */}
+                          {isTrocoOrder && (
+                            <div className="flex items-center gap-2.5 p-2 px-3 rounded-xl bg-emerald-50 border border-emerald-200/90 text-emerald-900 text-xs font-bold shadow-2xs">
+                              <div className="p-1.5 bg-emerald-600 text-white rounded-lg shrink-0 flex items-center justify-center shadow-xs">
+                                <Banknote size={15} />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <span className="font-black text-emerald-950 block leading-tight text-xs uppercase tracking-wide">
+                                  Levar Troco do Cliente
+                                </span>
+                                <span className="text-[11px] font-medium text-emerald-800 block truncate">
+                                  Troco para R$ {trocoInfo.trocoParaText}
+                                  {trocoInfo.valorTrocoCalculado !== undefined && (
+                                    <strong className="ml-1 text-emerald-950">
+                                      • Devolver R$ {trocoInfo.valorTrocoCalculado.toFixed(2).replace('.', ',')}
+                                    </strong>
+                                  )}
+                                </span>
+                              </div>
+                              <span className="text-[10px] bg-emerald-200/90 text-emerald-950 font-bold px-1.5 py-0.5 rounded shrink-0">
+                                Levar Troco
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {/* Detalhes Colapsáveis (Itens, Anti-esquecimento, Cobrança, Taxa, Data/Hora) */}
                       {isExpanded && (
                         <div className="pt-2 border-t border-dashed border-stone-200 text-xs space-y-2 bg-stone-50/50 -mx-3.5 -mb-3.5 sm:-mx-4 sm:-mb-4 p-3.5 sm:p-4 rounded-b-xl">
@@ -1129,6 +1308,12 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                               {order.pagamentoPendente && (
                                 <span className="text-amber-700 font-bold ml-1 bg-amber-50 px-1 py-0.5 rounded border border-amber-200 text-[10px]">
                                   Receber na entrega
+                                </span>
+                              )}
+                              {trocoInfo.hasTroco && (
+                                <span className="text-emerald-800 font-bold ml-1 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 text-[10px] inline-flex items-center gap-1">
+                                  <Banknote size={10} />
+                                  Troco p/ R$ {trocoInfo.trocoParaText}
                                 </span>
                               )}
                             </span>
@@ -1249,7 +1434,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                         <div className="space-y-1 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="px-2.5 py-0.5 rounded-lg bg-stone-900 text-white font-serif font-bold text-xs">
-                              Pedido #{order.senha}
+                              Pedido {formatOrderNumber(order.senha)}
                             </span>
                             <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 text-amber-950 font-mono font-bold text-xs border border-amber-300 flex items-center gap-1">
                               <KeyRound size={11} className="text-amber-700" />
@@ -1312,7 +1497,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                       >
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-stone-900">Pedido #{order.senha}</span>
+                            <span className="font-bold text-stone-900">Pedido {formatOrderNumber(order.senha)}</span>
                             <span className="font-mono text-stone-600 bg-stone-200 px-2 py-0.5 rounded text-[11px]">
                               Localizador: {locCode}
                             </span>
@@ -1435,70 +1620,20 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
               <p className="text-xs text-red-600 bg-red-50 p-3 rounded-xl border border-red-200">{cameraError}</p>
             )}
 
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold text-stone-700">Ou simule a leitura de um pedido de teste:</p>
-                <button
-                  onClick={() => {
-                    stopCamera();
-                    setManualCodeInput('');
-                    setIsManualInputModalOpen(true);
-                  }}
-                  className="text-xs text-[#D94B2B] hover:underline font-bold"
-                >
-                  Digitar 8 dígitos
-                </button>
-              </div>
-
-              <div className="max-h-40 overflow-y-auto space-y-1.5">
-                {allDeliveryOrders
-                  .filter((o) => o.status !== 'Cancelado' && o.status !== 'Entregue')
-                  .map((o) => {
-                    const loc = getOrderCodigoLocalizador(o);
-                    const isMine = activeDriver && o.deliveryDriverId === activeDriver.id;
-                    const isOther = o.deliveryDriverId && activeDriver && o.deliveryDriverId !== activeDriver.id;
-                    const isAvailable = !o.deliveryDriverId;
-                    const otherDriver = isOther ? drivers.find((d) => d.id === o.deliveryDriverId) : null;
-
-                    return (
-                      <button
-                        key={o.id}
-                        onClick={() => {
-                          stopCamera();
-                          handleLocateCode(loc);
-                        }}
-                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                          isMine
-                            ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
-                            : isAvailable
-                            ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300'
-                            : 'bg-stone-50 hover:bg-stone-100 text-stone-700 border-stone-200'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 text-left truncate">
-                          <span>Pedido #{o.senha}</span>
-                          <span className="font-mono text-stone-500 font-normal text-[11px]">({loc})</span>
-                          {isAvailable && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-emerald-200 text-emerald-900 font-bold shrink-0">
-                              🟢 Disponível Coleta
-                            </span>
-                          )}
-                          {isMine && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-amber-200 text-amber-900 font-bold shrink-0">
-                              Seu Itinerário
-                            </span>
-                          )}
-                          {isOther && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-red-100 text-red-800 font-bold shrink-0">
-                              🔒 Com {otherDriver?.nome || 'outro'}
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[#D94B2B] shrink-0 font-bold text-xs ml-2">Ler QR</span>
-                      </button>
-                    );
-                  })}
-              </div>
+            {/* Alternativa para digitar o código manualmente */}
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  stopCamera();
+                  setManualCodeInput('');
+                  setIsManualInputModalOpen(true);
+                }}
+                className="w-full py-3 px-4 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 border border-stone-300 cursor-pointer"
+              >
+                <KeyRound size={16} className="text-[#D94B2B]" />
+                <span>Digitar Código Localizador (8 Dígitos)</span>
+              </button>
             </div>
 
             <div className="flex justify-end pt-2 border-t border-stone-100">
@@ -1507,6 +1642,103 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                 className="px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
               >
                 Fechar Câmera
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL ALERTA: PRODUTO PASSÍVEL DE ESQUECIMENTO AO AGREGAR AO ITINERÁRIO */}
+      {/* ========================================================================= */}
+      {pendingAttentionOrder && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-amber-400 space-y-4 animate-in fade-in zoom-in-95">
+            {/* Cabeçalho do Alerta */}
+            <div className="flex items-start gap-3.5 pb-2 border-b border-amber-100">
+              <div className="p-3 bg-amber-100 text-amber-700 rounded-2xl shrink-0 flex items-center justify-center shadow-xs">
+                <AlertTriangle size={28} className="text-amber-600 animate-pulse" />
+              </div>
+              <div className="space-y-0.5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-100 px-2 py-0.5 rounded-md inline-block">
+                  Conferência Obrigatória de Coleta
+                </span>
+                <h3 className="text-base font-black text-stone-900 leading-tight">
+                  Produto Passível de Esquecimento!
+                </h3>
+                <p className="text-xs text-stone-600 font-medium">
+                  Pedido <strong className="text-stone-900 font-bold">{formatOrderNumber(pendingAttentionOrder.order.senha)}</strong> • Localizador:{' '}
+                  <strong className="font-mono text-amber-900 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                    {getOrderCodigoLocalizador(pendingAttentionOrder.order)}
+                  </strong>
+                </p>
+              </div>
+            </div>
+
+            {/* Mensagem de Instrução */}
+            <div className="p-3 bg-amber-50/90 rounded-2xl border border-amber-200 text-xs text-amber-950 space-y-1">
+              <p className="font-bold flex items-center gap-1.5 text-amber-900">
+                <span>⚠️</span>
+                <span>Atenção antes de colocar na bag:</span>
+              </p>
+              <p className="text-amber-900/90 leading-relaxed text-[11.5px]">
+                Este pedido contém itens de atenção especial que costumam ser esquecidos (bebidas da geladeira, sobremesas, acompanhamentos ou talheres). Por favor, verifique se coletou todos os itens abaixo antes de prosseguir:
+              </p>
+            </div>
+
+            {/* Lista com destaque dos Itens Passíveis de Esquecimento */}
+            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+              {pendingAttentionOrder.attentionItems.map((att, idx) => (
+                <div
+                  key={`${att.item.produtoId}-${idx}`}
+                  className="p-3 rounded-2xl bg-amber-50/40 border border-amber-200/80 flex items-center justify-between gap-3 shadow-2xs"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-2xl shrink-0" role="img" aria-label={att.config.label}>
+                      {att.config.emoji}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-black text-amber-950 bg-amber-200/80 px-1.5 py-0.5 rounded-md shrink-0">
+                          {att.item.quantidade}x
+                        </span>
+                        <span className="text-xs font-bold text-stone-900 truncate">
+                          {att.item.nome}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-amber-800 font-semibold block mt-0.5">
+                        Categoria: {att.config.label}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-bold text-amber-800 bg-white border border-amber-300 px-2 py-1 rounded-lg shrink-0 shadow-2xs">
+                    Conferir
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Botões de Ação */}
+            <div className="pt-2 space-y-2 border-t border-stone-100">
+              <button
+                type="button"
+                onClick={() => {
+                  const targetOrd = pendingAttentionOrder.order;
+                  setPendingAttentionOrder(null);
+                  executeAggregateOrder(targetOrd);
+                }}
+                className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white rounded-2xl text-sm font-black shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <CheckCircle2 size={18} />
+                <span>OK, Coletado</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPendingAttentionOrder(null)}
+                className="w-full py-2 px-3 text-xs text-stone-500 hover:text-stone-700 font-bold hover:bg-stone-100 rounded-xl transition-colors cursor-pointer text-center"
+              >
+                Voltar e conferir na cozinha
               </button>
             </div>
           </div>

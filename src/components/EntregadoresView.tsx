@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
 import { DeliveryDriver, Order } from '../types';
 import { getOperationalUrl } from '../utils/securityTokens';
-import { getOrderCodigoLocalizador, isOrderFullyPaid } from '../utils/orderUtils';
+import { getOrderCodigoLocalizador, isOrderFullyPaid, formatOrderNumber } from '../utils/orderUtils';
 import { printOrderReceipt } from '../utils/printer';
 import {
   Bike,
@@ -82,8 +82,7 @@ export const EntregadoresView: React.FC = () => {
   // Delivery orders tab state
   const [deliverySearchQuery, setDeliverySearchQuery] = useState('');
   const [deliveryFilterStatus, setDeliveryFilterStatus] = useState<'all' | 'vinculados' | 'disponiveis' | 'entregues'>('all');
-  const [isManualLocateModalOpen, setIsManualLocateModalOpen] = useState(false);
-  const [operatorManualCode, setOperatorManualCode] = useState('');
+  const [deliveryDriverFilter, setDeliveryDriverFilter] = useState<string>('all');
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
 
   const showToast = (type: 'success' | 'info' | 'error', text: string) => {
@@ -132,6 +131,15 @@ export const EntregadoresView: React.FC = () => {
         if (ord.status !== 'Entregue') return false;
       }
 
+      // Specific Driver filter
+      if (deliveryDriverFilter !== 'all') {
+        if (deliveryDriverFilter === 'unassigned') {
+          if (ord.deliveryDriverId) return false;
+        } else if (ord.deliveryDriverId !== deliveryDriverFilter) {
+          return false;
+        }
+      }
+
       // Search text query (locator code, senha, client, driver, street, phone)
       if (deliverySearchQuery.trim()) {
         const q = deliverySearchQuery.toLowerCase().trim();
@@ -158,7 +166,7 @@ export const EntregadoresView: React.FC = () => {
 
       return true;
     });
-  }, [allDeliveryOrders, deliveryFilterStatus, deliverySearchQuery, drivers]);
+  }, [allDeliveryOrders, deliveryFilterStatus, deliveryDriverFilter, deliverySearchQuery, drivers]);
 
   // Operator Action: Release order so it is available for collection again
   const handleReleaseOrder = (order: Order) => {
@@ -167,7 +175,7 @@ export const EntregadoresView: React.FC = () => {
     assignOrderDriver(order.id, undefined);
     showToast(
       'success',
-      `Pedido #${order.senha} (Localizador: ${loc}) liberado com sucesso! O vínculo com ${prevDriver?.nome || 'o entregador'} foi removido e o pedido está disponível para coleta novamente.`
+      `Pedido ${formatOrderNumber(order.senha)} (Localizador: ${loc}) liberado com sucesso! O vínculo com ${prevDriver?.nome || 'o entregador'} foi removido e o pedido está disponível para coleta novamente.`
     );
   };
 
@@ -279,20 +287,6 @@ export const EntregadoresView: React.FC = () => {
     updateSettings({ entregadoresToken: newToken });
     showToast('info', 'Token global regenerado.');
   };
-
-  // Quick lookup order from operator modal
-  const lookedUpOrder = useMemo(() => {
-    const clean = operatorManualCode.trim().replace(/[^a-zA-Z0-9]/g, '');
-    if (!clean) return null;
-    return allDeliveryOrders.find((ord) => {
-      const loc = getOrderCodigoLocalizador(ord);
-      return (
-        loc === clean ||
-        ord.senha.replace(/[^a-zA-Z0-9]/g, '') === clean ||
-        ord.id.toLowerCase() === clean.toLowerCase()
-      );
-    });
-  }, [operatorManualCode, allDeliveryOrders]);
 
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto space-y-6 select-none">
@@ -556,7 +550,7 @@ export const EntregadoresView: React.FC = () => {
                             <div>
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="text-sm font-extrabold text-stone-900">
-                                  Pedido {ord.senha}
+                                  Pedido {formatOrderNumber(ord.senha)}
                                 </span>
                                 <span className="inline-flex items-center gap-1 font-mono text-[11px] font-black bg-stone-100 text-stone-800 px-2 py-0.5 rounded-md border border-stone-300">
                                   <KeyRound size={11} className={isConcluida ? 'text-emerald-600' : 'text-amber-600'} />
@@ -850,7 +844,7 @@ export const EntregadoresView: React.FC = () => {
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     printOrderReceipt(ord, settings, 'pedidos');
-                                    showToast('info', `Imprimindo comprovante do Pedido #${ord.senha}...`);
+                                    showToast('info', `Imprimindo comprovante do Pedido ${formatOrderNumber(ord.senha)}...`);
                                   }}
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold transition-colors border border-stone-300 cursor-pointer"
                                   title="Imprimir comanda / ticket de entrega"
@@ -1298,57 +1292,30 @@ export const EntregadoresView: React.FC = () => {
       {/* ========================================================================= */}
       {activeTab === 'pedidos_delivery' && (
         <div className="space-y-6">
-          {/* Operator Notice Card */}
-          <div className="bg-amber-50/80 border border-amber-200/90 p-5 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div className="p-2.5 bg-amber-500/20 text-amber-900 rounded-xl shrink-0">
-                <KeyRound size={20} />
-              </div>
-              <div className="space-y-1">
-                <h3 className="text-sm font-bold text-amber-950">
-                  Painel de Localização & Liberação de Pedidos Delivery
-                </h3>
-                <p className="text-xs text-amber-900/90 leading-relaxed max-w-3xl">
-                  Quando um entregador escaneia ou digita o código de 8 dígitos, o pedido fica agregado a ele. Outro entregador não pode agregar o mesmo pedido. Caso seja necessário trocar de entregador ou liberar a comanda, digite o código localizador abaixo e clique em <strong>"Liberar para Coleta Novamente"</strong>.
-                </p>
-              </div>
+          {/* Search Bar & Filters */}
+          <div className="bg-white p-5 rounded-2xl border border-stone-200/80 shadow-2xs space-y-3">
+            {/* Search input */}
+            <div className="relative w-full">
+              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+              <input
+                type="text"
+                value={deliverySearchQuery}
+                onChange={(e) => setDeliverySearchQuery(e.target.value)}
+                placeholder="Localizar por Código Localizador (8 dígitos), Pedido #, Cliente, Rua ou Entregador..."
+                className="w-full pl-10 pr-4 py-2.5 text-xs rounded-xl border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] bg-stone-50 focus:bg-white text-stone-900"
+              />
+              {deliverySearchQuery && (
+                <button
+                  onClick={() => setDeliverySearchQuery('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              )}
             </div>
 
-            <button
-              onClick={() => {
-                setOperatorManualCode('');
-                setIsManualLocateModalOpen(true);
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-all shadow-xs shrink-0 cursor-pointer"
-            >
-              <KeyRound size={15} />
-              <span>Digitar Código Localizador (8 Dígitos)</span>
-            </button>
-          </div>
-
-          {/* Search Bar & Filters */}
-          <div className="bg-white p-5 rounded-2xl border border-stone-200/80 shadow-2xs space-y-4">
-            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
-              {/* Search input */}
-              <div className="relative flex-1">
-                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
-                <input
-                  type="text"
-                  value={deliverySearchQuery}
-                  onChange={(e) => setDeliverySearchQuery(e.target.value)}
-                  placeholder="Localizar por Código Localizador (8 dígitos), Pedido #, Cliente, Rua ou Entregador..."
-                  className="w-full pl-10 pr-4 py-2.5 text-xs rounded-xl border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] bg-stone-50 focus:bg-white text-stone-900"
-                />
-                {deliverySearchQuery && (
-                  <button
-                    onClick={() => setDeliverySearchQuery('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600"
-                  >
-                    <X size={14} />
-                  </button>
-                )}
-              </div>
-
+            {/* Row of filters: Status & Entregador */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               {/* Status Filters */}
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <button
@@ -1404,6 +1371,30 @@ export const EntregadoresView: React.FC = () => {
                   </span>
                 </button>
               </div>
+
+              {/* Filtro por Entregador */}
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-bold text-stone-600 flex items-center gap-1.5 whitespace-nowrap">
+                  <Bike size={14} className="text-stone-500" />
+                  <span>Entregador:</span>
+                </label>
+                <select
+                  value={deliveryDriverFilter}
+                  onChange={(e) => setDeliveryDriverFilter(e.target.value)}
+                  className="text-xs font-bold bg-stone-50 hover:bg-stone-100 border border-stone-300 rounded-xl px-3 py-2 text-stone-800 focus:outline-hidden focus:border-[#D94B2B] cursor-pointer"
+                >
+                  <option value="all">Todos os Entregadores</option>
+                  <option value="unassigned">Sem Entregador (Disponíveis)</option>
+                  {drivers.map((drv) => {
+                    const count = allDeliveryOrders.filter((o) => o.deliveryDriverId === drv.id).length;
+                    return (
+                      <option key={drv.id} value={drv.id}>
+                        {drv.nome} ({count})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
             </div>
           </div>
 
@@ -1442,7 +1433,7 @@ export const EntregadoresView: React.FC = () => {
                       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-3">
                         <div className="flex items-center gap-3">
                           <span className="font-serif font-black text-2xl text-[#D94B2B]">
-                            #{order.senha}
+                            {formatOrderNumber(order.senha)}
                           </span>
 
                           {/* Código Localizador de 8 dígitos destacado */}
@@ -1525,7 +1516,7 @@ export const EntregadoresView: React.FC = () => {
                             </span>
                           </div>
                           <div className="text-[11px] text-stone-500 truncate max-w-md md:ml-auto">
-                            Itens: {order.itens.map((it) => `${it.quantidade}x ${it.nome}`).join(', ')}
+                            Itens: {order.itens.map((it) => `${it.quantidade}x ${it.nomeProduto || (it as any).nome || 'Item'}`).join(', ')}
                           </div>
                         </div>
                       </div>
@@ -1614,128 +1605,6 @@ export const EntregadoresView: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL OPERADOR: DIGITAR CÓDIGO LOCALIZADOR (8 DÍGITOS) */}
-      {/* ========================================================================= */}
-      {isManualLocateModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-stone-200">
-              <h3 className="text-base font-serif font-bold text-stone-900 flex items-center gap-2">
-                <KeyRound size={18} className="text-amber-600" />
-                <span>Localizar Pedido Delivery</span>
-              </h3>
-              <button
-                onClick={() => setIsManualLocateModalOpen(false)}
-                className="p-1.5 bg-stone-100 hover:bg-stone-200 rounded-xl text-stone-700 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <p className="text-xs text-stone-600 leading-relaxed">
-              Digite o <strong>código localizador de 8 dígitos</strong> impresso no ticket de entrega para consultar e liberar o pedido:
-            </p>
-
-            <div>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={8}
-                autoFocus
-                value={operatorManualCode}
-                onChange={(e) => setOperatorManualCode(e.target.value.replace(/\D/g, ''))}
-                placeholder="Ex: 84920153"
-                className="w-full text-center tracking-[4px] font-mono font-bold text-2xl py-3 px-4 rounded-xl border-2 border-amber-300 focus:border-[#D94B2B] focus:outline-hidden bg-amber-50/50 focus:bg-white text-stone-900"
-              />
-              <span className="block text-[11px] text-stone-400 text-center mt-1">8 dígitos numéricos</span>
-            </div>
-
-            {/* Resultado da busca em tempo real */}
-            {operatorManualCode.length >= 3 && (
-              <div className="pt-2">
-                {lookedUpOrder ? (
-                  <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="font-serif font-bold text-lg text-[#D94B2B]">
-                          Pedido #{lookedUpOrder.senha}
-                        </span>
-                        <span className="font-mono text-xs font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-md">
-                          {getOrderCodigoLocalizador(lookedUpOrder)}
-                        </span>
-                      </div>
-                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-stone-200 text-stone-800">
-                        {lookedUpOrder.status}
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-stone-600 space-y-0.5">
-                      <p>
-                        <strong>Cliente:</strong> {lookedUpOrder.cliente}
-                      </p>
-                      <p>
-                        <strong>Endereço:</strong> {lookedUpOrder.enderecoEntrega?.rua},{' '}
-                        {lookedUpOrder.enderecoEntrega?.numero} - {lookedUpOrder.enderecoEntrega?.bairro}
-                      </p>
-                      <p>
-                        <strong>Taxa da Corrida:</strong> R${' '}
-                        {(lookedUpOrder.enderecoEntrega?.taxaEntrega || 0).toFixed(2)}
-                      </p>
-                    </div>
-
-                    {/* Status de vínculo */}
-                    <div className="pt-2 border-t border-stone-200">
-                      {lookedUpOrder.deliveryDriverId ? (
-                        <div className="space-y-2.5">
-                          <div className="text-xs text-blue-900 bg-blue-50 p-2.5 rounded-lg border border-blue-200 font-medium">
-                            🛵 Vinculado ao entregador:{' '}
-                            <strong>
-                              {drivers.find((d) => d.id === lookedUpOrder.deliveryDriverId)?.nome ||
-                                'Entregador Cadastrado'}
-                            </strong>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleReleaseOrder(lookedUpOrder);
-                              setIsManualLocateModalOpen(false);
-                            }}
-                            className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold transition-colors shadow-xs flex items-center justify-center gap-2 cursor-pointer"
-                          >
-                            <Unlock size={15} />
-                            <span>Liberar Pedido para Coleta Novamente</span>
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="text-xs text-emerald-800 bg-emerald-50 p-3 rounded-lg border border-emerald-200 font-bold flex items-center gap-2">
-                          <CheckCircle2 size={16} className="text-emerald-600" />
-                          <span>Este pedido já está livre e disponível para coleta por qualquer entregador!</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-4 text-center bg-stone-50 rounded-xl border border-stone-200 text-xs text-stone-500">
-                    Nenhum pedido delivery encontrado com o código "{operatorManualCode}".
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="flex justify-end pt-2 border-t border-stone-100">
-              <button
-                type="button"
-                onClick={() => setIsManualLocateModalOpen(false)}
-                className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-              >
-                Fechar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
       {/* MODAL FECHAMENTO / ACERTO FINANCEIRO */}
       {/* ========================================================================= */}
       {settlementDriver && (
@@ -1808,7 +1677,7 @@ export const EntregadoresView: React.FC = () => {
                           >
                             <div>
                               <div className="flex items-center gap-2">
-                                <span className="font-bold text-stone-900">Pedido #{ord.senha}</span>
+                                <span className="font-bold text-stone-900">Pedido {formatOrderNumber(ord.senha)}</span>
                                 <span className="text-stone-500">{ord.cliente}</span>
                                 <span
                                   className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${

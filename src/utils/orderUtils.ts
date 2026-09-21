@@ -165,3 +165,14 @@ export function getOrderCodigoLocalizador(order?: Order | null): string {
   const stable = ((hash % 90000000) + 10000000).toString();
   return stable;
 }
+
+/**
+ * Normaliza e formata o número do pedido com exatamente um caractere '#'
+ * Ex: '#007' -> '#007', '007' -> '#007', '##007' -> '#007'
+ */
+export function formatOrderNumber(senha?: string | number): string {
+  if (!senha) return '';
+  const str = String(senha).trim();
+  const clean = str.replace(/^#+/, '');
+  return `#${clean}`;
+}

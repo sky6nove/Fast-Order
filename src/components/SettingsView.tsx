@@ -53,6 +53,7 @@ import {
   Loader2,
   CheckCircle2,
   Send,
+  Building2,
 } from 'lucide-react';
 import {
   TotemPrinterSettings,
@@ -266,9 +267,16 @@ export const SettingsView: React.FC = () => {
 
   // Delivery Settings State
   const [deliveryAceitaPix, setDeliveryAceitaPix] = useState(settings.deliveryAceitaPix ?? true);
+  const [deliveryAceitaPixTransferencia, setDeliveryAceitaPixTransferencia] = useState(settings.deliveryAceitaPixTransferencia ?? true);
+  const [pixTransferenciaChave, setPixTransferenciaChave] = useState(settings.pixTransferenciaChave || '');
+  const [pixTransferenciaNome, setPixTransferenciaNome] = useState(settings.pixTransferenciaNome || '');
+  const [pixTransferenciaBanco, setPixTransferenciaBanco] = useState(settings.pixTransferenciaBanco || '');
   const [deliveryAceitaDinheiro, setDeliveryAceitaDinheiro] = useState(settings.deliveryAceitaDinheiro ?? true);
   const [deliveryAceitaCredito, setDeliveryAceitaCredito] = useState(settings.deliveryAceitaCredito ?? true);
   const [deliveryAceitaDebito, setDeliveryAceitaDebito] = useState(settings.deliveryAceitaDebito ?? true);
+  const [deliveryAlertaFormaPagamentoItinerario, setDeliveryAlertaFormaPagamentoItinerario] = useState(
+    settings.deliveryAlertaFormaPagamentoItinerario ?? true
+  );
 
   const [deliveryModoRetiradaAtivo, setDeliveryModoRetiradaAtivo] = useState(
     settings.deliveryModoRetiradaAtivo ?? true
@@ -762,9 +770,14 @@ export const SettingsView: React.FC = () => {
     if (settings.deliveryToken !== undefined) setDeliveryToken(settings.deliveryToken);
 
     if (settings.deliveryAceitaPix !== undefined) setDeliveryAceitaPix(settings.deliveryAceitaPix);
+    if (settings.deliveryAceitaPixTransferencia !== undefined) setDeliveryAceitaPixTransferencia(settings.deliveryAceitaPixTransferencia);
+    if (settings.pixTransferenciaChave !== undefined) setPixTransferenciaChave(settings.pixTransferenciaChave);
+    if (settings.pixTransferenciaNome !== undefined) setPixTransferenciaNome(settings.pixTransferenciaNome);
+    if (settings.pixTransferenciaBanco !== undefined) setPixTransferenciaBanco(settings.pixTransferenciaBanco);
     if (settings.deliveryAceitaDinheiro !== undefined) setDeliveryAceitaDinheiro(settings.deliveryAceitaDinheiro);
     if (settings.deliveryAceitaCredito !== undefined) setDeliveryAceitaCredito(settings.deliveryAceitaCredito);
     if (settings.deliveryAceitaDebito !== undefined) setDeliveryAceitaDebito(settings.deliveryAceitaDebito);
+    if (settings.deliveryAlertaFormaPagamentoItinerario !== undefined) setDeliveryAlertaFormaPagamentoItinerario(settings.deliveryAlertaFormaPagamentoItinerario);
     if (settings.deliveryModoRetiradaAtivo !== undefined) setDeliveryModoRetiradaAtivo(settings.deliveryModoRetiradaAtivo);
     if (settings.autoPreencherEndereco !== undefined) setAutoPreencherEndereco(settings.autoPreencherEndereco);
     if (settings.pdvAdicionarSemVariacaoUmClique !== undefined) setPdvAdicionarSemVariacaoUmClique(settings.pdvAdicionarSemVariacaoUmClique);
@@ -916,9 +929,14 @@ export const SettingsView: React.FC = () => {
       painelToken,
       deliveryToken,
       deliveryAceitaPix,
+      deliveryAceitaPixTransferencia,
+      pixTransferenciaChave: pixTransferenciaChave.trim(),
+      pixTransferenciaNome: pixTransferenciaNome.trim(),
+      pixTransferenciaBanco: pixTransferenciaBanco.trim(),
       deliveryAceitaDinheiro,
       deliveryAceitaCredito,
       deliveryAceitaDebito,
+      deliveryAlertaFormaPagamentoItinerario,
       deliveryModoRetiradaAtivo,
       autoPreencherEndereco,
       pdvAdicionarSemVariacaoUmClique,
@@ -2118,7 +2136,7 @@ export const SettingsView: React.FC = () => {
                     Cardápio Delivery
                   </span>
                 </div>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
                   <label className="flex items-center gap-2.5 p-3 rounded-lg border border-stone-200 bg-white cursor-pointer hover:bg-[#FAF8F5] transition-colors">
                     <input
                       type="checkbox"
@@ -2128,6 +2146,18 @@ export const SettingsView: React.FC = () => {
                     />
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
                       <QrCode size={15} className="text-emerald-700" /> PIX Online
+                    </div>
+                  </label>
+
+                  <label className="flex items-center gap-2.5 p-3 rounded-lg border border-emerald-300 bg-emerald-50/40 cursor-pointer hover:bg-emerald-50 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={deliveryAceitaPixTransferencia}
+                      onChange={(e) => setDeliveryAceitaPixTransferencia(e.target.checked)}
+                      className="rounded border-emerald-400 text-emerald-800 focus:ring-emerald-700"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900">
+                      <Building2 size={15} className="text-emerald-700" /> PIX Transferência
                     </div>
                   </label>
 
@@ -2166,6 +2196,124 @@ export const SettingsView: React.FC = () => {
                       <CreditCard size={15} className="text-purple-700" /> C. Débito na Entrega
                     </div>
                   </label>
+                </div>
+
+                {/* Bloco de Configuração do Pagamento PIX Transferência */}
+                {deliveryAceitaPixTransferencia && (
+                  <div className="p-4 bg-emerald-50/60 border border-emerald-200 rounded-xl space-y-3 mt-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-lg bg-emerald-700 text-white flex items-center justify-center shadow-xs">
+                          <Building2 size={16} />
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-bold text-emerald-950 uppercase tracking-wider">
+                            Dados Cadastrais para "Pagamento PIX Transferência"
+                          </h4>
+                          <p className="text-[11px] text-emerald-800">
+                            Cadastre a <strong>chave, nome e banco</strong>. O cliente verá esses dados na finalização do pedido, na tela de "Pedido Concluído!" e no "Acompanhamento em Tempo Real". O operador marca como pago manualmente no sistema.
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 whitespace-nowrap">
+                        Aprovação Manual
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+                      <div>
+                        <label className="block text-[11px] font-bold text-stone-700 uppercase tracking-wider mb-1">
+                          Chave PIX *
+                        </label>
+                        <input
+                          type="text"
+                          value={pixTransferenciaChave}
+                          onChange={(e) => setPixTransferenciaChave(e.target.value)}
+                          placeholder="Ex: 11999998888, CNPJ, e-mail ou aleatória"
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 text-xs font-medium text-stone-900 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                        />
+                        <p className="text-[10px] text-stone-500 mt-1">
+                          Chave para cópia direta pelo cliente com 1 clique.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-stone-700 uppercase tracking-wider mb-1">
+                          Nome do Favorecido / Titular *
+                        </label>
+                        <input
+                          type="text"
+                          value={pixTransferenciaNome}
+                          onChange={(e) => setPixTransferenciaNome(e.target.value)}
+                          placeholder="Ex: Pizzaria Bella Italia Ltda"
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 text-xs font-medium text-stone-900 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                        />
+                        <p className="text-[10px] text-stone-500 mt-1">
+                          Nome completo ou razão social da conta recebedora.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-stone-700 uppercase tracking-wider mb-1">
+                          Banco / Instituição *
+                        </label>
+                        <input
+                          type="text"
+                          value={pixTransferenciaBanco}
+                          onChange={(e) => setPixTransferenciaBanco(e.target.value)}
+                          placeholder="Ex: Nubank, Banco do Brasil, Inter, Itaú..."
+                          className="w-full px-3 py-2 rounded-lg border border-stone-300 text-xs font-medium text-stone-900 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                        />
+                        <p className="text-[10px] text-stone-500 mt-1">
+                          Nome da instituição financeira onde a chave está registrada.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-3 bg-white border border-emerald-200/90 rounded-lg text-xs space-y-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-900 block">
+                        👁️ Prévia para os clientes (Pedido Concluído e Rastreamento):
+                      </span>
+                      <div className="flex flex-wrap items-center gap-3 text-stone-700 text-[11px]">
+                        <span><strong>Chave PIX:</strong> <code className="bg-stone-100 px-1.5 py-0.5 rounded text-stone-900 font-mono font-bold">{pixTransferenciaChave || 'Não informada'}</code></span>
+                        <span>•</span>
+                        <span><strong>Favorecido:</strong> {pixTransferenciaNome || 'Não informado'}</span>
+                        <span>•</span>
+                        <span><strong>Banco:</strong> {pixTransferenciaBanco || 'Não informado'}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Alerta de Forma de Pagamento no Itinerário (Maquininha 1x por itinerário / Troco em todos) */}
+                <div className="pt-2">
+                  <div className="flex items-start justify-between gap-4 p-3.5 rounded-xl border border-stone-200/90 bg-[#FAF8F5] hover:bg-stone-100/70 transition-colors">
+                    <div className="space-y-1 pr-2">
+                      <div className="flex items-center gap-2">
+                        <div className="p-1.5 bg-blue-100 text-blue-800 rounded-lg flex items-center justify-center">
+                          <CreditCard size={15} />
+                        </div>
+                        <span className="text-xs font-bold text-stone-900">
+                          Ligar Alerta de Forma de Pagamento no Itinerário
+                        </span>
+                        <span className="text-[10px] text-blue-700 font-bold bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                          Portal do Entregador
+                        </span>
+                      </div>
+                      <p className="text-xs text-stone-600 leading-relaxed">
+                        Alerta o entregador para <strong>não esquecer a maquininha de cartão</strong> caso o pedido não esteja pago (avisa <strong>uma vez por itinerário</strong>) e alerta para <strong>levar troco</strong> em <strong>todos os pedidos com troco</strong>, com ícone e mensagem destacada.
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
+                      <input
+                        type="checkbox"
+                        checked={deliveryAlertaFormaPagamentoItinerario}
+                        onChange={(e) => setDeliveryAlertaFormaPagamentoItinerario(e.target.checked)}
+                        className="sr-only peer"
+                      />
+                      <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-stone-900"></div>
+                    </label>
+                  </div>
                 </div>
               </div>
 

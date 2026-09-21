@@ -3,6 +3,7 @@ import { useStore } from '../context/StoreContext';
 import { ChefHat, Bell, CheckCircle2, Clock, LogOut, Printer, Volume2, VolumeX, BellRing, Filter } from 'lucide-react';
 import { printOrderReceipt } from '../utils/printer';
 import { isOrderInCurrentShift } from './OrdersView';
+import { formatOrderNumber } from '../utils/orderUtils';
 
 interface CozinhaViewProps {
   onBackToAdmin?: () => void;
@@ -261,7 +262,7 @@ export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
                 {/* Header */}
                 <div className="flex items-start justify-between border-b border-stone-100 pb-3">
                   <div>
-                    <span className="text-2xl font-serif font-bold text-[#D94B2B] mr-2">#{ord.senha}</span>
+                    <span className="text-2xl font-serif font-bold text-[#D94B2B] mr-2">{formatOrderNumber(ord.senha)}</span>
                     <span className="text-sm font-semibold text-stone-800">{ord.cliente}</span>
                     {ord.status === 'Aguardando Pagamento' && (
                       <span className="ml-2 text-[10px] font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded border border-amber-200">
@@ -370,7 +371,7 @@ export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
                 {/* Header */}
                 <div className="flex items-start justify-between border-b border-stone-100 pb-3">
                   <div>
-                    <span className="text-2xl font-serif font-bold text-stone-900 mr-2">#{ord.senha}</span>
+                    <span className="text-2xl font-serif font-bold text-stone-900 mr-2">{formatOrderNumber(ord.senha)}</span>
                     <span className="text-sm font-semibold text-stone-800">{ord.cliente}</span>
                     {ord.pagamentoPendente && (
                       <span className="ml-2 text-[10px] font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded border border-amber-200">
