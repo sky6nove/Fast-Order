@@ -277,13 +277,13 @@ export const EntregadoresView: React.FC = () => {
     const cleanPhone = driver.telefone.replace(/\D/g, '');
     const rawMessage = `Olá ${driver.nome}! 🛵💨\nAqui está o seu link seguro de acesso direto e exclusivo (sem senha) para coletar e realizar entregas na ${settings.nomeLoja || 'Loja'}:\n\n${link}\n\nAbra este link no celular para gerenciar seu itinerário e ver suas entregas!`;
     const encodedMessage = encodeURIComponent(rawMessage);
-    const waUrl = cleanPhone
+    const fallbackWaUrl = cleanPhone
       ? `https://api.whatsapp.com/send?phone=55${cleanPhone}&text=${encodedMessage}`
       : `https://api.whatsapp.com/send?text=${encodedMessage}`;
 
     // Se o entregador não tem telefone válido cadastrado, mantém o padrão abrindo o WhatsApp
     if (!cleanPhone) {
-      window.open(waUrl, '_blank', 'noopener,noreferrer');
+      window.open(fallbackWaUrl, '_blank', 'noopener,noreferrer');
       showToast('info', 'WhatsApp aberto (entregador sem telefone cadastrado).');
       return;
     }
@@ -291,28 +291,7 @@ export const EntregadoresView: React.FC = () => {
     try {
       setSendingWaDriverId(driver.id);
 
-      // 1. Verifica se a Conexão Direta WhatsApp (QR Code) está ativa
-      let isConnected = false;
-      try {
-        const statusRes = await fetch('/api/whatsapp/session/status');
-        if (statusRes.ok) {
-          const statusData = await statusRes.json();
-          if (statusData.status === 'connected') {
-            isConnected = true;
-          }
-        }
-      } catch (checkErr) {
-        console.warn('Erro ao verificar status da sessão WhatsApp:', checkErr);
-      }
-
-      // 2. Se a Conexão Direta NÃO tiver sido feita: mantém do jeito que está (abre o WhatsApp)
-      if (!isConnected) {
-        window.open(waUrl, '_blank', 'noopener,noreferrer');
-        showToast('info', 'WhatsApp aberto para envio do link.');
-        return;
-      }
-
-      // 3. Se a Conexão Direta JÁ tiver sido feita: envia diretamente para o número cadastrado do entregador
+      // Dispara o envio diretamente pela API do servidor
       const sendRes = await fetch('/api/whatsapp/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -327,16 +306,20 @@ export const EntregadoresView: React.FC = () => {
       if (sendData.success && sendData.method === 'baileys') {
         showToast('success', `Link enviado diretamente para o WhatsApp de ${driver.nome}!`);
       } else if (sendData.waLink) {
-        // Fallback se a conexão oscilou no envio
+        // Se a Conexão Direta não estiver ativa no momento ou oscilou: abre o WhatsApp com a mensagem
         window.open(sendData.waLink, '_blank', 'noopener,noreferrer');
-        showToast('info', 'WhatsApp aberto para envio do link.');
+        if (sendData.error) {
+          showToast('info', `${sendData.error}. WhatsApp aberto.`);
+        } else {
+          showToast('info', 'Conexão direta não ativa. WhatsApp aberto para envio manual.');
+        }
       } else {
-        window.open(waUrl, '_blank', 'noopener,noreferrer');
+        window.open(fallbackWaUrl, '_blank', 'noopener,noreferrer');
         showToast('info', 'WhatsApp aberto para envio do link.');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Erro ao enviar mensagem via WhatsApp:', err);
-      window.open(waUrl, '_blank', 'noopener,noreferrer');
+      window.open(fallbackWaUrl, '_blank', 'noopener,noreferrer');
       showToast('info', 'WhatsApp aberto para envio do link.');
     } finally {
       setSendingWaDriverId(null);

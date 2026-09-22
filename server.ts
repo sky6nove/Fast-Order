@@ -21,8 +21,19 @@ let waConnectionStatus: 'disconnected' | 'connecting' | 'qr_ready' | 'connected'
 let waLastError: string = '';
 const authFolder = path.join(DATA_DIR, 'whatsapp_auth');
 
+// Verifica se já existem credenciais salvas do WhatsApp
+function hasSavedWhatsAppSession(): boolean {
+  try {
+    if (!fs.existsSync(authFolder)) return false;
+    const files = fs.readdirSync(authFolder);
+    return files.some(f => f.includes('creds.json'));
+  } catch {
+    return false;
+  }
+}
+
 async function startWhatsAppSession() {
-  if (waConnectionStatus === 'connected') return;
+  if (waConnectionStatus === 'connected' || waConnectionStatus === 'connecting') return;
   try {
     waConnectionStatus = 'connecting';
     waLastError = '';
@@ -87,7 +98,7 @@ async function startWhatsAppSession() {
           // Auto reconnect immediately for 515 (restart required) or after 3 seconds for others
           const delay = statusCode === 515 ? 500 : 3000;
           setTimeout(() => {
-            if (waConnectionStatus === 'disconnected') {
+            if (waConnectionStatus === 'disconnected' && hasSavedWhatsAppSession()) {
               startWhatsAppSession();
             }
           }, delay);
@@ -587,10 +598,15 @@ async function startServer() {
 
   // WhatsApp Baileys & Evolution API Endpoints
   app.get('/api/whatsapp/session/status', (req, res) => {
+    if (waConnectionStatus === 'disconnected' && hasSavedWhatsAppSession()) {
+      startWhatsAppSession();
+    }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.json({
       status: waConnectionStatus,
       qrCode: waQrCode,
       error: waLastError,
+      hasSavedSession: hasSavedWhatsAppSession(),
     });
   });
 
@@ -637,22 +653,114 @@ async function startServer() {
       }
 
       let cleanPhone = phone.replace(/\D/g, '');
+      // Remove zeros à esquerda (ex: 013... -> 13...)
+      if (cleanPhone.startsWith('0') && (cleanPhone.length === 11 || cleanPhone.length === 12)) {
+        cleanPhone = cleanPhone.slice(1);
+      } else if (cleanPhone.startsWith('550') && (cleanPhone.length === 13 || cleanPhone.length === 14)) {
+        cleanPhone = `55${cleanPhone.slice(3)}`;
+      }
+
       if (cleanPhone.length === 10 || cleanPhone.length === 11) {
         cleanPhone = `55${cleanPhone}`;
+      }
+
+      // Se estiver conectando ou desconectado com sessão salva, aguarda brevemente para reatar o socket
+      if ((waConnectionStatus === 'connecting' || (waConnectionStatus === 'disconnected' && hasSavedWhatsAppSession())) && !waSocket) {
+        if (waConnectionStatus === 'disconnected') {
+          startWhatsAppSession();
+        }
+        for (let i = 0; i < 6; i++) {
+          if ((waConnectionStatus as string) === 'connected' && waSocket) break;
+          await new Promise((r) => setTimeout(r, 500));
+        }
       }
 
       // 1. Send via direct Baileys QR Code connection if connected
       if (waConnectionStatus === 'connected' && waSocket) {
         try {
-          const jid = `${cleanPhone}@s.whatsapp.net`;
-          await waSocket.sendMessage(jid, { text: message });
-          return res.json({ success: true, method: 'baileys' });
+          // Normaliza variações de 8 e 9 dígitos para o padrão brasileiro
+          // Ex: 5513996188674 (com 9) vs 551396188674 (sem 9)
+          const targetJids: string[] = [];
+
+          if (cleanPhone.startsWith('55') && (cleanPhone.length === 12 || cleanPhone.length === 13)) {
+            const ddd = cleanPhone.slice(2, 4);
+            const rest = cleanPhone.slice(4);
+
+            if (cleanPhone.length === 13 && rest.startsWith('9')) {
+              // 13 dígitos: 55 + DDD + 9XXXX-XXXX
+              targetJids.push(`${cleanPhone}@s.whatsapp.net`);
+              targetJids.push(`55${ddd}${rest.slice(1)}@s.whatsapp.net`);
+            } else if (cleanPhone.length === 12) {
+              // 12 dígitos: 55 + DDD + XXXX-XXXX
+              targetJids.push(`${cleanPhone}@s.whatsapp.net`);
+              targetJids.push(`55${ddd}9${rest}@s.whatsapp.net`);
+            } else {
+              targetJids.push(`${cleanPhone}@s.whatsapp.net`);
+            }
+          } else {
+            targetJids.push(`${cleanPhone}@s.whatsapp.net`);
+          }
+
+          // Se onWhatsApp estiver disponível no socket, verifica qual JID está registrado
+          let resolvedJid = targetJids[0];
+          try {
+            if (typeof waSocket.onWhatsApp === 'function') {
+              const checkResults = await waSocket.onWhatsApp(...targetJids);
+              const valid = checkResults?.find((r: any) => r?.exists && r?.jid);
+              if (valid?.jid) {
+                resolvedJid = valid.jid;
+              }
+            }
+          } catch (checkErr) {
+            console.warn('Aviso ao validar onWhatsApp:', checkErr);
+          }
+
+          console.log(`Enviando WhatsApp direto para: ${resolvedJid} (original: ${phone})`);
+
+          let sent = false;
+          let sendError: any = null;
+
+          try {
+            await waSocket.sendMessage(resolvedJid, { text: message });
+            sent = true;
+          } catch (firstErr: any) {
+            sendError = firstErr;
+            console.warn(`Tentativa de envio para ${resolvedJid} falhou:`, firstErr?.message);
+          }
+
+          // Se falhou e existe variação de JID (ex: sem o 9º dígito), tenta o alternativo
+          if (!sent) {
+            for (const altJid of targetJids) {
+              if (altJid === resolvedJid) continue;
+              try {
+                console.log(`Tentando envio alternativo para JID: ${altJid}`);
+                await waSocket.sendMessage(altJid, { text: message });
+                resolvedJid = altJid;
+                sent = true;
+                break;
+              } catch (altErr: any) {
+                sendError = altErr;
+                console.warn(`Tentativa alternativa para ${altJid} falhou:`, altErr?.message);
+              }
+            }
+          }
+
+          if (sent) {
+            return res.json({ success: true, method: 'baileys', jid: resolvedJid });
+          } else {
+            throw sendError || new Error('Não foi possível entregar a mensagem no WhatsApp.');
+          }
         } catch (baileysErr: any) {
-          console.warn('Erro enviando via Conexão Direta WhatsApp:', baileysErr?.message);
+          console.warn('Erro enviando via Conexão Direta WhatsApp:', baileysErr?.message || baileysErr);
+          return res.json({
+            success: false,
+            error: `Falha no envio direto: ${baileysErr?.message || 'Erro no WhatsApp'}`,
+            waLink: `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`,
+          });
         }
       }
 
-      // 2. Fallback to direct wa.me link
+      // 2. Se não estiver conectado, retorna com link wa.me para fallback
       return res.json({
         success: true,
         method: 'wame',
@@ -1255,6 +1363,10 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
+    if (hasSavedWhatsAppSession()) {
+      console.log('Sessão salva do WhatsApp encontrada no disco. Iniciando conexão automática...');
+      startWhatsAppSession();
+    }
   });
 }
 
