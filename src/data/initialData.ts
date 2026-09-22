@@ -539,6 +539,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
       },
     ],
   },
+  gruposPausa: [],
 };
 
 export const ALL_SYSTEM_PERMISSIONS: { id: SystemPermission; label: string; area: 'admin' | 'operacional'; descricao: string }[] = [

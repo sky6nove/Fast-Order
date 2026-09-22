@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import { ComplementGroup } from '../types';
 import { ToggleSwitch } from './ToggleSwitch';
+import { InlinePriceEdit } from './InlinePriceEdit';
 import { Plus, Edit2, Trash2, Layers, X, Check, DollarSign, Tag, AlertCircle, ShoppingBag } from 'lucide-react';
 
 interface ComplementGroupsViewProps {
@@ -316,13 +317,14 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
                           <span className={`font-medium truncate ${ing.ativo ? 'text-stone-900' : 'text-stone-400 line-through'}`}>
                             {ing.nome}
                           </span>
-                          {ing.precoAdicional > 0 ? (
-                            <span className="font-bold text-[#D94B2B] text-[11px] shrink-0">
-                              + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')}
-                            </span>
-                          ) : (
-                            <span className="text-stone-500 text-[10px] font-semibold shrink-0">R$ 0,00</span>
-                          )}
+                          <InlinePriceEdit
+                            value={ing.precoAdicional}
+                            prefix="+ R$ "
+                            min={0}
+                            title="Clique para editar o preço adicional (salva automaticamente)"
+                            className="font-bold text-[#D94B2B] text-[11px] shrink-0"
+                            onSave={(newPreco) => updateIngredient({ ...ing, precoAdicional: newPreco })}
+                          />
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">

@@ -1,6 +1,8 @@
 import React from 'react';
 import { Product, ComplementGroup, Ingredient } from '../types';
 import { ToggleSwitch } from './ToggleSwitch';
+import { InlinePriceEdit } from './InlinePriceEdit';
+import { useStore } from '../context/StoreContext';
 import { Layers, ChevronUp, AlertCircle } from 'lucide-react';
 
 interface ProductComplementsAccordionProps {
@@ -9,6 +11,7 @@ interface ProductComplementsAccordionProps {
   ingredients: Ingredient[];
   onToggleGroup: (group: ComplementGroup) => void;
   onToggleIngredient: (ingredient: Ingredient) => void;
+  onUpdateIngredientPrice?: (ingredient: Ingredient, newPrice: number) => void;
   onClose?: () => void;
   isCompact?: boolean;
 }
@@ -19,9 +22,11 @@ export const ProductComplementsAccordion: React.FC<ProductComplementsAccordionPr
   ingredients,
   onToggleGroup,
   onToggleIngredient,
+  onUpdateIngredientPrice,
   onClose,
   isCompact = false,
 }) => {
+  const { updateIngredient } = useStore();
   const linkedGroups = (product.gruposComplementosIds || [])
     .map((gId) => complementGroups.find((g) => g.id === gId))
     .filter((g): g is ComplementGroup => Boolean(g));
@@ -128,11 +133,20 @@ export const ProductComplementsAccordion: React.FC<ProductComplementsAccordionPr
                         <span className={`font-medium truncate ${!item.ativo ? 'line-through text-stone-400' : ''}`}>
                           {item.nome}
                         </span>
-                        <span className="text-[10px] font-bold text-stone-600 shrink-0">
-                          {item.precoAdicional > 0
-                            ? `+R$ ${item.precoAdicional.toFixed(2).replace('.', ',')}`
-                            : '+ R$ 0,00'}
-                        </span>
+                        <InlinePriceEdit
+                          value={item.precoAdicional}
+                          prefix="+ R$ "
+                          min={0}
+                          title="Clique para editar o valor deste complemento (salva automaticamente)"
+                          className="text-[10px] font-bold text-stone-600 hover:text-stone-900 shrink-0"
+                          onSave={(newPreco) => {
+                            if (onUpdateIngredientPrice) {
+                              onUpdateIngredientPrice(item, newPreco);
+                            } else {
+                              updateIngredient({ ...item, precoAdicional: newPreco });
+                            }
+                          }}
+                        />
                       </div>
 
                       <div className="shrink-0">

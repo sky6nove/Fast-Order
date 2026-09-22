@@ -13,6 +13,7 @@ import {
   SystemPermission,
   SelectedComplement,
   DeliveryDriver,
+  PauseGroup,
 } from '../types';
 import {
   INITIAL_CATEGORIES,
@@ -110,6 +111,13 @@ interface StoreContextType {
   settings: StoreSettings;
   updateSettings: (newSettings: Partial<StoreSettings>) => void;
   resetTicketCounter: () => void;
+
+  // Grupos de Pausa
+  addPauseGroup: (group: Omit<PauseGroup, 'id' | 'criadoEm'>) => void;
+  updatePauseGroup: (group: PauseGroup) => void;
+  deletePauseGroup: (groupId: string) => void;
+  togglePauseGroup: (groupId: string, pause: boolean) => void;
+  batchUpdateItemsStatus: (productIds: string[], ingredientIds: string[], ativo: boolean) => void;
 
   // Users & Auth
   users: AppUser[];
@@ -937,6 +945,67 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
       return ordered;
     });
+  };
+
+  // Batch update status of products and ingredients
+  const batchUpdateItemsStatus = (productIds: string[], ingredientIds: string[], ativo: boolean) => {
+    isLocalDirtyRef.current = true;
+    if (productIds && productIds.length > 0) {
+      const prodSet = new Set(productIds);
+      setProducts((prev) => prev.map((p) => (prodSet.has(p.id) ? { ...p, ativo } : p)));
+    }
+    if (ingredientIds && ingredientIds.length > 0) {
+      const ingSet = new Set(ingredientIds);
+      setIngredients((prev) => prev.map((i) => (ingSet.has(i.id) ? { ...i, ativo } : i)));
+    }
+  };
+
+  // Pause Groups Actions
+  const addPauseGroup = (groupData: Omit<PauseGroup, 'id' | 'criadoEm'>) => {
+    isLocalDirtyRef.current = true;
+    const newGroup: PauseGroup = {
+      ...groupData,
+      id: 'pg-' + Date.now(),
+      criadoEm: new Date().toISOString(),
+    };
+    setSettings((prev) => ({
+      ...prev,
+      gruposPausa: [...(prev.gruposPausa || []), newGroup],
+    }));
+  };
+
+  const updatePauseGroup = (updated: PauseGroup) => {
+    isLocalDirtyRef.current = true;
+    setSettings((prev) => ({
+      ...prev,
+      gruposPausa: (prev.gruposPausa || []).map((g) => (g.id === updated.id ? updated : g)),
+    }));
+  };
+
+  const deletePauseGroup = (groupId: string) => {
+    isLocalDirtyRef.current = true;
+    setSettings((prev) => ({
+      ...prev,
+      gruposPausa: (prev.gruposPausa || []).filter((g) => g.id !== groupId),
+    }));
+  };
+
+  const togglePauseGroup = (groupId: string, pause: boolean) => {
+    const group = (settings.gruposPausa || []).find((g) => g.id === groupId);
+    if (!group) return;
+
+    isLocalDirtyRef.current = true;
+    const ativo = !pause;
+
+    if (group.produtosIds && group.produtosIds.length > 0) {
+      const prodSet = new Set(group.produtosIds);
+      setProducts((prev) => prev.map((p) => (prodSet.has(p.id) ? { ...p, ativo } : p)));
+    }
+
+    if (group.complementosIds && group.complementosIds.length > 0) {
+      const ingSet = new Set(group.complementosIds);
+      setIngredients((prev) => prev.map((i) => (ingSet.has(i.id) ? { ...i, ativo } : i)));
+    }
   };
 
   // Order Actions
@@ -1974,6 +2043,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         settings,
         updateSettings,
         resetTicketCounter,
+        addPauseGroup,
+        updatePauseGroup,
+        deletePauseGroup,
+        togglePauseGroup,
+        batchUpdateItemsStatus,
         clearOrders,
         clearAllProducts,
         clearDatabaseKeepMenu,

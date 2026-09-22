@@ -364,4 +364,15 @@ export interface StoreSettings {
   regraCalculoMeiaMeia?: 'maior_valor' | 'media'; // Como calcular o preço da pizza 2 sabores
   turno?: ShiftSettings;
   impressoras?: PrinterSettings;
+  gruposPausa?: PauseGroup[];
+}
+
+export interface PauseGroup {
+  id: string;
+  nome: string;
+  descricao?: string;
+  cor?: 'amber' | 'red' | 'blue' | 'emerald' | 'purple' | 'stone';
+  produtosIds: string[];
+  complementosIds: string[];
+  criadoEm?: string;
 }

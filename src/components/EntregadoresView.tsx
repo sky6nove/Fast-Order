@@ -37,6 +37,7 @@ import {
   Printer,
   Truck,
   Loader2,
+  Send,
 } from 'lucide-react';
 
 export const EntregadoresView: React.FC = () => {
@@ -272,26 +273,21 @@ export const EntregadoresView: React.FC = () => {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
-  const handleSendWhatsApp = async (driver: DeliveryDriver) => {
+  const handleSendDirectWhatsApp = async (driver: DeliveryDriver) => {
     const link = `${globalEntregadorUrl}&driverToken=${driver.token}`;
     const cleanPhone = driver.telefone.replace(/\D/g, '');
-    const rawMessage = `Olá ${driver.nome}! 🛵💨\nAqui está o seu link seguro de acesso direto e exclusivo (sem senha) para coletar e realizar entregas na ${settings.nomeLoja || 'Loja'}:\n\n${link}\n\nAbra este link no celular para gerenciar seu itinerário e ver suas entregas!`;
-    const encodedMessage = encodeURIComponent(rawMessage);
-    const fallbackWaUrl = cleanPhone
-      ? `https://api.whatsapp.com/send?phone=55${cleanPhone}&text=${encodedMessage}`
-      : `https://api.whatsapp.com/send?text=${encodedMessage}`;
+    const rawMessage = `Olá ${driver.nome}! 🛵💨\nAqui está o seu link particular de acesso direto e exclusivo (sem senha) para coletar e realizar entregas na ${settings.nomeLoja || 'Loja'}:\n\n${link}\n\nAbra este link no celular para gerenciar seu itinerário e ver suas entregas em tempo real!`;
 
-    // Se o entregador não tem telefone válido cadastrado, mantém o padrão abrindo o WhatsApp
+    // Se o entregador não tem telefone válido cadastrado
     if (!cleanPhone) {
-      window.open(fallbackWaUrl, '_blank', 'noopener,noreferrer');
-      showToast('info', 'WhatsApp aberto (entregador sem telefone cadastrado).');
+      showToast('error', `O entregador ${driver.nome} não possui número de WhatsApp cadastrado.`);
       return;
     }
 
     try {
       setSendingWaDriverId(driver.id);
 
-      // Dispara o envio diretamente pela API do servidor
+      // Dispara o envio exclusivamente direto via API do servidor (sem abrir webwhatsapp externo)
       const sendRes = await fetch('/api/whatsapp/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -304,23 +300,22 @@ export const EntregadoresView: React.FC = () => {
       const sendData = await sendRes.json();
 
       if (sendData.success && sendData.method === 'baileys') {
-        showToast('success', `Link enviado diretamente para o WhatsApp de ${driver.nome}!`);
-      } else if (sendData.waLink) {
-        // Se a Conexão Direta não estiver ativa no momento ou oscilou: abre o WhatsApp com a mensagem
-        window.open(sendData.waLink, '_blank', 'noopener,noreferrer');
-        if (sendData.error) {
-          showToast('info', `${sendData.error}. WhatsApp aberto.`);
-        } else {
-          showToast('info', 'Conexão direta não ativa. WhatsApp aberto para envio manual.');
-        }
+        showToast('success', `Link particular enviado com sucesso diretamente para o WhatsApp de ${driver.nome}!`);
+      } else if (sendData.method === 'wame') {
+        // Conexão direta não está ativa no servidor
+        showToast(
+          'error',
+          'Conexão Direta WhatsApp (QR Code) não está conectada no servidor. Conecte em Configurações para enviar diretamente.'
+        );
       } else {
-        window.open(fallbackWaUrl, '_blank', 'noopener,noreferrer');
-        showToast('info', 'WhatsApp aberto para envio do link.');
+        showToast(
+          'error',
+          sendData.error || 'Falha ao enviar mensagem diretamente pelo WhatsApp. Verifique a conexão no servidor.'
+        );
       }
     } catch (err: any) {
-      console.error('Erro ao enviar mensagem via WhatsApp:', err);
-      window.open(fallbackWaUrl, '_blank', 'noopener,noreferrer');
-      showToast('info', 'WhatsApp aberto para envio do link.');
+      console.error('Erro ao enviar mensagem via WhatsApp direto:', err);
+      showToast('error', `Erro na comunicação com o servidor: ${err?.message || 'Falha de conexão'}`);
     } finally {
       setSendingWaDriverId(null);
     }
@@ -1060,10 +1055,10 @@ export const EntregadoresView: React.FC = () => {
                             disabled={sendingWaDriverId === driver.id}
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleSendWhatsApp(driver);
+                              handleSendDirectWhatsApp(driver);
                             }}
                             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
-                            title="Enviar link exclusivo via WhatsApp"
+                            title="Enviar link particular direto para o WhatsApp do entregador via servidor (sem abrir WhatsApp Web)"
                           >
                             {sendingWaDriverId === driver.id ? (
                               <>
@@ -1072,8 +1067,8 @@ export const EntregadoresView: React.FC = () => {
                               </>
                             ) : (
                               <>
-                                <MessageSquare size={14} />
-                                <span>WhatsApp Link</span>
+                                <Send size={14} />
+                                <span>Envio Direto</span>
                               </>
                             )}
                           </button>

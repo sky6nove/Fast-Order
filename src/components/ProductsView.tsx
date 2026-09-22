@@ -7,6 +7,8 @@ import { IngredientsView } from './IngredientsView';
 import { ToggleSwitch } from './ToggleSwitch';
 import { ProductComplementsAccordion } from './ProductComplementsAccordion';
 import { ReorderModal } from './ReorderModal';
+import { PauseGroupsModal } from './PauseGroupsModal';
+import { InlinePriceEdit } from './InlinePriceEdit';
 import { formatProductDisplayPrice } from '../utils/productPriceUtils';
 import {
   Plus,
@@ -36,6 +38,7 @@ import {
   Maximize2,
   Minimize2,
   ArrowUpDown,
+  PauseCircle,
 } from 'lucide-react';
 
 interface ProductsViewProps {
@@ -75,6 +78,15 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [isReorderModalOpen, setIsReorderModalOpen] = useState(false);
+  const [isPauseGroupsModalOpen, setIsPauseGroupsModalOpen] = useState(false);
+
+  // Grupos de pausa cadastrados e contagem de ativos/pausados
+  const pauseGroups = settings.gruposPausa || [];
+  const activePausedGroupsCount = pauseGroups.filter((g) => {
+    const hasPausedProds = products.some((p) => g.produtosIds?.includes(p.id) && !p.ativo);
+    const hasPausedComps = ingredients.some((i) => g.complementosIds?.includes(i.id) && !i.ativo);
+    return hasPausedProds || hasPausedComps;
+  }).length;
 
   // Product Form State
   const [nome, setNome] = useState('');
@@ -324,6 +336,25 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
           >
             <ArrowUpDown size={16} className="text-stone-700" />
             <span>Reordenar</span>
+          </button>
+          <button
+            onClick={() => setIsPauseGroupsModalOpen(true)}
+            className="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-xs px-4 py-2.5 rounded-lg transition-all border border-stone-300 flex items-center gap-2 cursor-pointer relative"
+            title="Criar e gerenciar grupos de pausa imediata de produtos e complementos"
+          >
+            <PauseCircle size={16} className="text-amber-600" />
+            <span>Grupo de Pausa</span>
+            {pauseGroups.length > 0 && (
+              <span
+                className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none ${
+                  activePausedGroupsCount > 0
+                    ? 'bg-amber-500 text-white animate-pulse'
+                    : 'bg-stone-200 text-stone-700'
+                }`}
+              >
+                {pauseGroups.length}
+              </span>
+            )}
           </button>
           <button
             onClick={() => handleOpenCategoryModal()}
@@ -781,7 +812,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                                             </td>
 
                                             <td className="py-3 px-4 font-serif font-bold text-[#D94B2B] text-sm whitespace-nowrap">
-                                              R$ {prod.preco.toFixed(2).replace('.', ',')}
+                                              <InlinePriceEdit
+                                                value={prod.preco}
+                                                title="Clique para editar o preço deste produto (salva automaticamente)"
+                                                onSave={(newPreco) =>
+                                                  updateProduct({ ...prod, preco: newPreco })
+                                                }
+                                              />
                                             </td>
 
                                             {/* Status: Switch Toggle (Liga/Desliga) */}
@@ -863,6 +900,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                                   ingredients={ingredients}
                                   isComplementsExpanded={expandedProductComplements.has(prod.id)}
                                   onToggleComplements={() => toggleProductComplements(prod.id)}
+                                  onUpdatePrice={(newPreco) =>
+                                    updateProduct({ ...prod, preco: newPreco })
+                                  }
                                   onToggleActive={() =>
                                     updateProduct({ ...prod, ativo: !prod.ativo })
                                   }
@@ -1111,7 +1151,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                               </td>
 
                               <td className="py-3.5 px-6 font-serif font-bold text-[#D94B2B] text-sm whitespace-nowrap">
-                                R$ {prod.preco.toFixed(2).replace('.', ',')}
+                                <InlinePriceEdit
+                                  value={prod.preco}
+                                  title="Clique para editar o preço deste produto (salva automaticamente)"
+                                  onSave={(newPreco) =>
+                                    updateProduct({ ...prod, preco: newPreco })
+                                  }
+                                />
                               </td>
 
                               {/* Status: Switch Toggle (Liga/Desliga) */}
@@ -1205,6 +1251,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                       ingredients={ingredients}
                       isComplementsExpanded={expandedProductComplements.has(prod.id)}
                       onToggleComplements={() => toggleProductComplements(prod.id)}
+                      onUpdatePrice={(newPreco) =>
+                        updateProduct({ ...prod, preco: newPreco })
+                      }
                       onToggleActive={() =>
                         updateProduct({ ...prod, ativo: !prod.ativo })
                       }
@@ -1997,6 +2046,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
         onClose={() => setIsReorderModalOpen(false)}
         initialTab={activeTab === 'categorias' ? 'categorias' : activeTab === 'complementos' ? 'complementos' : activeTab === 'ingredientes' ? 'ingredientes' : 'produtos'}
       />
+
+      <PauseGroupsModal
+        isOpen={isPauseGroupsModalOpen}
+        onClose={() => setIsPauseGroupsModalOpen(false)}
+      />
     </div>
   );
 };
@@ -2009,6 +2063,7 @@ interface ProductCardProps {
   onEdit: () => void;
   onDelete: () => void;
   onToggleActive?: () => void;
+  onUpdatePrice?: (newPrice: number) => void;
   complementGroups?: ComplementGroup[];
   ingredients?: Ingredient[];
   isComplementsExpanded?: boolean;
@@ -2024,6 +2079,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
   onEdit,
   onDelete,
   onToggleActive,
+  onUpdatePrice,
   complementGroups = [],
   ingredients = [],
   isComplementsExpanded = false,
@@ -2117,9 +2173,12 @@ const ProductCard: React.FC<ProductCardProps> = ({
             >
               {product.nome}
             </h3>
-            <span className="text-base font-serif font-bold text-[#D94B2B] shrink-0">
-              R$ {product.preco.toFixed(2).replace('.', ',')}
-            </span>
+            <InlinePriceEdit
+              value={product.preco}
+              title="Clique para editar o preço deste produto (salva automaticamente)"
+              className="text-base font-serif font-bold text-[#D94B2B] shrink-0"
+              onSave={(newPreco) => onUpdatePrice?.(newPreco)}
+            />
           </div>
 
           <div className="flex items-center justify-between text-[11px]">
