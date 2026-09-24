@@ -6,5 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+# Runtime data & session files (prevent losing database and WhatsApp auth on git pull)
+data/store_state.json
 data/*.bak
 data/*.json.bak
+data/whatsapp_auth/
+data_backup_*/
+backups/
