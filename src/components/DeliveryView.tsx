@@ -3,7 +3,7 @@ import { useStore } from '../context/StoreContext';
 import { Product, OrderItem, SelectedComplement, PaymentMethod, Order, OrderStatus, DeliveryRadiusTier, ComplementGroup, Ingredient, Category } from '../types';
 import { getAvailableProductsForCurrentShift, getAvailableScheduleSlots } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
-import { parseAddressString, formatDeliveryAddress, extractValidCep, normalizeAddressForDistance, getDeliveryRadiusInfo } from '../utils/addressUtils';
+import { parseAddressString, formatDeliveryAddress, extractValidCep, normalizeAddressForDistance, getDeliveryRadiusInfo, getGoogleMapsUrl, extractStoreCityAndState } from '../utils/addressUtils';
 import { formatProductDisplayPrice } from '../utils/productPriceUtils';
 import { formatOrderNumber } from '../utils/orderUtils';
 import {
@@ -1015,6 +1015,12 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     let finalNumero = '';
     let finalBairro = '';
     let finalCidade = addressCidade.trim();
+    if (!finalCidade) {
+      const storeCityInfo = extractStoreCityAndState(settings.enderecoLoja);
+      if (storeCityInfo.cidade) {
+        finalCidade = storeCityInfo.cidade;
+      }
+    }
     let finalCep = addressCep.trim();
     let finalComplemento = addressComplemento.trim();
 
@@ -1157,22 +1163,28 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     setGpsLoading(true);
 
     const fullAddr = createdOrder.enderecoEntrega
-      ? `${createdOrder.enderecoEntrega.rua}, ${createdOrder.enderecoEntrega.numero} - ${createdOrder.enderecoEntrega.bairro}${
-          createdOrder.enderecoEntrega.cidade ? `, ${createdOrder.enderecoEntrega.cidade}` : ''
-        }`
+      ? formatDeliveryAddress(createdOrder.enderecoEntrega, settings.enderecoLoja, {
+          includeCity: true,
+          includeCep: true,
+          includeComplement: true,
+          includeReference: true,
+        })
       : '';
+
+    const mapsUrl = getGoogleMapsUrl(createdOrder.enderecoEntrega, settings.enderecoLoja);
+    setGpsLocationUrl(mapsUrl);
 
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           setGpsLoading(false);
           const { latitude, longitude } = position.coords;
-          const mapsUrl = `https://www.google.com/maps?q=${latitude},${longitude}`;
-          setGpsLocationUrl(mapsUrl);
+          const liveCoordsUrl = `https://www.google.com/maps?q=${latitude},${longitude}`;
+          setGpsLocationUrl(liveCoordsUrl);
 
           let msg = `📍 *LOCALIZAÇÃO GPS PARA ENTREGA (Pedido ${formatOrderNumber(createdOrder.senha)})*\n\n`;
           msg += `*Cliente:* ${createdOrder.cliente}\n`;
-          msg += `*Link Google Maps:* ${mapsUrl}\n`;
+          msg += `*Link Google Maps:* ${liveCoordsUrl}\n`;
           if (fullAddr) msg += `*Endereço:* ${fullAddr}\n`;
 
           const encoded = encodeURIComponent(msg);
@@ -1181,8 +1193,6 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         (error) => {
           setGpsLoading(false);
           console.warn('Geolocation error / permission denied:', error);
-          const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddr || 'Brasil')}`;
-          setGpsLocationUrl(mapsUrl);
 
           let msg = `📍 *LOCALIZAÇÃO DE ENTREGA (Pedido ${formatOrderNumber(createdOrder.senha)})*\n\n`;
           msg += `*Cliente:* ${createdOrder.cliente}\n`;
@@ -1196,8 +1206,6 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       );
     } else {
       setGpsLoading(false);
-      const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddr || 'Brasil')}`;
-      setGpsLocationUrl(mapsUrl);
 
       let msg = `📍 *LOCALIZAÇÃO DE ENTREGA (Pedido ${formatOrderNumber(createdOrder.senha)})*\n\n`;
       msg += `*Cliente:* ${createdOrder.cliente}\n`;

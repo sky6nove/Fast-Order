@@ -49,7 +49,8 @@ import {
   MessageSquare,
   MessageCircle,
   Building2,
-  Send
+  Send,
+  RotateCcw
 } from 'lucide-react';
 
 interface PdvPanelViewProps {
@@ -103,6 +104,10 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     respondOrderCancellation,
     markOrderChatMessagesAsRead,
     markAllOrdersChatMessagesAsRead,
+    confirmIfoodOrderAction,
+    dispatchIfoodOrderAction,
+    cancelIfoodOrderAction,
+    syncIfoodOrders,
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<'novo' | 'ativo' | 'agendados' | 'historico'>('novo');
@@ -259,6 +264,19 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   const [cashierWaPhone, setCashierWaPhone] = useState<string>('');
   const [sendingWa, setSendingWa] = useState<boolean>(false);
   const [waSuccessMsg, setWaSuccessMsg] = useState<string>('');
+
+  // iFood Quick Sync State in PDV
+  const [syncingIfoodNow, setSyncingIfoodNow] = useState<boolean>(false);
+  const handleSyncIfoodNow = async () => {
+    setSyncingIfoodNow(true);
+    try {
+      await syncIfoodOrders();
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setSyncingIfoodNow(false);
+    }
+  };
 
   const openCashierPaymentModal = (ord: Order, shouldDeliver: boolean = false) => {
     setPaymentModalOrder(ord);
@@ -1306,9 +1324,12 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   // Handler for accepting order
   const handleAcceptOrder = (orderId: string) => {
     updateOrderStatus(orderId, 'Preparando');
+    const ordToPrint = orders.find((o) => o.id === orderId);
+    if (ordToPrint?.origem === 'ifood') {
+      confirmIfoodOrderAction(orderId);
+    }
     const isAutoPrintPDV = settings.impressoras?.pedidos?.imprimirAutoPdv ?? settings.imprimirAutoPdv ?? true;
     if (isAutoPrintPDV) {
-      const ordToPrint = orders.find((o) => o.id === orderId);
       if (ordToPrint) {
         printOrderReceipt(ordToPrint, settings, 'pedidos');
       }
@@ -1328,6 +1349,9 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   const handleConfirmRefusal = () => {
     if (!refuseModalOrder) return;
     const finalReason = refuseReason.trim() || 'Recusado pelo estabelecimento';
+    if (refuseModalOrder.origem === 'ifood') {
+      cancelIfoodOrderAction(refuseModalOrder.id, finalReason);
+    }
     updateOrderStatus(refuseModalOrder.id, 'Cancelado', { motivoCancelamento: finalReason });
     if (newOrderPopup?.id === refuseModalOrder.id) {
       setNewOrderPopup(null);
@@ -1562,6 +1586,34 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                 {ordersWithChatHistory.length}
               </span>
             </button>
+          )}
+
+          {/* iFood Marketplace Quick Sync Widget */}
+          {settings.ifood?.ativo && (
+            <div className="p-2.5 rounded-xl bg-stone-800/60 border border-stone-700/80 text-xs space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 font-bold text-stone-200">
+                  <span className="w-4 h-4 rounded bg-[#EA1D2C] text-white flex items-center justify-center font-black text-[9px] shadow-2xs">
+                    iF
+                  </span>
+                  <span>iFood Pedidos</span>
+                </span>
+                <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-400">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>Ativo</span>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleSyncIfoodNow}
+                disabled={syncingIfoodNow}
+                className="w-full py-1.5 px-2 bg-stone-700/90 hover:bg-stone-600 disabled:opacity-50 text-stone-200 hover:text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                title="Buscar novos pedidos pendentes no iFood agora"
+              >
+                {syncingIfoodNow ? <Loader2 size={12} className="animate-spin text-amber-400" /> : <RotateCcw size={12} className="text-amber-400" />}
+                <span>{syncingIfoodNow ? 'Sincronizando...' : 'Sincronizar Agora'}</span>
+              </button>
+            </div>
           )}
 
           <div className="pt-4 pb-2">
@@ -2740,6 +2792,11 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           <div className="flex items-center justify-between mb-1.5">
                             <span className="text-base font-extrabold text-stone-900 flex items-center gap-1.5">
                               {ord.senha}
+                              {ord.origem === 'ifood' && (
+                                <span className="px-1.5 py-0.5 bg-[#EA1D2C] text-white text-[9px] font-black rounded-md flex items-center gap-0.5 shadow-2xs tracking-wider uppercase">
+                                  iFood {ord.ifoodDisplayId ? `#${ord.ifoodDisplayId}` : ''}
+                                </span>
+                              )}
                               {isPendingPix && (
                                 <span className="px-1.5 py-0.5 bg-amber-500 text-stone-950 text-[9px] font-black rounded-md animate-pulse uppercase">
                                   PIX Aguardando
@@ -2825,8 +2882,13 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           }`}
                         >
                           <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-base font-extrabold text-stone-900 flex items-center gap-1">
+                            <span className="text-base font-extrabold text-stone-900 flex items-center gap-1.5">
                               {ord.senha}
+                              {ord.origem === 'ifood' && (
+                                <span className="px-1.5 py-0.5 bg-[#EA1D2C] text-white text-[9px] font-black rounded-md flex items-center gap-0.5 shadow-2xs tracking-wider uppercase">
+                                  iFood {ord.ifoodDisplayId ? `#${ord.ifoodDisplayId}` : ''}
+                                </span>
+                              )}
                             </span>
                             <div className="flex items-center gap-1">
                               {unreadMessages > 0 && (
@@ -2909,8 +2971,13 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           }`}
                         >
                           <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-base font-extrabold text-stone-900 flex items-center gap-1">
+                            <span className="text-base font-extrabold text-stone-900 flex items-center gap-1.5">
                               {ord.senha}
+                              {ord.origem === 'ifood' && (
+                                <span className="px-1.5 py-0.5 bg-[#EA1D2C] text-white text-[9px] font-black rounded-md flex items-center gap-0.5 shadow-2xs tracking-wider uppercase">
+                                  iFood {ord.ifoodDisplayId ? `#${ord.ifoodDisplayId}` : ''}
+                                </span>
+                              )}
                             </span>
                             <div className="flex items-center gap-1">
                               {unreadMessages > 0 && (
@@ -3097,6 +3164,11 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                         <span className="text-3xl font-extrabold text-stone-900 tracking-tight">
                           {selectedOrder.senha}
                         </span>
+                        {selectedOrder.origem === 'ifood' && (
+                          <span className="px-2.5 py-1 bg-[#EA1D2C] text-white text-xs font-black rounded-lg flex items-center gap-1 shadow-2xs tracking-wide uppercase">
+                            iFood {selectedOrder.ifoodDisplayId ? `#${selectedOrder.ifoodDisplayId}` : ''}
+                          </span>
+                        )}
                         <span className="px-3 py-1 bg-stone-100 text-stone-800 text-xs font-bold rounded-full uppercase">
                           {selectedOrder.tipoPedido === 'delivery' ? '🛵 Entrega' : selectedOrder.tipoPedido === 'retirada' ? '🏪 Retirada Balcão' : '🍽️ Local'}
                         </span>
@@ -3138,6 +3210,60 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                         </button>
                       </div>
                     </div>
+
+                    {/* Banner e Ações Exclusivas do iFood */}
+                    {selectedOrder.origem === 'ifood' && (
+                      <div className="mb-5 p-4 rounded-2xl bg-red-50/80 border border-red-200 text-stone-900 shadow-2xs">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="flex items-start sm:items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-[#EA1D2C] text-white flex items-center justify-center font-black text-sm shrink-0 shadow-xs">
+                              iF
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-extrabold text-sm text-stone-900">
+                                  Integração Oficial iFood
+                                </span>
+                                <span className="px-2 py-0.5 bg-red-100 text-red-800 text-[11px] font-bold rounded-md border border-red-300">
+                                  Pedido #{selectedOrder.ifoodDisplayId || selectedOrder.senha}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600 mt-0.5">
+                                <span>Localizador do Entregador: <strong className="font-mono text-stone-950 font-bold bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300">{selectedOrder.codigoLocalizador}</strong></span>
+                                <span>•</span>
+                                <span>Status no iFood: <strong className="text-red-700 font-bold uppercase">{selectedOrder.ifoodStatus || selectedOrder.status}</strong></span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-red-200 shrink-0">
+                            {selectedOrder.status !== 'Preparando' && selectedOrder.status !== 'Pronto' && selectedOrder.status !== 'Saiu para Entrega' && selectedOrder.status !== 'Entregue' && selectedOrder.status !== 'Cancelado' && (
+                              <button
+                                type="button"
+                                onClick={() => handleAcceptOrder(selectedOrder.id)}
+                                className="px-3.5 py-2 bg-[#EA1D2C] hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+                              >
+                                <CheckCircle2 size={15} />
+                                <span>Confirmar no iFood</span>
+                              </button>
+                            )}
+                            {(selectedOrder.status === 'Preparando' || selectedOrder.status === 'Pronto') && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await dispatchIfoodOrderAction(selectedOrder.id);
+                                  markOutForDelivery(selectedOrder.id);
+                                }}
+                                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+                              >
+                                <Bike size={15} />
+                                <span>Despachar no iFood</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Alerta de solicitação de troca de forma de pagamento pelo cliente */}
                     {selectedOrder.trocaFormaPagamento && (

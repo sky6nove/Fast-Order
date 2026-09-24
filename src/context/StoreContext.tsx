@@ -108,6 +108,14 @@ interface StoreContextType {
   deleteOrder: (orderId: string) => void;
   syncOrderDirectly: (order: Order) => void;
 
+  // Integração iFood
+  syncIfoodOrders: () => Promise<{ success: boolean; newOrdersCount?: number; processedEventsCount?: number; message?: string }>;
+  testIfoodConnection: (customSettings?: any) => Promise<{ success: boolean; message: string; merchantNome?: string }>;
+  simulateIfoodOrder: () => Promise<{ success: boolean; order?: Order; message?: string }>;
+  confirmIfoodOrderAction: (orderId: string) => Promise<boolean>;
+  dispatchIfoodOrderAction: (orderId: string) => Promise<boolean>;
+  cancelIfoodOrderAction: (orderId: string, reason?: string) => Promise<boolean>;
+
   settings: StoreSettings;
   updateSettings: (newSettings: Partial<StoreSettings>) => void;
   resetTicketCounter: () => void;
@@ -1992,6 +2000,98 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  // ==========================================
+  // IFOOD MARKETPLACE INTEGRATION ACTIONS
+  // ==========================================
+  const syncIfoodOrders = useCallback(async () => {
+    try {
+      const res = await fetch('/api/ifood/sync', { method: 'POST' });
+      const data = await res.json();
+      if (data && data.success) {
+        await fetchServerState();
+      }
+      return data;
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erro ao sincronizar com iFood' };
+    }
+  }, [fetchServerState]);
+
+  const testIfoodConnection = useCallback(async (customSettings?: any) => {
+    try {
+      const res = await fetch('/api/ifood/test-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(customSettings || settings.ifood || {}),
+      });
+      const data = await res.json();
+      if (data && data.success) {
+        await fetchServerState();
+      }
+      return data;
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erro ao testar conexão com iFood' };
+    }
+  }, [fetchServerState, settings.ifood]);
+
+  const simulateIfoodOrder = useCallback(async () => {
+    try {
+      const res = await fetch('/api/ifood/simulate-order', { method: 'POST' });
+      const data = await res.json();
+      if (data && data.success) {
+        await fetchServerState();
+      }
+      return data;
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Erro ao simular pedido iFood' };
+    }
+  }, [fetchServerState]);
+
+  const confirmIfoodOrderAction = useCallback(async (orderId: string) => {
+    try {
+      const res = await fetch(`/api/ifood/orders/${orderId}/confirm`, { method: 'POST' });
+      const data = await res.json();
+      if (data && data.success) {
+        await fetchServerState();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }, [fetchServerState]);
+
+  const dispatchIfoodOrderAction = useCallback(async (orderId: string) => {
+    try {
+      const res = await fetch(`/api/ifood/orders/${orderId}/dispatch`, { method: 'POST' });
+      const data = await res.json();
+      if (data && data.success) {
+        await fetchServerState();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }, [fetchServerState]);
+
+  const cancelIfoodOrderAction = useCallback(async (orderId: string, reason?: string) => {
+    try {
+      const res = await fetch(`/api/ifood/orders/${orderId}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason }),
+      });
+      const data = await res.json();
+      if (data && data.success) {
+        await fetchServerState();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }, [fetchServerState]);
+
   return (
     <StoreContext.Provider
       value={{
@@ -2032,6 +2132,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         markDriverDeliveriesPaid,
         deleteOrder,
         syncOrderDirectly,
+        syncIfoodOrders,
+        testIfoodConnection,
+        simulateIfoodOrder,
+        confirmIfoodOrderAction,
+        dispatchIfoodOrderAction,
+        cancelIfoodOrderAction,
         users,
         currentUser,
         login,

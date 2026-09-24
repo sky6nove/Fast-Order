@@ -117,8 +117,15 @@ export interface Order {
     cidade?: string;
     cep?: string;
     complemento?: string;
+    referencia?: string;
     taxaEntrega: number;
+    latitude?: number;
+    longitude?: number;
   };
+  origem?: 'cardapio' | 'ifood' | 'pdv' | 'whatsapp';
+  ifoodOrderId?: string;
+  ifoodDisplayId?: string;
+  ifoodDetails?: IfoodOrderDetails;
   trocoPara?: string;
   isAgendado?: boolean;
   agendadoPara?: string; // e.g. "19:30" or "Hoje às 19:30"
@@ -365,6 +372,64 @@ export interface StoreSettings {
   turno?: ShiftSettings;
   impressoras?: PrinterSettings;
   gruposPausa?: PauseGroup[];
+  ifood?: IfoodSettings;
+}
+
+export interface IfoodSettings {
+  ativo: boolean;
+  ambiente: 'sandbox' | 'production';
+  clientId: string;
+  clientSecret: string;
+  merchantId: string;
+  autoConfirmarPedidos?: boolean;
+  pollingIntervalSeconds?: number;
+  ultimoPolling?: string;
+  statusConexao?: 'conectado' | 'desconectado' | 'erro' | 'pendente';
+  mensagemErro?: string;
+  merchantNome?: string;
+}
+
+export interface IfoodOrderDetails {
+  orderId: string;
+  displayId: string;
+  createdAt: string;
+  orderTiming?: 'IMMEDIATE' | 'SCHEDULED';
+  deliveryBy?: 'MERCHANT' | 'IFOOD';
+  customer?: {
+    id?: string;
+    name: string;
+    phone?: string;
+    documentNumber?: string;
+  };
+  deliveryAddress?: {
+    streetName: string;
+    streetNumber: string;
+    formattedAddress?: string;
+    neighborhood: string;
+    complement?: string;
+    reference?: string;
+    postalCode?: string;
+    city?: string;
+    state?: string;
+    coordinates?: {
+      latitude: number;
+      longitude: number;
+    };
+  };
+  payments?: {
+    prepaid: boolean;
+    pending?: number;
+    methods?: Array<{
+      value: number;
+      currency?: string;
+      method: string;
+      type: 'ONLINE' | 'OFFLINE';
+      card?: {
+        brand: string;
+      };
+    }>;
+  };
+  rawStatus?: string;
 }
 
 export interface PauseGroup {

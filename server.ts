@@ -8,6 +8,17 @@ const makeWASocket = baileysModule.default?.makeWASocket || baileysModule.makeWA
 const DisconnectReason = baileysModule.DisconnectReason || baileysModule.default?.DisconnectReason || {};
 const useMultiFileAuthState = baileysModule.useMultiFileAuthState || baileysModule.default?.useMultiFileAuthState;
 import qrcodeLib from 'qrcode';
+import {
+  testIfoodConnection,
+  pollIfoodEvents,
+  acknowledgeIfoodEvents,
+  getIfoodOrderDetails,
+  confirmIfoodOrder,
+  dispatchIfoodOrder,
+  cancelIfoodOrder,
+  mapIfoodOrderToAppOrder,
+  createSimulatedIfoodOrder,
+} from './src/utils/ifoodHandler';
 
 // Persistence directory and file path
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -801,6 +812,287 @@ async function startServer() {
       return res.status(500).json({ error: 'Erro ao verificar status do pagamento' });
     }
   });
+
+  // ==========================================
+  // IFOOD MARKETPLACE INTEGRATION ENDPOINTS
+  // ==========================================
+
+  // Helper function to process iFood orders and sync with storeState
+  async function syncIfoodOrdersInternal(settings: any) {
+    if (!settings || !settings.ativo || !settings.clientId || !settings.clientSecret) {
+      return { success: false, message: 'iFood não configurado ou inativo.' };
+    }
+
+    try {
+      const events = await pollIfoodEvents(settings);
+      if (!events || events.length === 0) {
+        return { success: true, newOrdersCount: 0, processedEventsCount: 0 };
+      }
+
+      loadStoreStateFromDisk();
+      if (!storeState) storeState = {};
+      if (!Array.isArray(storeState.orders)) storeState.orders = [];
+
+      let newOrdersCount = 0;
+      const acknowledgedIds: string[] = [];
+
+      for (const ev of events) {
+        try {
+          if (!ev || !ev.id) continue;
+          acknowledgedIds.push(ev.id);
+          const orderCode = ev.code; // PLACED, CONFIRMED, DISPATCHED, DELIVERED, CANCELLED
+          const orderId = ev.orderId;
+
+          if (orderCode === 'PLACED') {
+            const existing = storeState.orders.find(
+              (o: any) => o.ifoodOrderId === orderId || o.id === `ifood-${orderId}`
+            );
+            if (!existing) {
+              const fullDetails = await getIfoodOrderDetails(settings, orderId);
+              const mappedOrder = mapIfoodOrderToAppOrder(fullDetails);
+
+              if (settings.autoConfirmarPedidos) {
+                try {
+                  await confirmIfoodOrder(settings, orderId);
+                  mappedOrder.status = 'Preparando';
+                } catch (cErr) {
+                  console.error('Erro ao auto-confirmar pedido no iFood:', cErr);
+                }
+              }
+
+              storeState.orders.unshift(mappedOrder);
+              newOrdersCount++;
+            }
+          } else if (orderCode === 'CONFIRMED') {
+            const idx = storeState.orders.findIndex(
+              (o: any) => o.ifoodOrderId === orderId || o.id === `ifood-${orderId}`
+            );
+            if (idx >= 0 && (storeState.orders[idx].status === 'Aguardando Pagamento' || storeState.orders[idx].status === 'Pago')) {
+              storeState.orders[idx].status = 'Preparando';
+            }
+          } else if (orderCode === 'DISPATCHED') {
+            const idx = storeState.orders.findIndex(
+              (o: any) => o.ifoodOrderId === orderId || o.id === `ifood-${orderId}`
+            );
+            if (idx >= 0) {
+              storeState.orders[idx].status = 'Saiu para Entrega';
+              storeState.orders[idx].saiuParaEntrega = true;
+            }
+          } else if (orderCode === 'DELIVERED') {
+            const idx = storeState.orders.findIndex(
+              (o: any) => o.ifoodOrderId === orderId || o.id === `ifood-${orderId}`
+            );
+            if (idx >= 0) {
+              storeState.orders[idx].status = 'Entregue';
+            }
+          } else if (orderCode === 'CANCELLED') {
+            const idx = storeState.orders.findIndex(
+              (o: any) => o.ifoodOrderId === orderId || o.id === `ifood-${orderId}`
+            );
+            if (idx >= 0) {
+              storeState.orders[idx].status = 'Cancelado';
+              storeState.orders[idx].motivoCancelamento = 'Cancelado pelo iFood';
+            }
+          }
+        } catch (itemErr) {
+          console.error(`Erro ao processar evento iFood ${ev.id}:`, itemErr);
+        }
+      }
+
+      if (acknowledgedIds.length > 0) {
+        await acknowledgeIfoodEvents(settings, acknowledgedIds);
+      }
+
+      if (newOrdersCount > 0) {
+        lastUpdated = Date.now();
+        await saveStoreStateToDisk();
+      }
+
+      return {
+        success: true,
+        newOrdersCount,
+        processedEventsCount: acknowledgedIds.length,
+      };
+    } catch (err: any) {
+      console.warn('Aviso no sync do iFood:', err?.message || err);
+      return { success: false, message: err?.message || 'Erro ao sincronizar pedidos com iFood.' };
+    }
+  }
+
+  // 1. Test Connection
+  app.post('/api/ifood/test-connection', async (req, res) => {
+    try {
+      const incoming = req.body || {};
+      const settings = {
+        ...(storeState?.settings?.ifood || {}),
+        ...incoming,
+      };
+      const result = await testIfoodConnection(settings);
+
+      // Update merchant status in settings if connected
+      if (result.success && storeState && storeState.settings) {
+        storeState.settings.ifood = {
+          ...(storeState.settings.ifood || {}),
+          ...settings,
+          statusConexao: 'conectado',
+          merchantNome: result.merchantNome || storeState.settings.ifood?.merchantNome,
+          merchantId: result.merchantId || settings.merchantId,
+          mensagemErro: undefined,
+        };
+        lastUpdated = Date.now();
+        await saveStoreStateToDisk();
+      }
+
+      return res.json(result);
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: error?.message || 'Erro ao testar iFood' });
+    }
+  });
+
+  // 2. Manual Polling / Sync Orders
+  app.post('/api/ifood/sync', async (req, res) => {
+    try {
+      const settings = storeState?.settings?.ifood;
+      if (!settings || !settings.ativo) {
+        return res.status(400).json({ success: false, message: 'Integração com iFood não está ativa nas configurações.' });
+      }
+      const syncResult = await syncIfoodOrdersInternal(settings);
+      return res.json(syncResult);
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: error?.message || 'Erro ao sincronizar com iFood' });
+    }
+  });
+
+  // 3. Confirm Order in iFood
+  app.post('/api/ifood/orders/:id/confirm', async (req, res) => {
+    try {
+      const { id } = req.params;
+      loadStoreStateFromDisk();
+      const order = (storeState?.orders || []).find((o: any) => o.id === id || o.ifoodOrderId === id);
+      if (!order) return res.status(404).json({ success: false, error: 'Pedido não encontrado.' });
+
+      const settings = storeState?.settings?.ifood;
+      if (settings?.ativo && settings.clientId && order.ifoodOrderId) {
+        try {
+          await confirmIfoodOrder(settings, order.ifoodOrderId);
+        } catch (e: any) {
+          console.warn('Aviso ao confirmar no iFood (prosseguindo localmente):', e?.message);
+        }
+      }
+
+      order.status = 'Preparando';
+      order.dataAtualizacao = new Date().toLocaleString('pt-BR');
+      lastUpdated = Date.now();
+      await saveStoreStateToDisk();
+
+      return res.json({ success: true, order });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, error: error?.message || 'Erro ao confirmar pedido no iFood.' });
+    }
+  });
+
+  // 4. Dispatch Order in iFood
+  app.post('/api/ifood/orders/:id/dispatch', async (req, res) => {
+    try {
+      const { id } = req.params;
+      loadStoreStateFromDisk();
+      const order = (storeState?.orders || []).find((o: any) => o.id === id || o.ifoodOrderId === id);
+      if (!order) return res.status(404).json({ success: false, error: 'Pedido não encontrado.' });
+
+      const settings = storeState?.settings?.ifood;
+      if (settings?.ativo && settings.clientId && order.ifoodOrderId) {
+        try {
+          await dispatchIfoodOrder(settings, order.ifoodOrderId);
+        } catch (e: any) {
+          console.warn('Aviso ao despachar no iFood (prosseguindo localmente):', e?.message);
+        }
+      }
+
+      order.status = 'Saiu para Entrega';
+      order.saiuParaEntrega = true;
+      order.dataAtualizacao = new Date().toLocaleString('pt-BR');
+      lastUpdated = Date.now();
+      await saveStoreStateToDisk();
+
+      return res.json({ success: true, order });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, error: error?.message || 'Erro ao despachar pedido no iFood.' });
+    }
+  });
+
+  // 5. Cancel Order in iFood
+  app.post('/api/ifood/orders/:id/cancel', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { reason, cancellationCode } = req.body || {};
+      loadStoreStateFromDisk();
+      const order = (storeState?.orders || []).find((o: any) => o.id === id || o.ifoodOrderId === id);
+      if (!order) return res.status(404).json({ success: false, error: 'Pedido não encontrado.' });
+
+      const settings = storeState?.settings?.ifood;
+      if (settings?.ativo && settings.clientId && order.ifoodOrderId) {
+        try {
+          await cancelIfoodOrder(settings, order.ifoodOrderId, reason || 'PROBLEMAS OPERACIONAIS', cancellationCode || '501');
+        } catch (e: any) {
+          console.warn('Aviso ao cancelar no iFood (prosseguindo localmente):', e?.message);
+        }
+      }
+
+      order.status = 'Cancelado';
+      order.motivoCancelamento = reason || 'Cancelado pelo operador via iFood';
+      order.dataAtualizacao = new Date().toLocaleString('pt-BR');
+      lastUpdated = Date.now();
+      await saveStoreStateToDisk();
+
+      return res.json({ success: true, order });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, error: error?.message || 'Erro ao cancelar pedido no iFood.' });
+    }
+  });
+
+  // 6. Simulate Realistic iFood Order (Sandbox / Testing)
+  app.post('/api/ifood/simulate-order', async (req, res) => {
+    try {
+      loadStoreStateFromDisk();
+      if (!storeState) storeState = {};
+      if (!Array.isArray(storeState.orders)) storeState.orders = [];
+
+      const lojaLat = storeState.settings?.lojaLat;
+      const lojaLon = storeState.settings?.lojaLon;
+
+      const simOrder = createSimulatedIfoodOrder(lojaLat, lojaLon);
+      storeState.orders.unshift(simOrder);
+
+      lastUpdated = Date.now();
+      await saveStoreStateToDisk();
+
+      return res.json({
+        success: true,
+        order: simOrder,
+        message: `Pedido simulado do iFood gerado com sucesso! (Senha ${simOrder.senha}, Localizador: ${simOrder.codigoLocalizador})`,
+      });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, error: error?.message || 'Erro ao simular pedido iFood' });
+    }
+  });
+
+  // Background worker for periodic iFood polling (every 30 seconds)
+  let isPollingIfood = false;
+  setInterval(async () => {
+    try {
+      if (isPollingIfood) return;
+      const ifoodSettings = storeState?.settings?.ifood;
+      if (!ifoodSettings || !ifoodSettings.ativo || !ifoodSettings.clientId || !ifoodSettings.clientSecret) {
+        return;
+      }
+      isPollingIfood = true;
+      await syncIfoodOrdersInternal(ifoodSettings);
+    } catch (e: any) {
+      // Quiet background log
+    } finally {
+      isPollingIfood = false;
+    }
+  }, 30000);
 
   // Memory cache for geocoding & route calculations (prevents duplicate API hits)
   const distanceCache = new Map<string, { distanceKm: number; durationMin: number; timestamp: number }>();

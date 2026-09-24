@@ -3,6 +3,7 @@ import { useStore } from '../context/StoreContext';
 import { DeliveryDriver, Order } from '../types';
 import { getOperationalUrl } from '../utils/securityTokens';
 import { getOrderCodigoLocalizador, isOrderFullyPaid, formatOrderNumber } from '../utils/orderUtils';
+import { getGoogleMapsUrl } from '../utils/addressUtils';
 import { printOrderReceipt } from '../utils/printer';
 import {
   Bike,
@@ -776,12 +777,11 @@ export const EntregadoresView: React.FC = () => {
                                 <div className="pt-2 flex flex-col gap-2">
                                   {ord.enderecoEntrega?.rua && (
                                     <a
-                                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                                        `${ord.enderecoEntrega.rua}, ${ord.enderecoEntrega.numero}, ${ord.enderecoEntrega.bairro}, ${ord.enderecoEntrega.cidade || ''}`
-                                      )}`}
+                                      href={getGoogleMapsUrl(ord.enderecoEntrega, settings.enderecoLoja)}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs"
+                                      title="Abrir no Google Maps (Endereço Completo)"
                                     >
                                       <Navigation size={13} />
                                       <span>Abrir no Google Maps</span>

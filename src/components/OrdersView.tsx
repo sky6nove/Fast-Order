@@ -3,7 +3,7 @@ import { useStore } from '../context/StoreContext';
 import { Order, OrderStatus, StoreSettings } from '../types';
 import { isScheduledOrderDueForPrep, getOrderDelayMinutes, isOrderFullyPaid, getOrderCodigoLocalizador } from '../utils/orderUtils';
 import { printOrderReceipt } from '../utils/printer';
-import { formatDeliveryAddress, getGoogleMapsAddressQuery } from '../utils/addressUtils';
+import { formatDeliveryAddress, getGoogleMapsAddressQuery, getGoogleMapsUrl, extractStoreCityAndState } from '../utils/addressUtils';
 import {
   Eye,
   Edit3,
@@ -229,7 +229,7 @@ export const OrdersView: React.FC = () => {
           ? ''
           : ord.enderecoEntrega.bairro || ''
       );
-      setEditAddrCidade(ord.enderecoEntrega.cidade || '');
+      setEditAddrCidade(ord.enderecoEntrega.cidade || extractStoreCityAndState(settings.enderecoLoja).cidade || '');
       setEditAddrCep(ord.enderecoEntrega.cep || '');
       setEditAddrComplemento(ord.enderecoEntrega.complemento || '');
       setIsEditingAddress(true);
@@ -1108,15 +1108,11 @@ export const OrdersView: React.FC = () => {
                                           <MapPin size={11} className="text-amber-700" /> Endereço de Entrega:
                                         </p>
                                         <a
-                                          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                                            `${ord.enderecoEntrega.rua}, ${ord.enderecoEntrega.numero} - ${ord.enderecoEntrega.bairro}${
-                                              ord.enderecoEntrega.cidade ? `, ${ord.enderecoEntrega.cidade}` : ''
-                                            }${ord.enderecoEntrega.cep ? `, ${ord.enderecoEntrega.cep}` : ''}`
-                                          )}`}
+                                          href={getGoogleMapsUrl(ord.enderecoEntrega, settings.enderecoLoja)}
                                           target="_blank"
                                           rel="noopener noreferrer"
                                           className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded text-[9px] shadow-2xs transition-all shrink-0 cursor-pointer"
-                                          title="Abrir no Google Maps"
+                                          title="Abrir no Google Maps (Endereço Completo)"
                                         >
                                           <Navigation size={9} />
                                           <span>Google Maps</span>
@@ -1548,15 +1544,11 @@ export const OrdersView: React.FC = () => {
                             <span>Editar</span>
                           </button>
                           <a
-                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                              `${selectedOrder.enderecoEntrega.rua}, ${selectedOrder.enderecoEntrega.numero} - ${selectedOrder.enderecoEntrega.bairro}${
-                                selectedOrder.enderecoEntrega.cidade ? `, ${selectedOrder.enderecoEntrega.cidade}` : ''
-                              }${selectedOrder.enderecoEntrega.cep ? `, ${selectedOrder.enderecoEntrega.cep}` : ''}`
-                            )}`}
+                            href={getGoogleMapsUrl(selectedOrder.enderecoEntrega, settings.enderecoLoja)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-[10px] shadow-2xs transition-all cursor-pointer"
-                            title="Abrir no Google Maps"
+                            title="Abrir no Google Maps (Endereço Completo)"
                           >
                             <Navigation size={10} />
                             <span>Google Maps</span>

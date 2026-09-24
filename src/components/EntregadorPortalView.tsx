@@ -4,6 +4,7 @@ import { Order } from '../types';
 import { getOrderAttentionItems, AttentionItemInfo } from '../utils/alertIcons';
 import { getOrderCodigoLocalizador, formatOrderNumber } from '../utils/orderUtils';
 import { orderRequiresCardMachine, getOrderTrocoInfo } from '../utils/paymentAlerts';
+import { getGoogleMapsUrl, getWazeUrl, extractStoreCityAndState } from '../utils/addressUtils';
 import { isOrderInCurrentShift } from './OrdersView';
 import jsQR from 'jsqr';
 import {
@@ -71,6 +72,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
     confirmOrderDelivery,
     updateOrderStatus,
     markOutForDelivery,
+    dispatchIfoodOrderAction,
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<'itinerario' | 'historico'>('itinerario');
@@ -84,6 +86,11 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
   const [isLockedByToken, setIsLockedByToken] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+
+  // Fallback de cidade e estado da loja caso o endereço do pedido não tenha cidade definida
+  const storeCityFallback = React.useMemo(() => {
+    return extractStoreCityAndState(settings.enderecoLoja).fullCityState;
+  }, [settings.enderecoLoja]);
 
   // Alerta de conferência para Produto Passível de Esquecimento ao agregar ao itinerário
   const [pendingAttentionOrder, setPendingAttentionOrder] = useState<{
@@ -341,6 +348,9 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
     markOutForDelivery(orderId);
     playBeepSound();
     const ord = allDeliveryOrders.find((o) => o.id === orderId);
+    if (ord?.origem === 'ifood') {
+      dispatchIfoodOrderAction(orderId);
+    }
     setFeedbackMessage({
       type: 'info',
       text: `🛵 Pedido #${ord?.senha || ''} marcado como "Saiu para Entrega"! Você já pode iniciar o trajeto.`,
@@ -352,6 +362,9 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
     myPendingOrders.forEach((o) => {
       if (o.status !== 'Saiu para Entrega' && !o.saiuParaEntrega) {
         markOutForDelivery(o.id);
+        if (o.origem === 'ifood') {
+          dispatchIfoodOrderAction(o.id);
+        }
       }
     });
     playBeepSound();
@@ -480,10 +493,15 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
     // Search in ALL delivery orders from the system
     const targetOrder = allDeliveryOrders.find((ord) => {
       const loc = getOrderCodigoLocalizador(ord);
+      const ifoodDisp = (ord.ifoodDisplayId || '').replace(/[^a-zA-Z0-9]/g, '');
+      const ifoodId = (ord.ifoodOrderId || '').replace(/[^a-zA-Z0-9]/g, '');
       return (
         loc === clean ||
+        loc === clean.padStart(8, '0') ||
         ord.senha.replace(/[^a-zA-Z0-9]/g, '') === clean ||
-        ord.id.toLowerCase() === clean.toLowerCase()
+        ord.id.toLowerCase() === clean.toLowerCase() ||
+        (ifoodDisp && ifoodDisp.toLowerCase() === clean.toLowerCase()) ||
+        (ifoodId && ifoodId.toLowerCase() === clean.toLowerCase())
       );
     });
 
@@ -1084,6 +1102,12 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                             Pedido {formatOrderNumber(order.senha)}
                           </span>
 
+                          {order.origem === 'ifood' && (
+                            <span className="px-2 py-0.5 bg-[#EA1D2C] text-white text-[11px] font-black rounded-md flex items-center gap-1 shadow-xs tracking-wider uppercase">
+                              iFood {order.ifoodDisplayId ? `#${order.ifoodDisplayId}` : ''}
+                            </span>
+                          )}
+
                           {/* Código Localizador */}
                           <span
                             className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 font-mono font-bold text-xs flex items-center gap-1"
@@ -1110,20 +1134,31 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                             </button>
                           )}
 
-                          {/* Mapa */}
+                          {/* Mapa e Navegação */}
                           {order.enderecoEntrega && (
-                            <a
-                              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                                `${order.enderecoEntrega.rua}, ${order.enderecoEntrega.numero} - ${order.enderecoEntrega.bairro}`
-                              )}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-1 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg text-[11px] font-bold transition-colors border border-stone-300 cursor-pointer"
-                              title="Abrir no Google Maps"
-                            >
-                              <MapPin size={11} className="text-red-500" />
-                              <span>Mapa</span>
-                            </a>
+                            <>
+                              <a
+                                href={getGoogleMapsUrl(order.enderecoEntrega, settings.enderecoLoja)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg text-[11px] font-bold transition-colors border border-stone-300 cursor-pointer shadow-2xs"
+                                title="Abrir no Google Maps (Endereço Completo)"
+                              >
+                                <MapPin size={11} className="text-red-500 shrink-0" />
+                                <span>Mapa</span>
+                              </a>
+
+                              <a
+                                href={getWazeUrl(order.enderecoEntrega, settings.enderecoLoja)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 rounded-lg text-[11px] font-bold transition-colors border border-sky-300 cursor-pointer shadow-2xs"
+                                title="Navegar no Waze"
+                              >
+                                <Navigation size={11} className="text-sky-500 shrink-0" />
+                                <span>Waze</span>
+                              </a>
+                            </>
                           )}
 
                           {/* WhatsApp */}
@@ -1223,11 +1258,31 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                         {order.enderecoEntrega ? (
                           <div className="text-xs text-stone-600 flex items-start gap-1.5 mt-0.5 leading-snug">
                             <MapPin size={13} className="text-[#D94B2B] shrink-0 mt-0.5" />
-                            <span>
-                              {order.enderecoEntrega.rua}, Nº {order.enderecoEntrega.numero} - {order.enderecoEntrega.bairro}
-                              {order.enderecoEntrega.cidade ? `, ${order.enderecoEntrega.cidade}` : ''}
-                              {order.enderecoEntrega.complemento ? ` (${order.enderecoEntrega.complemento})` : ''}
-                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-medium text-stone-800">
+                                {order.enderecoEntrega.rua}, Nº {order.enderecoEntrega.numero} - {order.enderecoEntrega.bairro}
+                                <span className="text-amber-900 font-semibold">
+                                  {order.enderecoEntrega.cidade
+                                    ? `, ${order.enderecoEntrega.cidade}`
+                                    : storeCityFallback
+                                    ? `, ${storeCityFallback}`
+                                    : ''}
+                                </span>
+                                {order.enderecoEntrega.complemento && (
+                                  <span className="text-stone-500 font-normal"> ({order.enderecoEntrega.complemento})</span>
+                                )}
+                              </p>
+                              {(order.enderecoEntrega.referencia || order.enderecoEntrega.cep) && (
+                                <p className="text-[11px] text-stone-500 mt-0.5 flex flex-wrap items-center gap-x-2">
+                                  {order.enderecoEntrega.referencia && (
+                                    <span className="text-amber-800 font-medium">📍 Ref: {order.enderecoEntrega.referencia}</span>
+                                  )}
+                                  {order.enderecoEntrega.cep && (
+                                    <span className="text-stone-400">CEP: {order.enderecoEntrega.cep}</span>
+                                  )}
+                                </p>
+                              )}
+                            </div>
                           </div>
                         ) : (
                           <p className="text-[11px] text-stone-400 italic mt-0.5">Sem endereço cadastrado</p>
@@ -1487,7 +1542,12 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                             <span>{order.cliente}</span>
                             {order.enderecoEntrega && (
                               <span className="text-stone-500 font-normal">
-                                • {order.enderecoEntrega.rua}, {order.enderecoEntrega.numero} ({order.enderecoEntrega.bairro})
+                                • {order.enderecoEntrega.rua}, {order.enderecoEntrega.numero} ({order.enderecoEntrega.bairro}
+                                {order.enderecoEntrega.cidade
+                                  ? `, ${order.enderecoEntrega.cidade}`
+                                  : storeCityFallback
+                                  ? `, ${storeCityFallback}`
+                                  : ''})
                               </span>
                             )}
                           </div>

@@ -93,6 +93,9 @@ export const SettingsView: React.FC = () => {
     exportDatabaseBackup,
     importDatabaseBackup,
     setActiveTab,
+    testIfoodConnection,
+    syncIfoodOrders,
+    simulateIfoodOrder,
   } = useStore();
 
   const [nomeLoja, setNomeLoja] = useState(settings.nomeLoja);
@@ -238,6 +241,95 @@ export const SettingsView: React.FC = () => {
       setWaSessionQr('');
     } catch (e) {
       console.error(e);
+    }
+  };
+
+  // iFood Integration State
+  const [ifoodAtivo, setIfoodAtivo] = useState(settings.ifood?.ativo ?? false);
+  const [ifoodAmbiente, setIfoodAmbiente] = useState<'sandbox' | 'production'>(settings.ifood?.ambiente ?? 'production');
+  const [ifoodClientId, setIfoodClientId] = useState(settings.ifood?.clientId || '');
+  const [ifoodClientSecret, setIfoodClientSecret] = useState(settings.ifood?.clientSecret || '');
+  const [ifoodMerchantId, setIfoodMerchantId] = useState(settings.ifood?.merchantId || '');
+  const [ifoodAutoConfirmar, setIfoodAutoConfirmar] = useState(settings.ifood?.autoConfirmarPedidos ?? false);
+  const [ifoodStatusConexao, setIfoodStatusConexao] = useState<'conectado' | 'desconectado' | 'erro' | 'pendente'>(
+    settings.ifood?.statusConexao || 'desconectado'
+  );
+  const [ifoodMerchantNome, setIfoodMerchantNome] = useState(settings.ifood?.merchantNome || '');
+  const [showIfoodSecret, setShowIfoodSecret] = useState(false);
+  const [testingIfood, setTestingIfood] = useState(false);
+  const [ifoodTestResult, setIfoodTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [syncingIfood, setSyncingIfood] = useState(false);
+  const [ifoodSyncResult, setIfoodSyncResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [simulatingIfood, setSimulatingIfood] = useState(false);
+  const [simulateResult, setSimulateResult] = useState<{ success: boolean; message: string } | null>(null);
+
+  const handleTestIfood = async () => {
+    setTestingIfood(true);
+    setIfoodTestResult(null);
+    try {
+      const res = await testIfoodConnection({
+        ativo: ifoodAtivo,
+        ambiente: ifoodAmbiente,
+        clientId: ifoodClientId.trim(),
+        clientSecret: ifoodClientSecret.trim(),
+        merchantId: ifoodMerchantId.trim(),
+      });
+      setIfoodTestResult(res);
+      if (res.success) {
+        setIfoodStatusConexao('conectado');
+        if (res.merchantNome) setIfoodMerchantNome(res.merchantNome);
+        if (res.merchantId && (!ifoodMerchantId || !ifoodMerchantId.trim())) {
+          setIfoodMerchantId(res.merchantId);
+        }
+      } else {
+        setIfoodStatusConexao('erro');
+      }
+    } catch (e: any) {
+      setIfoodTestResult({ success: false, message: e?.message || 'Falha ao testar conexão' });
+      setIfoodStatusConexao('erro');
+    } finally {
+      setTestingIfood(false);
+    }
+  };
+
+  const handleSyncIfood = async () => {
+    setSyncingIfood(true);
+    setIfoodSyncResult(null);
+    try {
+      const res = await syncIfoodOrders();
+      if (res.success) {
+        const count = res.newOrdersCount || 0;
+        setIfoodSyncResult({
+          success: true,
+          message: count > 0 ? `Sincronização concluída! ${count} novo(s) pedido(s) importado(s).` : 'Nenhum novo pedido pendente no iFood no momento.',
+        });
+      } else {
+        setIfoodSyncResult({ success: false, message: res.message || 'Erro ao sincronizar' });
+      }
+    } catch (e: any) {
+      setIfoodSyncResult({ success: false, message: e?.message || 'Erro ao sincronizar' });
+    } finally {
+      setSyncingIfood(false);
+    }
+  };
+
+  const handleSimulateIfood = async () => {
+    setSimulatingIfood(true);
+    setSimulateResult(null);
+    try {
+      const res = await simulateIfoodOrder();
+      if (res.success && res.order) {
+        setSimulateResult({
+          success: true,
+          message: `Pedido de teste iFood ${res.order.senha} gerado com sucesso! Código Localizador: ${res.order.codigoLocalizador}. Verifique no PDV e na Área do Entregador.`,
+        });
+      } else {
+        setSimulateResult({ success: false, message: res.message || 'Erro ao gerar simulação' });
+      }
+    } catch (e: any) {
+      setSimulateResult({ success: false, message: e?.message || 'Erro ao gerar simulação' });
+    } finally {
+      setSimulatingIfood(false);
     }
   };
 
@@ -971,6 +1063,16 @@ export const SettingsView: React.FC = () => {
         diasSemana: turnos.find((t) => t.ativo)?.diasSemana || diasSemana,
         turnos,
         pausasProgramadas,
+      },
+      ifood: {
+        ativo: ifoodAtivo,
+        ambiente: ifoodAmbiente,
+        clientId: ifoodClientId.trim(),
+        clientSecret: ifoodClientSecret.trim(),
+        merchantId: ifoodMerchantId.trim(),
+        autoConfirmarPedidos: ifoodAutoConfirmar,
+        statusConexao: ifoodStatusConexao,
+        merchantNome: ifoodMerchantNome,
       },
     });
 
@@ -3132,7 +3234,7 @@ export const SettingsView: React.FC = () => {
 
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-semibold text-stone-500 bg-stone-100 px-2.5 py-1 rounded-md hidden sm:inline-block">
-                {mercadoPagoToken ? 'Mercado Pago OK' : 'Sem Token'} • {waSessionStatus === 'connected' ? 'WhatsApp Conectado' : (whatsappAtivo ? 'WhatsApp ON' : 'WhatsApp OFF')}
+                {mercadoPagoToken ? 'Mercado Pago OK' : 'Sem Token'} • {ifoodAtivo ? (ifoodStatusConexao === 'conectado' ? 'iFood Conectado' : 'iFood ON') : 'iFood OFF'} • {waSessionStatus === 'connected' ? 'WhatsApp Conectado' : (whatsappAtivo ? 'WhatsApp ON' : 'WhatsApp OFF')}
               </span>
               <div className="w-8 h-8 rounded-lg border border-stone-200 flex items-center justify-center text-stone-500 bg-white">
                 {openSections.integracoes ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -3507,6 +3609,255 @@ export const SettingsView: React.FC = () => {
                   <div className="p-3 bg-white border border-stone-200/80 rounded-lg text-xs text-stone-600 font-medium leading-relaxed">
                     <strong>Nota:</strong> Notificações automáticas sincronizadas via Conexão Direta! Quando um pedido é atualizado ou finalizado, o WhatsApp do cliente recebe a notificação instantaneamente.
                   </div>
+                </div>
+              </div>
+
+              {/* Sub-section: Integração Marketplace iFood */}
+              <div className="p-4 bg-[#FAF8F5] rounded-xl border border-stone-200/80 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-[#EA1D2C] text-white flex items-center justify-center font-black text-sm shadow-xs tracking-tighter">
+                      iF
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-serif font-bold text-stone-900 flex items-center gap-2">
+                        Marketplace iFood (Integração Oficial de Pedidos)
+                      </h3>
+                      <p className="text-[11px] text-stone-500">Receba pedidos automaticamente no PDV e envie para a Área do Entregador com localizador</p>
+                    </div>
+                  </div>
+
+                  <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
+                    ifoodStatusConexao === 'conectado'
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                      : ifoodAtivo
+                      ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                      : 'bg-stone-200/70 text-stone-500'
+                  }`}>
+                    {ifoodStatusConexao === 'conectado' ? 'Conectado ✓' : ifoodAtivo ? 'Ativo (Pendente Teste)' : 'Desativado'}
+                  </span>
+                </div>
+
+                <div className="space-y-4">
+                  {/* Toggle: Ativar Integração iFood */}
+                  <div className="flex items-center justify-between p-3.5 bg-white rounded-lg border border-stone-200/80">
+                    <div>
+                      <span className="block text-xs font-serif font-bold text-stone-900">Ativar Integração com iFood</span>
+                      <span className="block text-[11px] text-stone-500">
+                        Habilita a sincronização contínua de pedidos via Polling da API do Parceiro iFood
+                      </span>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={ifoodAtivo}
+                        onChange={(e) => setIfoodAtivo(e.target.checked)}
+                        className="sr-only peer"
+                      />
+                      <div className="w-10 h-5 bg-stone-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#EA1D2C]"></div>
+                    </label>
+                  </div>
+
+                  {ifoodAtivo && (
+                    <div className="space-y-4 bg-white p-4 rounded-xl border border-stone-200 shadow-2xs">
+                      {/* Ambiente */}
+                      <div>
+                        <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1.5">
+                          Ambiente de Operação
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setIfoodAmbiente('production')}
+                            className={`px-3 py-2 text-xs font-bold rounded-lg border transition-all cursor-pointer text-center ${
+                              ifoodAmbiente === 'production'
+                                ? 'bg-red-50 border-[#EA1D2C] text-[#EA1D2C]'
+                                : 'bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100'
+                            }`}
+                          >
+                            Produção (Loja Real)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIfoodAmbiente('sandbox')}
+                            className={`px-3 py-2 text-xs font-bold rounded-lg border transition-all cursor-pointer text-center ${
+                              ifoodAmbiente === 'sandbox'
+                                ? 'bg-red-50 border-[#EA1D2C] text-[#EA1D2C]'
+                                : 'bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100'
+                            }`}
+                          >
+                            Sandbox (Ambiente de Testes)
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Client ID */}
+                      <div>
+                        <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                          Client ID (iFood Developer)
+                        </label>
+                        <input
+                          type="text"
+                          value={ifoodClientId}
+                          onChange={(e) => setIfoodClientId(e.target.value)}
+                          placeholder="ex: 12345678-abcd-1234-abcd-1234567890ab"
+                          className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-mono text-stone-900 text-xs focus:outline-hidden focus:border-[#EA1D2C] bg-stone-50 focus:bg-white"
+                        />
+                      </div>
+
+                      {/* Client Secret */}
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                            Client Secret (Chave Secreta)
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setShowIfoodSecret(!showIfoodSecret)}
+                            className="text-[10px] font-semibold text-stone-500 hover:text-stone-800 flex items-center gap-1 cursor-pointer"
+                          >
+                            <Eye size={12} />
+                            <span>{showIfoodSecret ? 'Ocultar' : 'Visualizar'}</span>
+                          </button>
+                        </div>
+                        <input
+                          type={showIfoodSecret ? 'text' : 'password'}
+                          value={ifoodClientSecret}
+                          onChange={(e) => setIfoodClientSecret(e.target.value)}
+                          placeholder="Chave secreta gerada no Portal iFood Developer"
+                          className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-mono text-stone-900 text-xs focus:outline-hidden focus:border-[#EA1D2C] bg-stone-50 focus:bg-white"
+                        />
+                      </div>
+
+                      {/* Merchant ID */}
+                      <div>
+                        <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
+                          Merchant ID (ID da Loja no iFood)
+                        </label>
+                        <input
+                          type="text"
+                          value={ifoodMerchantId}
+                          onChange={(e) => setIfoodMerchantId(e.target.value)}
+                          placeholder="UUID da Loja (ex: 8a4c1234-5678-90ab-cdef-1234567890ab)"
+                          className="w-full px-3.5 py-2 rounded-lg border border-stone-300 font-mono text-stone-900 text-xs focus:outline-hidden focus:border-[#EA1D2C] bg-stone-50 focus:bg-white"
+                        />
+                        <p className="text-[10px] text-stone-400 mt-1">
+                          Encontrado na URL ou nas configurações da loja no Portal do Parceiro iFood (formato UUID). Se deixado em branco, o sistema sincroniza automaticamente todas as lojas vinculadas à sua conta.
+                        </p>
+                      </div>
+
+                      {/* Auto-Confirmar Pedidos */}
+                      <div className="flex items-center justify-between p-3 bg-stone-50 rounded-lg border border-stone-200">
+                        <div>
+                          <span className="block text-xs font-bold text-stone-900">Auto-Confirmar Pedidos ao Chegar</span>
+                          <span className="block text-[10px] text-stone-500">
+                            Quando ligado, pedidos do iFood entram imediatamente em "Preparando" e notificam a cozinha automaticamente.
+                          </span>
+                        </div>
+                        <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                          <input
+                            type="checkbox"
+                            checked={ifoodAutoConfirmar}
+                            onChange={(e) => setIfoodAutoConfirmar(e.target.checked)}
+                            className="sr-only peer"
+                          />
+                          <div className="w-9 h-4.5 bg-stone-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-emerald-600"></div>
+                        </label>
+                      </div>
+
+                      {/* Feedback de Teste */}
+                      {ifoodTestResult && (
+                        <div className={`p-3 rounded-lg border text-xs font-medium ${
+                          ifoodTestResult.success
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-red-50 border-red-200 text-red-800'
+                        }`}>
+                          <div className="flex items-center gap-2">
+                            {ifoodTestResult.success ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+                            <span>{ifoodTestResult.message}</span>
+                          </div>
+                          {ifoodMerchantNome && (
+                            <p className="text-[11px] font-bold text-emerald-900 mt-1">
+                              Loja identificada: {ifoodMerchantNome}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Feedback de Sincronização */}
+                      {ifoodSyncResult && (
+                        <div className={`p-3 rounded-lg border text-xs font-medium ${
+                          ifoodSyncResult.success
+                            ? 'bg-blue-50 border-blue-200 text-blue-800'
+                            : 'bg-red-50 border-red-200 text-red-800'
+                        }`}>
+                          <div className="flex items-center gap-2">
+                            {ifoodSyncResult.success ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+                            <span>{ifoodSyncResult.message}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Feedback de Simulação */}
+                      {simulateResult && (
+                        <div className={`p-3 rounded-lg border text-xs font-medium ${
+                          simulateResult.success
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                            : 'bg-red-50 border-red-200 text-red-800'
+                        }`}>
+                          <div className="flex items-center gap-2">
+                            <Sparkles size={16} className="text-amber-600" />
+                            <span>{simulateResult.message}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Botoes de Ação */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2">
+                        <button
+                          type="button"
+                          disabled={testingIfood}
+                          onClick={handleTestIfood}
+                          className="px-3.5 py-2.5 bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+                        >
+                          {testingIfood ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                          <span>Testar Conexão</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={syncingIfood}
+                          onClick={handleSyncIfood}
+                          className="px-3.5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+                        >
+                          {syncingIfood ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
+                          <span>Sincronizar Pedidos</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={simulatingIfood}
+                          onClick={handleSimulateIfood}
+                          className="px-3.5 py-2.5 bg-[#EA1D2C] hover:bg-red-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+                          title="Cria um pedido de teste completo do iFood com localizador e GPS"
+                        >
+                          {simulatingIfood ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                          <span>Simular Pedido Teste</span>
+                        </button>
+                      </div>
+
+                      <div className="p-3 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-600 font-medium leading-relaxed">
+                        <p>
+                          <strong>Como funciona a integração:</strong> O servidor verifica novos pedidos no iFood a cada 30 segundos (polling automático). Ao entrar um pedido:
+                        </p>
+                        <ul className="list-disc list-inside mt-1 space-y-0.5 text-[11px] text-stone-500">
+                          <li>O pedido aparece com a tag vermelha <strong>iFood #ID</strong> no Painel PDV e na Cozinha.</li>
+                          <li>Um <strong>código localizador de 8 dígitos</strong> exclusivo é gerado e fica disponível na <strong>Área do Entregador</strong>.</li>
+                          <li>O entregador visualiza a rota no <strong>Google Maps</strong>, <strong>Waze</strong> e o localizador no mapa interativo com as coordenadas exatas da entrega.</li>
+                        </ul>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

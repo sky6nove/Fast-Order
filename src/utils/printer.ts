@@ -299,6 +299,7 @@ export async function printOrderReceipt(
               ${order.enderecoEntrega.cidade ? `<div><strong>Cidade:</strong> ${order.enderecoEntrega.cidade}</div>` : ''}
               ${order.enderecoEntrega.cep ? `<div><strong>CEP:</strong> ${order.enderecoEntrega.cep}</div>` : ''}
               ${order.enderecoEntrega.complemento ? `<div><strong>Complemento:</strong> ${order.enderecoEntrega.complemento}</div>` : ''}
+              ${order.enderecoEntrega.referencia ? `<div><strong>Referência:</strong> ${order.enderecoEntrega.referencia}</div>` : ''}
               ${
                 order.enderecoEntrega.taxaEntrega > 0
                   ? `<div style="margin-top: 2px; border-top: 1px dashed #000; padding-top: 2px;"><strong>Taxa Entrega:</strong> R$ ${order.enderecoEntrega.taxaEntrega.toFixed(2).replace('.', ',')}</div>`

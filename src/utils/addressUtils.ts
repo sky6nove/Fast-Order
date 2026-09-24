@@ -226,14 +226,65 @@ export function parseAddressString(rawInput: string): ParsedAddress {
 /**
  * Formata um objeto de endereço para exibição na tela sem duplicidades ou rótulos artificiais
  */
-export function formatDeliveryAddress(endereco?: {
-  rua?: string;
-  numero?: string;
-  bairro?: string;
-  cidade?: string;
-  cep?: string;
-  complemento?: string;
-} | null): string {
+// Extrai cidade e estado do endereço da loja para servir de fallback confiável
+export function extractStoreCityAndState(storeAddress?: string): { cidade: string; estado: string; fullCityState: string } {
+  if (!storeAddress || !storeAddress.trim()) {
+    return { cidade: 'Mongaguá', estado: 'SP', fullCityState: 'Mongaguá - SP' };
+  }
+  const clean = storeAddress.trim();
+
+  // Tenta capturar "Cidade - UF" ou "Cidade / UF" no final do endereço
+  const match = clean.match(/[,–—\-]\s*([A-Za-zÀ-ÿ\s.'’]+?)\s*[-/]\s*([A-Za-z]{2})(?:\s*[,–—\-]\s*(?:CEP\s*)?\d{5}-?\d{3})?(?:\s*,\s*Brasil)?$/i);
+  if (match) {
+    const cand = match[1].trim();
+    const uf = match[2].trim().toUpperCase();
+    if (BRAZILIAN_UFS.has(uf) && cand.length >= 2 && !isNeighborhoodOrPrefix(cand)) {
+      return { cidade: cand, estado: uf, fullCityState: `${cand} - ${uf}` };
+    }
+  }
+
+  // Tenta capturar cidades conhecidas na string
+  const cleanLower = clean.toLowerCase();
+  let foundCity = '';
+  if (cleanLower.includes('mongagua') || cleanLower.includes('mongaguá')) foundCity = 'Mongaguá';
+  else if (cleanLower.includes('praia grande')) foundCity = 'Praia Grande';
+  else if (cleanLower.includes('itanhaem') || cleanLower.includes('itanhaém')) foundCity = 'Itanhaém';
+  else if (cleanLower.includes('santos')) foundCity = 'Santos';
+  else if (cleanLower.includes('sao vicente') || cleanLower.includes('são vicente')) foundCity = 'São Vicente';
+  else if (cleanLower.includes('sao paulo') || cleanLower.includes('são paulo')) foundCity = 'São Paulo';
+
+  let uf = 'SP';
+  const ufMatch = clean.match(/(?:[-–—,/]|\b)\s*([A-Za-z]{2})\s*(?:$|\s*Brasil)/i);
+  if (ufMatch && BRAZILIAN_UFS.has(ufMatch[1].toUpperCase())) {
+    uf = ufMatch[1].toUpperCase();
+  }
+
+  const finalCity = foundCity || 'Mongaguá';
+  return { cidade: finalCity, estado: uf, fullCityState: `${finalCity} - ${uf}` };
+}
+
+/**
+ * Formata o endereço de entrega para exibição ou compartilhamento.
+ * Pode incluir cidade, estado, CEP e complementos.
+ */
+export function formatDeliveryAddress(
+  endereco?: {
+    rua?: string;
+    numero?: string;
+    bairro?: string;
+    cidade?: string;
+    cep?: string;
+    complemento?: string;
+    referencia?: string;
+  } | null,
+  storeAddress?: string,
+  options: {
+    includeCity?: boolean;
+    includeCep?: boolean;
+    includeComplement?: boolean;
+    includeReference?: boolean;
+  } = {}
+): string {
   if (!endereco) return '';
   const rua = (endereco.rua || '').trim();
   const numero = (endereco.numero || '').trim();
@@ -264,34 +315,176 @@ export function formatDeliveryAddress(endereco?: {
     formatted += ` - ${bairro}`;
   }
 
+  // Adiciona Cidade e Estado se solicitado ou padrão
+  if (options.includeCity !== false) {
+    const storeInfo = extractStoreCityAndState(storeAddress);
+    let cidadeStr = (endereco.cidade || '').trim();
+    if (cidadeStr) {
+      const hasUf = /[-/]\s*[A-Za-z]{2}/.test(cidadeStr);
+      if (!hasUf && storeInfo.estado) {
+        cidadeStr = `${cidadeStr} - ${storeInfo.estado}`;
+      }
+      formatted += `, ${cidadeStr}`;
+    } else if (storeInfo.fullCityState) {
+      formatted += `, ${storeInfo.fullCityState}`;
+    }
+  }
+
+  // Adiciona Complemento
+  if (options.includeComplement && endereco.complemento && endereco.complemento.trim()) {
+    formatted += ` (${endereco.complemento.trim()})`;
+  }
+
+  // Adiciona Referência
+  if (options.includeReference && endereco.referencia && endereco.referencia.trim()) {
+    formatted += ` • Ref: ${endereco.referencia.trim()}`;
+  }
+
+  // Adiciona CEP
+  if (options.includeCep && endereco.cep && endereco.cep.trim()) {
+    const cleanCep = endereco.cep.replace(/\D/g, '');
+    const formattedCep = cleanCep.length === 8 ? `${cleanCep.slice(0, 5)}-${cleanCep.slice(5)}` : endereco.cep.trim();
+    formatted += ` (CEP ${formattedCep})`;
+  }
+
   return formatted;
 }
 
 /**
- * Gera URL de busca no Google Maps com base nos dados do endereço
+ * Gera a query de busca precisa para o Google Maps / Waze.
+ * Garante SEMPRE rua, número, bairro, cidade, estado e país para evitar ambiguidades de cidades homônimas.
  */
-export function getGoogleMapsAddressQuery(endereco?: {
-  rua?: string;
-  numero?: string;
-  bairro?: string;
-  cidade?: string;
-  cep?: string;
-} | null): string {
+export function getGoogleMapsAddressQuery(
+  endereco?: {
+    rua?: string;
+    numero?: string;
+    bairro?: string;
+    cidade?: string;
+    cep?: string;
+  } | null,
+  storeAddress?: string
+): string {
   if (!endereco) return '';
   const parts: string[] = [];
 
-  const formattedAddr = formatDeliveryAddress(endereco);
-  if (formattedAddr) parts.push(formattedAddr);
+  const rua = (endereco.rua || '').trim();
+  const numero = (endereco.numero || '').trim();
+  const bairro = (endereco.bairro || '').trim();
 
-  if (endereco.cidade && endereco.cidade.trim()) {
-    parts.push(endereco.cidade.trim());
+  // 1. Rua e Número
+  if (rua) {
+    let logradouro = rua;
+    const ruaHasNum = /\d+/.test(rua);
+    if (numero && numero.toUpperCase() !== 'S/N' && !rua.includes(numero)) {
+      logradouro += `, ${numero}`;
+    } else if (!ruaHasNum && numero.toUpperCase() === 'S/N') {
+      logradouro += ', S/N';
+    }
+    parts.push(logradouro);
   }
 
+  // 2. Bairro
+  const isBairroGeneric =
+    !bairro ||
+    bairro.toLowerCase() === 'bairro' ||
+    bairro.toLowerCase() === 'endereço completo' ||
+    bairro.toLowerCase() === 'endereco completo';
+
+  if (!isBairroGeneric) {
+    parts.push(bairro);
+  }
+
+  // 3. Cidade e Estado (resolvido do pedido ou com fallback da loja)
+  const storeInfo = extractStoreCityAndState(storeAddress);
+  let cidadeStr = (endereco.cidade || '').trim();
+
+  if (cidadeStr) {
+    const hasUf = /[-/]\s*[A-Za-z]{2}/.test(cidadeStr);
+    if (!hasUf && storeInfo.estado) {
+      cidadeStr = `${cidadeStr} - ${storeInfo.estado}`;
+    }
+    parts.push(cidadeStr);
+  } else if (storeInfo.fullCityState) {
+    parts.push(storeInfo.fullCityState);
+  }
+
+  // 4. CEP
   if (endereco.cep && endereco.cep.trim()) {
-    parts.push(endereco.cep.trim());
+    const cleanCep = endereco.cep.replace(/\D/g, '');
+    if (cleanCep.length === 8) {
+      parts.push(`CEP ${cleanCep.slice(0, 5)}-${cleanCep.slice(5)}`);
+    } else {
+      parts.push(`CEP ${endereco.cep.trim()}`);
+    }
   }
+
+  // 5. País (Brasil)
+  parts.push('Brasil');
 
   return parts.join(', ');
+}
+
+/**
+ * Gera URL oficial e precisa de busca e navegação no Google Maps
+ */
+export function getGoogleMapsUrl(
+  endereco?: {
+    rua?: string;
+    numero?: string;
+    bairro?: string;
+    cidade?: string;
+    cep?: string;
+    latitude?: number;
+    longitude?: number;
+  } | null,
+  storeAddress?: string
+): string {
+  if (!endereco) return 'https://www.google.com/maps';
+
+  // Se tiver latitude e longitude válidas
+  if (
+    typeof endereco.latitude === 'number' &&
+    typeof endereco.longitude === 'number' &&
+    !isNaN(endereco.latitude) &&
+    !isNaN(endereco.longitude) &&
+    (Math.abs(endereco.latitude) > 0.001 || Math.abs(endereco.longitude) > 0.001)
+  ) {
+    return `https://www.google.com/maps/search/?api=1&query=${endereco.latitude},${endereco.longitude}`;
+  }
+
+  const query = getGoogleMapsAddressQuery(endereco, storeAddress);
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query || 'Brasil')}`;
+}
+
+/**
+ * Gera URL de navegação direta no Waze
+ */
+export function getWazeUrl(
+  endereco?: {
+    rua?: string;
+    numero?: string;
+    bairro?: string;
+    cidade?: string;
+    cep?: string;
+    latitude?: number;
+    longitude?: number;
+  } | null,
+  storeAddress?: string
+): string {
+  if (!endereco) return 'https://waze.com';
+
+  if (
+    typeof endereco.latitude === 'number' &&
+    typeof endereco.longitude === 'number' &&
+    !isNaN(endereco.latitude) &&
+    !isNaN(endereco.longitude) &&
+    (Math.abs(endereco.latitude) > 0.001 || Math.abs(endereco.longitude) > 0.001)
+  ) {
+    return `https://waze.com/ul?ll=${endereco.latitude},${endereco.longitude}&navigate=yes`;
+  }
+
+  const query = getGoogleMapsAddressQuery(endereco, storeAddress);
+  return `https://waze.com/ul?q=${encodeURIComponent(query)}&navigate=yes`;
 }
 
 // Known neighborhood coordinate map for Baixada Santista (Mongaguá, Praia Grande, Itanhaém)
