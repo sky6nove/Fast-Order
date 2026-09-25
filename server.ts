@@ -527,7 +527,12 @@ async function startServer() {
   const handlePixRequest = async (req: express.Request, res: express.Response) => {
     try {
       const { token, accessToken, amount, description, payerName, payerEmail, orderId } = req.body || {};
-      const activeToken = (token || accessToken || '').toString().trim();
+      loadStoreStateFromDisk();
+      const serverToken = storeState?.settings?.mercadoPagoToken?.trim() || process.env.MERCADO_PAGO_TOKEN?.trim() || '';
+      let activeToken = (token || accessToken || '').toString().trim();
+      if (!activeToken || activeToken.includes('•••')) {
+        activeToken = serverToken;
+      }
 
       const formattedAmount = Number(Number(amount).toFixed(2));
       if (isNaN(formattedAmount) || formattedAmount <= 0) {
@@ -570,6 +575,7 @@ async function startServer() {
               return res.json({
                 success: true,
                 id: data.id,
+                paymentId: data.id,
                 status: data.status,
                 qrCode: qrCode,
                 copyPaste: qrCode,
@@ -590,6 +596,7 @@ async function startServer() {
       return res.json({
         success: true,
         id: `pix-${Date.now()}`,
+        paymentId: `pix-${Date.now()}`,
         status: 'pending',
         qrCode: fallbackPayload,
         copyPaste: fallbackPayload,
@@ -605,6 +612,7 @@ async function startServer() {
   };
 
   app.post('/api/pix', handlePixRequest);
+  app.post('/api/pix/create', handlePixRequest);
   app.post('/api/mercadopago/create-pix', handlePixRequest);
 
   // WhatsApp Baileys & Evolution API Endpoints
@@ -657,11 +665,17 @@ async function startServer() {
 
   app.post('/api/whatsapp/send', async (req, res) => {
     try {
-      const { phone, message } = req.body;
+      const { phone, message, messages } = req.body;
 
-      if (!phone || !message) {
+      const messageList: string[] = Array.isArray(messages) && messages.length > 0
+        ? messages.map((m: any) => String(m || '').trim()).filter((m: string) => m.length > 0)
+        : (typeof message === 'string' && message.trim().length > 0 ? [message.trim()] : []);
+
+      if (!phone || messageList.length === 0) {
         return res.status(400).json({ error: 'Número de WhatsApp ou mensagem ausente.' });
       }
+
+      const combinedMessage = message || messageList.join('\n\n');
 
       let cleanPhone = phone.replace(/\D/g, '');
       // Remove zeros à esquerda (ex: 013... -> 13...)
@@ -726,13 +740,18 @@ async function startServer() {
             console.warn('Aviso ao validar onWhatsApp:', checkErr);
           }
 
-          console.log(`Enviando WhatsApp direto para: ${resolvedJid} (original: ${phone})`);
+          console.log(`Enviando WhatsApp direto para: ${resolvedJid} (${messageList.length} mensagem(ns), original: ${phone})`);
 
           let sent = false;
           let sendError: any = null;
 
           try {
-            await waSocket.sendMessage(resolvedJid, { text: message });
+            for (let i = 0; i < messageList.length; i++) {
+              await waSocket.sendMessage(resolvedJid, { text: messageList[i] });
+              if (i < messageList.length - 1) {
+                await new Promise((r) => setTimeout(r, 600));
+              }
+            }
             sent = true;
           } catch (firstErr: any) {
             sendError = firstErr;
@@ -745,7 +764,12 @@ async function startServer() {
               if (altJid === resolvedJid) continue;
               try {
                 console.log(`Tentando envio alternativo para JID: ${altJid}`);
-                await waSocket.sendMessage(altJid, { text: message });
+                for (let i = 0; i < messageList.length; i++) {
+                  await waSocket.sendMessage(altJid, { text: messageList[i] });
+                  if (i < messageList.length - 1) {
+                    await new Promise((r) => setTimeout(r, 600));
+                  }
+                }
                 resolvedJid = altJid;
                 sent = true;
                 break;
@@ -757,7 +781,7 @@ async function startServer() {
           }
 
           if (sent) {
-            return res.json({ success: true, method: 'baileys', jid: resolvedJid });
+            return res.json({ success: true, method: 'baileys', jid: resolvedJid, count: messageList.length });
           } else {
             throw sendError || new Error('Não foi possível entregar a mensagem no WhatsApp.');
           }
@@ -766,7 +790,7 @@ async function startServer() {
           return res.json({
             success: false,
             error: `Falha no envio direto: ${baileysErr?.message || 'Erro no WhatsApp'}`,
-            waLink: `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`,
+            waLink: `https://wa.me/${cleanPhone}?text=${encodeURIComponent(combinedMessage)}`,
           });
         }
       }
@@ -775,7 +799,7 @@ async function startServer() {
       return res.json({
         success: true,
         method: 'wame',
-        waLink: `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`,
+        waLink: `https://wa.me/${cleanPhone}?text=${encodeURIComponent(combinedMessage)}`,
       });
     } catch (error: any) {
       console.error('Server error sending WhatsApp:', error);
@@ -788,13 +812,20 @@ async function startServer() {
     try {
       const { token, paymentId } = req.body;
 
-      if (!token || !paymentId) {
+      loadStoreStateFromDisk();
+      const serverToken = storeState?.settings?.mercadoPagoToken?.trim() || process.env.MERCADO_PAGO_TOKEN?.trim() || '';
+      let activeToken = (token || '').toString().trim();
+      if (!activeToken || activeToken.includes('•••')) {
+        activeToken = serverToken;
+      }
+
+      if (!activeToken || !paymentId) {
         return res.status(400).json({ error: 'Token ou Payment ID ausente.' });
       }
 
       const mpResponse = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
         headers: {
-          'Authorization': `Bearer ${token.trim()}`,
+          'Authorization': `Bearer ${activeToken}`,
         },
       });
 

@@ -98,6 +98,9 @@ export interface Order {
   total: number;
   metodoPagamento: PaymentMethod;
   formaPagamentoDetalhe?: string; // e.g. 'Dinheiro', 'Cartão de Crédito', 'Cartão de Débito', 'PIX Caixa', 'PIX Delivery', 'Pagamento PIX Transferência'
+  pixCopiaECola?: string;
+  pixQrCodeBase64?: string;
+  pixPaymentId?: string;
   pixTransferenciaInfo?: {
     chave: string;
     nome: string;

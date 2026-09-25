@@ -145,44 +145,70 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
   const handleOpenPixModal = async () => {
     if (!order || isOrderCancelled) return;
     setShowPixModal(true);
+
+    // If order already has a generated real PIX, use it immediately!
+    if (order.pixCopiaECola) {
+      setPixCopyPaste(order.pixCopiaECola);
+      if (order.pixPaymentId) setPixPaymentId(order.pixPaymentId);
+      if (order.pixQrCodeBase64) {
+        setPixQrCodeBase64(order.pixQrCodeBase64);
+      }
+      setPixLoading(false);
+      return;
+    }
+
     setPixLoading(true);
     setPixPaymentId('');
     setPixQrCodeBase64('');
     setPixCopyPaste('');
 
-    const tokenMp = settings.mercadoPagoToken?.trim();
-    if (tokenMp) {
-      try {
-        const response = await fetch('/api/pix/create', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            token: tokenMp,
-            amount: order.total,
-            description: `Pedido #${order.senha} - ${settings.nomeLoja || 'FastOrder'}`,
-            payerEmail: 'cliente@fastorder.com',
-            orderId: order.id,
-          }),
-        });
+    const tokenMp = settings.mercadoPagoToken?.trim() || '';
+    try {
+      const response = await fetch('/api/mercadopago/create-pix', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: tokenMp,
+          accessToken: tokenMp,
+          amount: order.total,
+          description: `Pedido #${order.senha.replace(/^#/, '')} - ${settings.nomeLoja || 'FastOrder'}`,
+          payerName: order.cliente || 'Cliente',
+          payerEmail: 'cliente@fastorder.com',
+          orderId: order.id,
+        }),
+      });
 
-        if (response.ok) {
-          const data = await response.json();
-          if (data && (data.qrCodeBase64 || data.qrCode)) {
-            setPixPaymentId(String(data.paymentId || ''));
-            setPixCopyPaste(data.qrCode || '');
-            let qrB64 = data.qrCodeBase64 || '';
-            if (qrB64.startsWith('data:image/')) {
-              setPixQrCodeBase64(qrB64);
-            } else if (qrB64) {
-              setPixQrCodeBase64(`data:image/png;base64,${qrB64}`);
-            }
-            setPixLoading(false);
-            return;
+      if (response.ok) {
+        const data = await response.json();
+        const code = data.copyPaste || data.qrCode || '';
+        const payId = String(data.id || data.paymentId || '');
+        if (code) {
+          setPixPaymentId(payId);
+          setPixCopyPaste(code);
+          let qrB64 = data.qrCodeBase64 || '';
+          if (qrB64.startsWith('data:image/')) {
+            setPixQrCodeBase64(qrB64);
+          } else if (qrB64) {
+            setPixQrCodeBase64(`data:image/png;base64,${qrB64}`);
           }
+          const updatedOrder: Order = {
+            ...order,
+            pixCopiaECola: code,
+            pixQrCodeBase64: qrB64 ? (qrB64.startsWith('data:image/') ? qrB64 : `data:image/png;base64,${qrB64}`) : undefined,
+            pixPaymentId: payId || undefined,
+          };
+          syncOrderDirectly(updatedOrder);
+          fetch('/api/orders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ order: updatedOrder }),
+          }).catch(() => {});
+          setPixLoading(false);
+          return;
         }
-      } catch (err) {
-        console.warn('Erro ao gerar PIX online:', err);
       }
+    } catch (err) {
+      console.warn('Erro ao gerar PIX online:', err);
     }
 
     const mockPix = `00020126580014BR.GOV.BCB.PIX0136fastorder-delivery-${Date.now()}520400005303986540${order.total
@@ -229,8 +255,8 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
   useEffect(() => {
     if (!showPixModal || !order || order.status !== 'Aguardando Pagamento') return;
 
-    const tokenMp = settings.mercadoPagoToken?.trim();
-    if (!tokenMp || !pixPaymentId) return;
+    const tokenMp = settings.mercadoPagoToken?.trim() || '';
+    if (!pixPaymentId || pixPaymentId.startsWith('pix-')) return;
 
     const interval = setInterval(async () => {
       try {
@@ -1071,6 +1097,14 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                     <div className="bg-stone-50 p-4 rounded-2xl border border-stone-200 inline-block shadow-inner mx-auto">
                       <img
                         src={pixQrCodeBase64}
+                        alt="QR Code PIX"
+                        className="w-48 h-48 mx-auto object-contain rounded-lg"
+                      />
+                    </div>
+                  ) : pixCopyPaste ? (
+                    <div className="bg-white p-3 rounded-2xl border border-stone-200 inline-block shadow-xs mx-auto">
+                      <img
+                        src={`https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(pixCopyPaste)}&size=240x240`}
                         alt="QR Code PIX"
                         className="w-48 h-48 mx-auto object-contain rounded-lg"
                       />

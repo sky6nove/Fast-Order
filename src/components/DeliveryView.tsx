@@ -59,6 +59,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     orders,
     confirmPayment,
     playCallSound,
+    syncOrderDirectly,
   } = useStore();
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
@@ -899,18 +900,46 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       if (res.ok) {
         const data = await res.json().catch(() => null);
         if (data && (data.copyPaste || data.qrCode)) {
-          setPixCopyPaste(data.copyPaste || data.qrCode);
-          if (data.id) setPixPaymentId(String(data.id));
-          if (data.status === 'approved') {
-            setPixStatus('approved');
-          }
+          const generatedCopyPaste = data.copyPaste || data.qrCode;
+          const generatedPaymentId = data.id ? String(data.id) : null;
           let qrB64 = data.qrCodeBase64 || '';
           if (qrB64.startsWith('data:image/')) {
             setPixQrCodeBase64(qrB64);
           } else if (qrB64) {
-            setPixQrCodeBase64(`data:image/png;base64,${qrB64}`);
+            qrB64 = `data:image/png;base64,${qrB64}`;
+            setPixQrCodeBase64(qrB64);
+          }
+          setPixCopyPaste(generatedCopyPaste);
+          if (generatedPaymentId) setPixPaymentId(generatedPaymentId);
+          if (data.status === 'approved') {
+            setPixStatus('approved');
           }
           setPixLoading(false);
+
+          setCreatedOrder((prev) => (prev ? {
+            ...prev,
+            pixCopiaECola: generatedCopyPaste,
+            pixQrCodeBase64: qrB64 || undefined,
+            pixPaymentId: generatedPaymentId || undefined,
+          } : prev));
+
+          if (orderId) {
+            const found = orders.find((o) => o.id === orderId);
+            if (found) {
+              const updatedOrder = {
+                ...found,
+                pixCopiaECola: generatedCopyPaste,
+                pixQrCodeBase64: qrB64 || undefined,
+                pixPaymentId: generatedPaymentId || undefined,
+              };
+              syncOrderDirectly(updatedOrder);
+              fetch('/api/orders', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ order: updatedOrder }),
+              }).catch(() => {});
+            }
+          }
           return;
         }
       }

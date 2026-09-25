@@ -528,7 +528,15 @@ export const OrdersView: React.FC = () => {
     setSendingWa(true);
     setWaSuccessMsg('');
 
-    const message = `Olá ${paymentModalOrder.cliente || 'Cliente'}! 👋\n\nSegue o código PIX Copia e Cola para pagamento do seu pedido *#${paymentModalOrder.senha}* (Valor: *R$ ${paymentModalOrder.total.toFixed(2).replace('.', ',')}*):\n\n${cashierPixCopiaCola}\n\nAbra o aplicativo do seu banco, escolha PIX -> Copia e Cola e cole o código acima para concluir o pagamento.`;
+    const formattedOrderNumber = paymentModalOrder.senha
+      ? (paymentModalOrder.senha.startsWith('#') ? paymentModalOrder.senha : `#${paymentModalOrder.senha}`)
+      : '#000';
+
+    const msgExplicacao = `Olá ${paymentModalOrder.cliente || 'Cliente'}! 👋\n\nSegue o código PIX Copia e Cola para pagamento do seu pedido *${formattedOrderNumber}* (Valor: *R$ ${paymentModalOrder.total.toFixed(2).replace('.', ',')}*):`;
+    const msgChave = cashierPixCopiaCola.trim();
+    const msgInstrucao = `Abra o aplicativo do seu banco, escolha PIX -> Copia e Cola e cole o código acima para concluir o pagamento.`;
+
+    const combinedMessage = `${msgExplicacao}\n\n${msgChave}\n\n${msgInstrucao}`;
 
     try {
       const res = await fetch('/api/whatsapp/send', {
@@ -536,16 +544,20 @@ export const OrdersView: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phone: cashierWaPhone,
-          message,
+          messages: [msgExplicacao, msgChave, msgInstrucao],
+          message: combinedMessage,
         }),
       });
 
       const data = await res.json();
       if (data.success && data.method === 'baileys') {
-        setWaSuccessMsg('Enviado com sucesso via WhatsApp!');
+        setWaSuccessMsg('Enviado com sucesso! (Chave PIX em mensagem separada)');
       } else if (data.waLink) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(msgChave).catch(() => {});
+        }
         window.open(data.waLink, '_blank');
-        setWaSuccessMsg('WhatsApp Web aberto para envio!');
+        setWaSuccessMsg('WhatsApp Web aberto para envio! (Chave PIX copiada para a área de transferência)');
       } else {
         setWaSuccessMsg('Enviado via WhatsApp!');
       }
@@ -553,8 +565,11 @@ export const OrdersView: React.FC = () => {
       console.error('Erro ao enviar WhatsApp:', err);
       let clean = cashierWaPhone.replace(/\D/g, '');
       if (clean.length === 10 || clean.length === 11) clean = `55${clean}`;
-      window.open(`https://wa.me/${clean}?text=${encodeURIComponent(message)}`, '_blank');
-      setWaSuccessMsg('WhatsApp Web aberto!');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(msgChave).catch(() => {});
+      }
+      window.open(`https://wa.me/${clean}?text=${encodeURIComponent(combinedMessage)}`, '_blank');
+      setWaSuccessMsg('WhatsApp Web aberto! (Chave PIX copiada)');
     } finally {
       setSendingWa(false);
     }
