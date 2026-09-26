@@ -14,6 +14,8 @@ import {
   SelectedComplement,
   DeliveryDriver,
   PauseGroup,
+  MotivoComplemento,
+  ComplementoInfo,
 } from '../types';
 import {
   INITIAL_CATEGORIES,
@@ -105,6 +107,17 @@ interface StoreContextType {
   updateOrderRouteOrder: (orderId: string, routeOrder: number) => void;
   confirmOrderDelivery: (orderId: string) => void;
   markDriverDeliveriesPaid: (driverId: string) => void;
+  abrirComplementoEntrega: (
+    orderId: string,
+    params: {
+      motivo: MotivoComplemento;
+      relato: string;
+      pagarEntrega: boolean;
+      novaTaxaEntrega: number;
+      entregadorId?: string;
+      modo?: 'novo_pedido' | 'reabrir_pedido';
+    }
+  ) => Order | undefined;
   deleteOrder: (orderId: string) => void;
   syncOrderDirectly: (order: Order) => void;
 
@@ -1367,6 +1380,142 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
+  const abrirComplementoEntrega = (
+    orderId: string,
+    params: {
+      motivo: MotivoComplemento;
+      relato: string;
+      pagarEntrega: boolean;
+      novaTaxaEntrega: number;
+      entregadorId?: string;
+      modo?: 'novo_pedido' | 'reabrir_pedido';
+    }
+  ): Order | undefined => {
+    isLocalDirtyRef.current = true;
+    const origOrder = orders.find((o) => o.id === orderId);
+    if (!origOrder) return undefined;
+
+    const now = new Date();
+    const formattedDate = `${String(now.getDate()).padStart(2, '0')}/${String(
+      now.getMonth() + 1
+    ).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(
+      now.getMinutes()
+    ).padStart(2, '0')}`;
+
+    const prevDriver = (settings.deliveryDrivers || []).find((d) => d.id === origOrder.deliveryDriverId);
+    const assignedDriver = (settings.deliveryDrivers || []).find((d) => d.id === params.entregadorId);
+
+    const taxaFinal = params.pagarEntrega ? (Number(params.novaTaxaEntrega) || 0) : 0;
+
+    const compInfo: ComplementoInfo = {
+      motivo: params.motivo,
+      relato: params.relato,
+      pagarEntrega: params.pagarEntrega,
+      novaTaxaEntrega: taxaFinal,
+      entregadorAnteriorId: origOrder.deliveryDriverId,
+      entregadorAnteriorNome: prevDriver?.nome,
+      entregadorComplementoId: params.entregadorId,
+      entregadorComplementoNome: assignedDriver?.nome,
+      dataHoraAbertura: formattedDate,
+      pedidoOrigemId: origOrder.id,
+      pedidoOrigemSenha: origOrder.senha,
+    };
+
+    if (params.modo === 'reabrir_pedido') {
+      let updatedOrder: Order | undefined;
+      setOrders((prev) =>
+        prev.map((ord) => {
+          if (ord.id === orderId) {
+            updatedOrder = {
+              ...ord,
+              status: 'Pronto',
+              saiuParaEntrega: false,
+              isComplemento: true,
+              tagComplemento: 'COMPLEMENTO',
+              complementoInfo: compInfo,
+              enderecoEntrega: ord.enderecoEntrega
+                ? {
+                    ...ord.enderecoEntrega,
+                    taxaEntrega: taxaFinal,
+                  }
+                : undefined,
+              deliveryDriverId: params.entregadorId || undefined,
+              deliveryPaidToDriver: false,
+              dataAtualizacao: formattedDate,
+            };
+            return updatedOrder;
+          }
+          return ord;
+        })
+      );
+
+      if (updatedOrder) {
+        fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ order: updatedOrder }),
+        }).catch(() => {});
+      }
+      return updatedOrder;
+    }
+
+    // Default: 'novo_pedido' (cria rota de complemento mantendo a 1ª entrega intacta)
+    const newOrderId = 'ord-' + Date.now() + '-comp';
+    const cleanSenha = origOrder.senha.replace(/^#+/, '');
+    const newSenha = `#${cleanSenha}-C`;
+    const newLocalizador = generateCodigoLocalizador();
+
+    const compOrder: Order = {
+      ...origOrder,
+      id: newOrderId,
+      senha: newSenha,
+      codigoLocalizador: newLocalizador,
+      total: 0,
+      formaPagamentoDetalhe: 'Complemento / Reentrega',
+      pagamentoPendente: false,
+      status: 'Pronto',
+      saiuParaEntrega: false,
+      isComplemento: true,
+      tagComplemento: 'COMPLEMENTO',
+      complementoInfo: compInfo,
+      enderecoEntrega: origOrder.enderecoEntrega
+        ? {
+            ...origOrder.enderecoEntrega,
+            taxaEntrega: taxaFinal,
+          }
+        : undefined,
+      deliveryDriverId: params.entregadorId || undefined,
+      deliveryPaidToDriver: false,
+      dataCriacao: formattedDate,
+      dataAtualizacao: formattedDate,
+    };
+
+    const updatedOrigOrder: Order = {
+      ...origOrder,
+      statusComplemento: 'complemento_aberto',
+      complementoFilhoId: newOrderId,
+      complementoFilhoSenha: newSenha,
+      dataAtualizacao: formattedDate,
+    };
+
+    setOrders((prev) => [compOrder, ...prev.map((o) => (o.id === origOrder.id ? updatedOrigOrder : o))]);
+
+    // Persist both to disk
+    fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ order: updatedOrigOrder }),
+    }).catch(() => {});
+
+    fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ order: compOrder }),
+    }).catch(() => {});
+
+    return compOrder;
+  };
+
   const updateOrderPaymentMethod = (
     orderId: string,
     metodoPagamento: PaymentMethod,
@@ -2130,6 +2279,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateOrderRouteOrder,
         confirmOrderDelivery,
         markDriverDeliveriesPaid,
+        abrirComplementoEntrega,
         deleteOrder,
         syncOrderDirectly,
         syncIfoodOrders,

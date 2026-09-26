@@ -34,6 +34,7 @@ import {
   Sparkles,
   ExternalLink,
   ChevronDown,
+  ChevronUp,
   AlertCircle,
   AlertTriangle,
   Megaphone,
@@ -125,6 +126,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   const [pdvChatOrder, setPdvChatOrder] = useState<Order | null>(null);
   const [pdvChatInput, setPdvChatInput] = useState<string>('');
   const pdvChatScrollRef = React.useRef<HTMLDivElement>(null);
+  const followingOrderIdRef = React.useRef<string | null>(null);
 
   const togglePixSoundAlert = () => {
     const nextVal = !pixSoundAlertEnabled;
@@ -1038,6 +1040,13 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   const [historyStatus, setHistoryStatus] = useState<string>('todos');
   const [historyMethod, setHistoryMethod] = useState<string>('todos');
   const [onlyCurrentShift, setOnlyCurrentShift] = useState<boolean>(true);
+  const [expandedHistoryOrderIds, setExpandedHistoryOrderIds] = useState<string[]>([]);
+
+  const toggleExpandHistoryOrder = (orderId: string) => {
+    setExpandedHistoryOrderIds((prev) =>
+      prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId]
+    );
+  };
 
   // Helper for filtering by shift or today
   const isInShift = (o: Order) => {
@@ -1318,12 +1327,22 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         setSelectedOrderId(null);
       }
     } else if (activeTab === 'ativo') {
+      // Se estamos seguindo um pedido recém-aceito para os ativos
+      if (followingOrderIdRef.current) {
+        setSelectedOrderId(followingOrderIdRef.current);
+        if (sortedActiveOrders.some((o) => o.id === followingOrderIdRef.current)) {
+          followingOrderIdRef.current = null;
+        }
+        return;
+      }
       if (sortedActiveOrders.length > 0) {
         if (!selectedOrderId || !sortedActiveOrders.some((o) => o.id === selectedOrderId)) {
           setSelectedOrderId(sortedActiveOrders[0].id);
         }
       } else {
-        setSelectedOrderId(null);
+        if (!selectedOrderId || !orders.some((o) => o.id === selectedOrderId)) {
+          setSelectedOrderId(null);
+        }
       }
     } else if (activeTab === 'agendados') {
       if (scheduledOrders.length > 0) {
@@ -1334,10 +1353,15 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         setSelectedOrderId(null);
       }
     }
-  }, [activeTab, newOrders, sortedActiveOrders, scheduledOrders, selectedOrderId]);
+  }, [activeTab, newOrders, sortedActiveOrders, scheduledOrders, selectedOrderId, orders]);
 
   // Handler for accepting order
   const handleAcceptOrder = (orderId: string) => {
+    // Solicitado: se estiver somente um pedido novo para ser aceito, ao aceitar permanecer o foco seguindo esse pedido para ativo com ele aberto
+    const isOnlyOneNewToAccept =
+      newOrders.length === 1 ||
+      (newOrders.length > 0 && newOrders.filter((o) => o.id !== orderId).length === 0);
+
     updateOrderStatus(orderId, 'Preparando');
     const ordToPrint = orders.find((o) => o.id === orderId);
     if (ordToPrint?.origem === 'ifood') {
@@ -1351,6 +1375,13 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     }
     if (newOrderPopup?.id === orderId) {
       setNewOrderPopup(null);
+    }
+
+    // Seguir o pedido para a aba 'ativo' com ele aberto
+    if (isOnlyOneNewToAccept) {
+      followingOrderIdRef.current = orderId;
+      setActiveTab('ativo');
+      setSelectedOrderId(orderId);
     }
   };
 
@@ -1382,7 +1413,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     activeTab === 'novo'
       ? newOrders.find((o) => o.id === selectedOrderId)
       : activeTab === 'ativo'
-      ? sortedActiveOrders.find((o) => o.id === selectedOrderId)
+      ? sortedActiveOrders.find((o) => o.id === selectedOrderId) || orders.find((o) => o.id === selectedOrderId)
       : activeTab === 'agendados'
       ? scheduledOrders.find((o) => o.id === selectedOrderId)
       : orders.find((o) => o.id === selectedOrderId);
@@ -3773,8 +3804,8 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
             </div>
 
             {/* Summary Banner Line */}
-            <div className="bg-stone-100 p-3.5 rounded-xl border border-stone-200 flex items-center justify-between text-xs font-medium text-stone-700">
-              <div className="flex items-center gap-2">
+            <div className="bg-stone-100 p-3.5 rounded-xl border border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-stone-700">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-bold text-stone-900">
                   {onlyCurrentShift ? 'Total do Turno Ativo (PDV)' : 'Total de Todos os Pedidos'}
                 </span>
@@ -3783,6 +3814,9 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                     Turno: {settings.turno.horarioInicio} - {settings.turno.horarioFim}
                   </span>
                 )}
+                <span className="text-[11px] text-amber-800 bg-amber-100/80 border border-amber-300 px-2 py-0.5 rounded-md font-semibold flex items-center gap-1">
+                  💡 Clique em qualquer pedido para descolapsar o resumo
+                </span>
               </div>
               <div className="flex items-center gap-6">
                 <span>Pedidos <strong className="text-stone-900">{filteredHistory.length}</strong></span>
@@ -3796,6 +3830,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                 <table className="w-full text-left text-xs">
                   <thead className="bg-stone-50 border-b border-stone-200 font-bold text-stone-600 uppercase text-[10px] tracking-wider">
                     <tr>
+                      <th className="py-3 px-3 w-10 text-center"></th>
                       <th className="py-3 px-4">Nº de retirada</th>
                       <th className="py-3 px-4">Horário do pedido</th>
                       <th className="py-3 px-4">Cliente</th>
@@ -3808,43 +3843,420 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                   <tbody className="divide-y divide-stone-100 font-medium text-stone-800">
                     {filteredHistory.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="text-center py-8 text-stone-400">
+                        <td colSpan={8} className="text-center py-8 text-stone-400">
                           Nenhum pedido encontrado no histórico.
                         </td>
                       </tr>
                     ) : (
-                      filteredHistory.map((ord) => (
-                        <tr key={ord.id} className="hover:bg-stone-50/80 transition-colors">
-                          <td className="py-3.5 px-4 font-extrabold text-stone-900">{ord.senha}</td>
-                          <td className="py-3.5 px-4 text-stone-600">{ord.dataCriacao}</td>
-                          <td className="py-3.5 px-4 font-semibold">{ord.cliente}</td>
-                          <td className="py-3.5 px-4 font-bold text-stone-900">R$ {ord.total.toFixed(2)}</td>
-                          <td className="py-3.5 px-4">
-                            <div className="flex flex-col gap-1">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase w-fit ${
-                                  ord.status === 'Entregue'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-red-100 text-red-800'
-                                }`}
-                              >
-                                • {ord.status === 'Entregue' ? 'Concluído' : ord.status}
-                              </span>
-                              {ord.status === 'Cancelado' && ord.motivoCancelamento && (
-                                <span className="text-[11px] text-red-700 font-medium italic max-w-xs" title={ord.motivoCancelamento}>
-                                  Motivo: {ord.motivoCancelamento}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-4 uppercase text-[11px] text-stone-600">
-                            {ord.tipoPedido === 'delivery' ? '🛵 Delivery' : '🏪 Retirada'}
-                          </td>
-                          <td className="py-3.5 px-4 text-stone-600">
-                            {ord.formaPagamentoDetalhe || ord.metodoPagamento}
-                          </td>
-                        </tr>
-                      ))
+                      filteredHistory.map((ord) => {
+                        const isExpanded = expandedHistoryOrderIds.includes(ord.id);
+                        const assignedDriver = ord.deliveryDriverId
+                          ? (settings.deliveryDrivers || []).find((d) => d.id === ord.deliveryDriverId)
+                          : null;
+                        const subtotalItens = ord.itens.reduce(
+                          (acc, it) => acc + (it.precoUnitario || 0) * (it.quantidade || 1),
+                          0
+                        );
+
+                        return (
+                          <React.Fragment key={ord.id}>
+                            <tr
+                              onClick={() => toggleExpandHistoryOrder(ord.id)}
+                              className={`transition-colors cursor-pointer select-none group ${
+                                isExpanded
+                                  ? 'bg-amber-50/70 border-l-4 border-l-amber-500 font-medium'
+                                  : 'hover:bg-stone-50/90'
+                              }`}
+                              title={isExpanded ? 'Clique para recolher o resumo do pedido' : 'Clique para descolapsar o resumo do pedido'}
+                            >
+                              <td className="py-3.5 px-3 text-center">
+                                <div
+                                  className={`w-7 h-7 mx-auto rounded-lg flex items-center justify-center transition-all ${
+                                    isExpanded
+                                      ? 'bg-amber-500 text-stone-950 shadow-xs'
+                                      : 'bg-stone-100 text-stone-400 group-hover:text-stone-700 group-hover:bg-stone-200'
+                                  }`}
+                                >
+                                  {isExpanded ? (
+                                    <ChevronUp size={15} className="transition-transform" />
+                                  ) : (
+                                    <ChevronDown size={15} className="transition-transform" />
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 font-extrabold text-stone-900">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span>{ord.senha}</span>
+                                  {ord.tagComplemento && (
+                                    <span className="px-1.5 py-0.2 bg-red-100 text-red-800 text-[9px] font-black rounded border border-red-300">
+                                      [COMPLEMENTO]
+                                    </span>
+                                  )}
+                                  {ord.origem === 'ifood' && (
+                                    <span className="px-1.5 py-0.2 bg-[#EA1D2C] text-white text-[9px] font-black rounded uppercase">
+                                      iFood
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 text-stone-600">{ord.dataCriacao}</td>
+                              <td className="py-3.5 px-4 font-semibold text-stone-900">{ord.cliente}</td>
+                              <td className="py-3.5 px-4 font-bold text-stone-900">R$ {ord.total.toFixed(2)}</td>
+                              <td className="py-3.5 px-4">
+                                <div className="flex flex-col gap-1">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase w-fit ${
+                                      ord.status === 'Entregue'
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-red-100 text-red-800'
+                                    }`}
+                                  >
+                                    • {ord.status === 'Entregue' ? 'Concluído' : ord.status}
+                                  </span>
+                                  {ord.status === 'Cancelado' && ord.motivoCancelamento && (
+                                    <span
+                                      className="text-[11px] text-red-700 font-medium italic max-w-xs truncate"
+                                      title={ord.motivoCancelamento}
+                                    >
+                                      Motivo: {ord.motivoCancelamento}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 uppercase text-[11px] text-stone-600">
+                                {ord.tipoPedido === 'delivery' ? '🛵 Delivery' : ord.tipoPedido === 'retirada' ? '🏪 Retirada' : '🍽️ Balcão'}
+                              </td>
+                              <td className="py-3.5 px-4 text-stone-600">
+                                {ord.formaPagamentoDetalhe || ord.metodoPagamento}
+                              </td>
+                            </tr>
+
+                            {/* Descolapsado / Resumo do Pedido Expandido */}
+                            {isExpanded && (
+                              <tr key={`${ord.id}-summary`} className="bg-stone-50/70 border-b-2 border-stone-200">
+                                <td colSpan={8} className="p-3 sm:p-5">
+                                  <div className="bg-white rounded-2xl border border-stone-200 shadow-sm p-4 sm:p-5 space-y-4 animate-in fade-in duration-150">
+                                    {/* Resumo Header & Ações */}
+                                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-100">
+                                      <div className="flex items-center gap-3">
+                                        <div className="w-10 h-10 rounded-xl bg-stone-900 text-white flex items-center justify-center font-black text-sm shadow-xs">
+                                          {ord.senha.replace('#', '')}
+                                        </div>
+                                        <div>
+                                          <div className="flex items-center gap-2 flex-wrap">
+                                            <span className="text-base font-extrabold text-stone-900">
+                                              Resumo do Pedido {ord.senha}
+                                            </span>
+                                            {ord.origem === 'ifood' && (
+                                              <span className="px-2 py-0.5 bg-[#EA1D2C] text-white text-[10px] font-black rounded uppercase">
+                                                iFood {ord.ifoodDisplayId ? `#${ord.ifoodDisplayId}` : ''}
+                                              </span>
+                                            )}
+                                            <span className="px-2.5 py-0.5 bg-stone-100 text-stone-800 text-[10px] font-bold rounded-full uppercase">
+                                              {ord.tipoPedido === 'delivery' ? '🛵 Entrega' : ord.tipoPedido === 'retirada' ? '🏪 Retirada Balcão' : '🍽️ Consumo Local'}
+                                            </span>
+                                            {ord.tagComplemento && (
+                                              <span className="px-2 py-0.5 bg-red-100 text-red-800 text-[10px] font-black rounded border border-red-300">
+                                                [COMPLEMENTO]
+                                              </span>
+                                            )}
+                                          </div>
+                                          <div className="text-xs text-stone-500 mt-0.5 flex items-center gap-2 flex-wrap">
+                                            <span>Realizado em: <strong className="text-stone-700">{ord.dataCriacao}</strong></span>
+                                            {ord.dataAtualizacao && (
+                                              <>
+                                                <span>•</span>
+                                                <span>Concluído/Atualizado: <strong className="text-stone-700">{ord.dataAtualizacao}</strong></span>
+                                              </>
+                                            )}
+                                            {ord.codigoLocalizador && (
+                                              <>
+                                                <span>•</span>
+                                                <span>Localizador: <strong className="font-mono text-stone-900 bg-amber-100 px-1.5 py-0.2 rounded border border-amber-300">{ord.codigoLocalizador}</strong></span>
+                                              </>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      {/* Quick Actions */}
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            printOrderReceipt(ord, settings, 'pedidos', true);
+                                          }}
+                                          className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors border border-stone-300 cursor-pointer shadow-2xs"
+                                          title="Reimprimir Via do Caixa / Pedido"
+                                        >
+                                          <Printer size={14} />
+                                          <span>Imprimir Pedido</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            printOrderReceipt(ord, settings, 'cozinha', true);
+                                          }}
+                                          className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors border border-stone-300 cursor-pointer shadow-2xs"
+                                          title="Reimprimir Via da Cozinha"
+                                        >
+                                          <Printer size={14} />
+                                          <span>Imprimir Cozinha</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleOpenPdvChat(ord);
+                                          }}
+                                          className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors border border-blue-200 cursor-pointer shadow-2xs"
+                                          title="Ver histórico de mensagens e chat com o cliente"
+                                        >
+                                          <MessageCircle size={14} />
+                                          <span>Chat / Mensagens</span>
+                                          {(ord.chatMessages || []).length > 0 && (
+                                            <span className="px-1.5 py-0.2 bg-blue-600 text-white text-[10px] font-bold rounded-full">
+                                              {(ord.chatMessages || []).length}
+                                            </span>
+                                          )}
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {/* 3 Info Columns: Cliente, Entrega/Local, Pagamento */}
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                                      {/* Coluna 1: Dados do Cliente */}
+                                      <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5 text-xs">
+                                        <div className="text-[11px] font-bold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
+                                          <User size={13} />
+                                          <span>Cliente & Contato</span>
+                                        </div>
+                                        <div className="font-extrabold text-stone-900 text-sm">{ord.cliente}</div>
+                                        {ord.whatsapp && (
+                                          <div className="text-stone-600 flex items-center gap-1.5">
+                                            <Phone size={12} className="text-emerald-600 shrink-0" />
+                                            <span>WhatsApp: <strong>{ord.whatsapp}</strong></span>
+                                          </div>
+                                        )}
+                                        {ord.origem && (
+                                          <div className="text-stone-500 text-[11px]">
+                                            Canal de Origem: <span className="font-semibold uppercase text-stone-700">{ord.origem}</span>
+                                          </div>
+                                        )}
+                                      </div>
+
+                                      {/* Coluna 2: Modalidade & Endereço */}
+                                      <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5 text-xs">
+                                        <div className="text-[11px] font-bold uppercase tracking-wider text-stone-500 flex items-center justify-between">
+                                          <div className="flex items-center gap-1.5">
+                                            <MapPin size={13} />
+                                            <span>Modalidade de Entrega</span>
+                                          </div>
+                                          <span className="text-[10px] font-extrabold px-1.5 py-0.2 rounded bg-stone-200 text-stone-800">
+                                            {ord.tipoPedido === 'delivery' ? '🛵 Delivery' : ord.tipoPedido === 'retirada' ? '🏪 Retirada' : '🍽️ Balcão'}
+                                          </span>
+                                        </div>
+
+                                        {ord.tipoPedido === 'delivery' && ord.enderecoEntrega ? (
+                                          <div className="text-stone-700 text-[11px] space-y-0.5 leading-snug">
+                                            <p className="font-semibold text-stone-900">
+                                              {ord.enderecoEntrega.rua}, {ord.enderecoEntrega.numero}
+                                              {ord.enderecoEntrega.complemento ? ` (${ord.enderecoEntrega.complemento})` : ''}
+                                            </p>
+                                            <p className="text-stone-600">Bairro: {ord.enderecoEntrega.bairro}</p>
+                                            {ord.enderecoEntrega.referencia && (
+                                              <p className="italic text-stone-500">Ref: {ord.enderecoEntrega.referencia}</p>
+                                            )}
+                                            {assignedDriver && (
+                                              <div className="mt-1.5 pt-1.5 border-t border-stone-200 flex items-center gap-1.5 text-stone-800 font-semibold">
+                                                <Bike size={13} className="text-blue-600" />
+                                                <span>Entregador: <strong>{assignedDriver.nome}</strong></span>
+                                              </div>
+                                            )}
+                                          </div>
+                                        ) : (
+                                          <div className="text-stone-600 text-[11px] space-y-1">
+                                            <p className="font-semibold text-stone-800">Retirada no estabelecimento</p>
+                                            <p className="text-stone-500 text-[11px]">Balcão / balcão rápido sem necessidade de frete.</p>
+                                          </div>
+                                        )}
+                                      </div>
+
+                                      {/* Coluna 3: Pagamento & Status Financeiro */}
+                                      <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5 text-xs">
+                                        <div className="text-[11px] font-bold uppercase tracking-wider text-stone-500 flex items-center justify-between">
+                                          <div className="flex items-center gap-1.5">
+                                            <Banknote size={13} />
+                                            <span>Pagamento & Cobrança</span>
+                                          </div>
+                                          <span
+                                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                              ord.status === 'Entregue'
+                                                ? 'bg-emerald-100 text-emerald-800'
+                                                : 'bg-red-100 text-red-800'
+                                            }`}
+                                          >
+                                            {ord.status === 'Entregue' ? 'Concluído' : ord.status}
+                                          </span>
+                                        </div>
+
+                                        <div className="flex items-center justify-between">
+                                          <span className="text-stone-500 font-medium">Forma:</span>
+                                          <span className="font-extrabold text-stone-900 bg-white px-2 py-0.5 rounded border border-stone-200">
+                                            {ord.formaPagamentoDetalhe || ord.metodoPagamento}
+                                          </span>
+                                        </div>
+
+                                        {ord.trocoPara && (
+                                          <div className="flex items-center justify-between text-stone-600">
+                                            <span>Troco para:</span>
+                                            <span className="font-bold text-stone-900">R$ {ord.trocoPara}</span>
+                                          </div>
+                                        )}
+
+                                        <div className="pt-1 border-t border-stone-200 flex items-center justify-between text-[11px]">
+                                          <span className="text-stone-500">Situação:</span>
+                                          <span className={`font-bold flex items-center gap-1 ${
+                                            isOrderFullyPaid(ord) ? 'text-emerald-700' : 'text-amber-700'
+                                          }`}>
+                                            {isOrderFullyPaid(ord) ? (
+                                              <>
+                                                <CheckCircle2 size={12} className="text-emerald-600" />
+                                                <span>Pago / Confirmado</span>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <AlertCircle size={12} className="text-amber-600" />
+                                                <span>Aguardando Pagamento</span>
+                                              </>
+                                            )}
+                                          </span>
+                                        </div>
+
+                                        {ord.status === 'Cancelado' && ord.motivoCancelamento && (
+                                          <div className="text-[11px] text-red-800 bg-red-100/80 p-1.5 rounded border border-red-300 font-medium">
+                                            <strong>Motivo Cancelamento:</strong> {ord.motivoCancelamento}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {/* Itens do Pedido no Resumo */}
+                                    <div className="rounded-xl border border-stone-200 overflow-hidden">
+                                      <div className="bg-stone-50 px-4 py-2.5 border-b border-stone-200 font-bold text-xs text-stone-700 flex items-center justify-between">
+                                        <span className="flex items-center gap-1.5">
+                                          <FileText size={14} className="text-stone-500" />
+                                          <span>Itens do Pedido ({ord.itens.length})</span>
+                                        </span>
+                                        <span>Valor</span>
+                                      </div>
+
+                                      <div className="divide-y divide-stone-100 p-3 sm:p-4 space-y-2.5">
+                                        {ord.itens.map((item, idx) => (
+                                          <div key={idx} className="pt-2 first:pt-0">
+                                            <div className="flex justify-between items-start font-bold text-xs text-stone-900">
+                                              <span>
+                                                {item.quantidade}x {item.nomeProduto}
+                                              </span>
+                                              <span className="font-mono text-stone-800">
+                                                R$ {(item.precoUnitario * item.quantidade).toFixed(2)}
+                                              </span>
+                                            </div>
+
+                                            {/* Removed Ingredients */}
+                                            {item.ingredientesRemovidos && item.ingredientesRemovidos.length > 0 && (
+                                              <div className="text-[11px] text-red-600 mt-0.5 pl-3">
+                                                • Sem: {item.ingredientesRemovidos.join(', ')}
+                                              </div>
+                                            )}
+
+                                            {/* Selected Complements */}
+                                            {item.complementosSelecionados && item.complementosSelecionados.length > 0 && (
+                                              <div className="text-[11px] text-stone-600 mt-0.5 pl-3 space-y-0.5">
+                                                {item.complementosSelecionados.map((comp, cIdx) => (
+                                                  <div key={cIdx}>
+                                                    + {comp.ingredienteNome} ({comp.grupoNome})
+                                                    {comp.preco > 0 && ` (+R$ ${comp.preco.toFixed(2)})`}
+                                                  </div>
+                                                ))}
+                                              </div>
+                                            )}
+
+                                            {/* Item Observation */}
+                                            {item.observacao && (
+                                              <div className="text-[11px] italic text-amber-800 bg-amber-50 p-1.5 rounded mt-1 pl-3 border border-amber-200/60">
+                                                Obs: {item.observacao}
+                                              </div>
+                                            )}
+                                          </div>
+                                        ))}
+
+                                        {/* Sacola / Complementos de Pedido */}
+                                        {ord.complementosPedido && ord.complementosPedido.length > 0 && (
+                                          <div className="pt-2">
+                                            <div className="text-[11px] font-bold text-stone-700 mb-1">
+                                              Itens Adicionais de Sacola:
+                                            </div>
+                                            <div className="pl-3 space-y-0.5 text-[11px] text-stone-600">
+                                              {ord.complementosPedido.map((c, cIdx) => (
+                                                <div key={cIdx} className="flex justify-between">
+                                                  <span>+ {c.ingredienteNome} ({c.quantidade}x)</span>
+                                                  <span className="font-mono">R$ {(c.preco * c.quantidade).toFixed(2)}</span>
+                                                </div>
+                                              ))}
+                                            </div>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {/* Informações de Complemento de Rota se houver */}
+                                    {ord.complementoInfo && (
+                                      <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-900 space-y-1">
+                                        <div className="font-extrabold flex items-center gap-1.5">
+                                          <span>🔁 Reabertura para Complemento de Entrega</span>
+                                        </div>
+                                        <p><strong>Motivo:</strong> {ord.complementoInfo.motivo}</p>
+                                        {ord.complementoInfo.relato && (
+                                          <p><strong>Relato:</strong> {ord.complementoInfo.relato}</p>
+                                        )}
+                                        {ord.complementoInfo.entregadorAnteriorNome && (
+                                          <p><strong>Entregador Anterior:</strong> {ord.complementoInfo.entregadorAnteriorNome}</p>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {/* Resumo Financeiro / Fechamento */}
+                                    <div className="bg-stone-50 p-3.5 rounded-xl border border-stone-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+                                      <div className="space-y-0.5 text-stone-600">
+                                        <div>
+                                          Subtotal dos itens: <strong className="text-stone-800">R$ {subtotalItens.toFixed(2)}</strong>
+                                        </div>
+                                        {ord.enderecoEntrega && ord.enderecoEntrega.taxaEntrega > 0 && (
+                                          <div>
+                                            Taxa de entrega: <strong className="text-stone-800">R$ {ord.enderecoEntrega.taxaEntrega.toFixed(2)}</strong>
+                                          </div>
+                                        )}
+                                      </div>
+
+                                      <div className="sm:text-right w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-stone-200">
+                                        <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                                          Total do Pedido
+                                        </div>
+                                        <div className="text-2xl font-black text-emerald-700 font-mono">
+                                          R$ {ord.total.toFixed(2)}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>

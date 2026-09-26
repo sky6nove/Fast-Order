@@ -86,6 +86,22 @@ export interface OrderItem {
   iconeEsquecimento?: ItemAlertaEsquecimentoIcone;
 }
 
+export type MotivoComplemento = 'Erro da Cozinha' | 'Erro do Entregador' | 'Erro no Atendimento' | 'Outro';
+
+export interface ComplementoInfo {
+  motivo: MotivoComplemento;
+  relato: string;
+  pagarEntrega: boolean;
+  novaTaxaEntrega: number;
+  entregadorAnteriorId?: string;
+  entregadorAnteriorNome?: string;
+  entregadorComplementoId?: string;
+  entregadorComplementoNome?: string;
+  dataHoraAbertura: string;
+  pedidoOrigemId?: string;
+  pedidoOrigemSenha?: string;
+}
+
 export interface Order {
   id: string;
   senha: string; // e.g. '#012'
@@ -154,6 +170,12 @@ export interface Order {
     dataHora: string;
     visualizado?: boolean;
   };
+  isComplemento?: boolean;
+  tagComplemento?: string; // e.g. "COMPLEMENTO"
+  complementoInfo?: ComplementoInfo;
+  statusComplemento?: 'complemento_aberto' | 'concluido';
+  complementoFilhoId?: string;
+  complementoFilhoSenha?: string;
   dataCriacao: string;
   dataAtualizacao: string;
 }

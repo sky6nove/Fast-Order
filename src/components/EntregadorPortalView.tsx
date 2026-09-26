@@ -40,6 +40,7 @@ import {
   CreditCard,
   Banknote,
   Coins,
+  RefreshCw,
 } from 'lucide-react';
 
 function playBeepSound() {
@@ -1013,7 +1014,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                 )}
 
                 {sortedActiveOrders.map((order, idx) => {
-                  const attentionItems = getOrderAttentionItems(order);
+                  const attentionItems = getOrderAttentionItems(order, products);
                   const assignedDriver = drivers.find((d) => d.id === order.deliveryDriverId);
                   const isMyOrder = order.deliveryDriverId === selectedDriverId;
                   const isUnassigned = !order.deliveryDriverId;
@@ -1116,6 +1117,14 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                             <KeyRound size={11} className="text-amber-700" />
                             <span>Localizador: {locCode}</span>
                           </span>
+
+                          {/* Tag de Complemento */}
+                          {order.isComplemento && (
+                            <span className="px-2 py-0.5 rounded-md bg-purple-100 text-purple-900 border border-purple-300 font-bold text-[11px] flex items-center gap-1 shadow-2xs">
+                              <RefreshCw size={11} className="text-purple-700 animate-spin-slow" />
+                              <span>COMPLEMENTO ({order.complementoInfo?.motivo || 'Reentrega'})</span>
+                            </span>
+                          )}
                         </div>
 
                         {/* Botões de Atividade (Diminuídos) */}
@@ -1358,7 +1367,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                                     className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-amber-200 text-[10px] font-bold text-amber-900"
                                   >
                                     <span>{ai.item.quantidade}x</span>
-                                    <span>{ai.item.nomeProduto}</span>
+                                    <span>{ai.item.nomeProduto || (ai.item as any).nome || 'Item'}</span>
                                   </span>
                                 ))}
                               </div>
@@ -1390,7 +1399,12 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                             {/* Taxa da Corrida: visível se configurada pelo operador ou se já entregue */}
                             {(showTaxaDuringDelivery || isDeliveredInRoute) && (
                               <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 text-[11px]">
-                                Taxa da Corrida: R$ {(order.enderecoEntrega?.taxaEntrega || 0).toFixed(2).replace('.', ',')}
+                                Taxa da Corrida:{' '}
+                                {order.isComplemento && (order.enderecoEntrega?.taxaEntrega || 0) === 0
+                                  ? 'R$ 0,00 (Complemento)'
+                                  : `R$ ${(order.enderecoEntrega?.taxaEntrega || 0).toFixed(2).replace('.', ',')}${
+                                      order.isComplemento ? ' (Complemento)' : ''
+                                    }`}
                               </span>
                             )}
 
@@ -1531,6 +1545,11 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                               <KeyRound size={11} className="text-amber-700" />
                               <span>Localizador: {locCode}</span>
                             </span>
+                            {order.isComplemento && (
+                              <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-purple-100 text-purple-900 border border-purple-300">
+                                Complemento ({order.complementoInfo?.motivo || 'Reentrega'})
+                              </span>
+                            )}
                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
                               🟡 Aguardando Pagamento do Caixa
                             </span>
@@ -1597,6 +1616,11 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                             <span className="font-mono text-stone-600 bg-stone-200 px-2 py-0.5 rounded text-[11px]">
                               Localizador: {locCode}
                             </span>
+                            {order.isComplemento && (
+                              <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-purple-100 text-purple-900 border border-purple-300">
+                                Complemento ({order.complementoInfo?.motivo || 'Reentrega'})
+                              </span>
+                            )}
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
                               ✓ Acerto Concluído pelo Caixa
                             </span>
@@ -1608,7 +1632,12 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
 
                         <div className="flex items-center gap-2 font-bold text-stone-700">
                           <span>Taxa:</span>
-                          <span className="text-emerald-800">R$ {taxa.toFixed(2).replace('.', ',')}</span>
+                          <span className="text-emerald-800">
+                            R$ {taxa.toFixed(2).replace('.', ',')}
+                            {order.isComplemento && taxa === 0 && (
+                              <span className="text-[10px] text-stone-500 font-normal ml-1">(Sem taxa)</span>
+                            )}
+                          </span>
                         </div>
                       </div>
                     );
@@ -1784,34 +1813,49 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
 
             {/* Lista com destaque dos Itens Passíveis de Esquecimento */}
             <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-              {pendingAttentionOrder.attentionItems.map((att, idx) => (
-                <div
-                  key={`${att.item.produtoId}-${idx}`}
-                  className="p-3 rounded-2xl bg-amber-50/40 border border-amber-200/80 flex items-center justify-between gap-3 shadow-2xs"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="text-2xl shrink-0" role="img" aria-label={att.config.label}>
-                      {att.config.emoji}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-black text-amber-950 bg-amber-200/80 px-1.5 py-0.5 rounded-md shrink-0">
-                          {att.item.quantidade}x
-                        </span>
-                        <span className="text-xs font-bold text-stone-900 truncate">
-                          {att.item.nome}
+              {pendingAttentionOrder.attentionItems.map((att, idx) => {
+                const catalogProd = products.find((p) => p.id === att.item.produtoId);
+                const itemName = att.item.nomeProduto || (att.item as any).nome || catalogProd?.nome || 'Item do Pedido';
+                const complementos = att.item.complementosSelecionados || [];
+                return (
+                  <div
+                    key={`${att.item.produtoId}-${idx}`}
+                    className="p-3 rounded-2xl bg-amber-50/60 border border-amber-300 flex items-center justify-between gap-3 shadow-xs"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="text-3xl shrink-0" role="img" aria-label={att.config.label}>
+                        {att.config.emoji}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-black text-amber-950 bg-amber-200/90 px-1.5 py-0.5 rounded-md shrink-0">
+                            {att.item.quantidade}x
+                          </span>
+                          <span className="text-sm font-black text-stone-900 break-words">
+                            {itemName}
+                          </span>
+                        </div>
+                        {complementos.length > 0 && (
+                          <p className="text-[11px] text-stone-600 font-medium break-words mt-0.5">
+                            + {complementos.map((c) => c.ingredienteNome).join(', ')}
+                          </p>
+                        )}
+                        {att.item.observacao && (
+                          <p className="text-[10px] text-stone-500 italic break-words mt-0.5">
+                            Obs: {att.item.observacao}
+                          </p>
+                        )}
+                        <span className="text-[10.5px] text-amber-800 font-bold block mt-0.5">
+                          {att.config.label}
                         </span>
                       </div>
-                      <span className="text-[10px] text-amber-800 font-semibold block mt-0.5">
-                        Categoria: {att.config.label}
-                      </span>
                     </div>
+                    <span className="text-xs font-black text-amber-900 bg-white border border-amber-300 px-2.5 py-1 rounded-xl shrink-0 shadow-2xs">
+                      Conferir
+                    </span>
                   </div>
-                  <span className="text-[11px] font-bold text-amber-800 bg-white border border-amber-300 px-2 py-1 rounded-lg shrink-0 shadow-2xs">
-                    Conferir
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Botões de Ação */}

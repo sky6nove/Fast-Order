@@ -1,8 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
-import { DeliveryDriver, Order } from '../types';
+import { DeliveryDriver, Order, MotivoComplemento } from '../types';
 import { getOperationalUrl } from '../utils/securityTokens';
-import { getOrderCodigoLocalizador, isOrderFullyPaid, formatOrderNumber } from '../utils/orderUtils';
+import { getOrderCodigoLocalizador, isOrderFullyPaid, formatOrderNumber, getOrderTimestamp } from '../utils/orderUtils';
 import { getGoogleMapsUrl } from '../utils/addressUtils';
 import { printOrderReceipt } from '../utils/printer';
 import {
@@ -42,7 +42,7 @@ import {
 } from 'lucide-react';
 
 export const EntregadoresView: React.FC = () => {
-  const { settings, updateSettings, orders, markDriverDeliveriesPaid, assignOrderDriver } = useStore();
+  const { settings, updateSettings, orders, markDriverDeliveriesPaid, assignOrderDriver, abrirComplementoEntrega } = useStore();
   const drivers = settings.deliveryDrivers || [];
 
   // Tabs: 'entregadores' | 'pedidos_delivery'
@@ -87,7 +87,59 @@ export const EntregadoresView: React.FC = () => {
   const [deliverySearchQuery, setDeliverySearchQuery] = useState('');
   const [deliveryFilterStatus, setDeliveryFilterStatus] = useState<'all' | 'vinculados' | 'disponiveis' | 'entregues'>('all');
   const [deliveryDriverFilter, setDeliveryDriverFilter] = useState<string>('all');
+  // Filtro de Tempo (Solicitado: max 72h em aberto, e 24h por padrão)
+  const [deliveryTimeWindow, setDeliveryTimeWindow] = useState<'24h' | '72h_abertos' | '72h_todos'>('24h');
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+
+  // Complement Modal State (Solicitado: operador abrir para complemento após rota concluída)
+  const [complementModalOrder, setComplementModalOrder] = useState<Order | null>(null);
+  const [complementMotivo, setComplementMotivo] = useState<MotivoComplemento>('Erro da Cozinha');
+  const [complementRelato, setComplementRelato] = useState('');
+  const [complementPagarEntrega, setComplementPagarEntrega] = useState<boolean>(true);
+  const [complementNovaTaxa, setComplementNovaTaxa] = useState<string>('0.00');
+  const [complementDriverId, setComplementDriverId] = useState<string>('');
+  const [complementModo, setComplementModo] = useState<'novo_pedido' | 'reabrir_pedido'>('novo_pedido');
+
+  const handleOpenComplementModal = (order: Order) => {
+    setComplementModalOrder(order);
+    setComplementMotivo('Erro da Cozinha');
+    setComplementRelato('');
+    const origTaxa = order.enderecoEntrega?.taxaEntrega || 0;
+    setComplementNovaTaxa(origTaxa > 0 ? origTaxa.toFixed(2) : '5.00');
+    setComplementPagarEntrega(true);
+    setComplementDriverId('');
+    setComplementModo('novo_pedido');
+  };
+
+  const handleConfirmComplement = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!complementModalOrder) return;
+
+    const taxaNum = parseFloat(complementNovaTaxa.replace(',', '.')) || 0;
+
+    const res = abrirComplementoEntrega(complementModalOrder.id, {
+      motivo: complementMotivo,
+      relato: complementRelato.trim() || `Complemento por ${complementMotivo}`,
+      pagarEntrega: complementPagarEntrega,
+      novaTaxaEntrega: complementPagarEntrega ? taxaNum : 0,
+      entregadorId: complementDriverId || undefined,
+      modo: complementModo,
+    });
+
+    if (res) {
+      const assigned = drivers.find((d) => d.id === complementDriverId);
+      const taxaTxt = complementPagarEntrega
+        ? `R$ ${taxaNum.toFixed(2).replace('.', ',')}`
+        : 'R$ 0,00 (Sem taxa / Cortesia)';
+      showToast(
+        'success',
+        `Pedido de Complemento ${res.senha} aberto para entrega com tag [COMPLEMENTO]! Motivo: ${complementMotivo}. Taxa: ${taxaTxt}${
+          assigned ? ` • Entregador: ${assigned.nome}` : ' • Disponível para Coleta'
+        }.`
+      );
+    }
+    setComplementModalOrder(null);
+  };
 
   const showToast = (type: 'success' | 'info' | 'error', text: string) => {
     setToastMessage({ type, text });
@@ -101,10 +153,57 @@ export const EntregadoresView: React.FC = () => {
     settings.entregadoresToken || 'ent_5b8c3a1f4e2d7f9a0c6b3e1f4d8'
   );
 
-  // Delivery orders list
-  const allDeliveryOrders = useMemo(() => {
-    return orders.filter((o) => o.tipoPedido === 'delivery');
+  const MS_24H = 24 * 60 * 60 * 1000;
+  const MS_72H = 72 * 60 * 60 * 1000;
+
+  // Base pool: pedidos delivery com no máximo 72 horas de vida (solicitado: limite máx 72 horas)
+  const base72hDeliveryOrders = useMemo(() => {
+    const now = Date.now();
+    return orders.filter((o) => {
+      if (o.tipoPedido !== 'delivery') return false;
+      const orderTs = getOrderTimestamp(o);
+      const ageMs = now - orderTs;
+      return ageMs <= MS_72H;
+    });
   }, [orders]);
+
+  // Contadores para as abas de tempo (24h padrão, abertos até 72h, todos até 72h)
+  const timeCounts = useMemo(() => {
+    const now = Date.now();
+    let count24h = 0;
+    let count72hOpen = 0;
+    let count72hAll = base72hDeliveryOrders.length;
+
+    base72hDeliveryOrders.forEach((o) => {
+      const ageMs = now - getOrderTimestamp(o);
+      if (ageMs <= MS_24H) count24h++;
+      const isOpen = o.status !== 'Entregue' && o.status !== 'Cancelado';
+      if (isOpen || ageMs <= MS_24H) count72hOpen++;
+    });
+
+    return { count24h, count72hOpen, count72hAll };
+  }, [base72hDeliveryOrders]);
+
+  // Delivery orders list respeitando o filtro de tempo ativo (por padrão: 24 horas)
+  const allDeliveryOrders = useMemo(() => {
+    const now = Date.now();
+    return base72hDeliveryOrders.filter((o) => {
+      const orderTs = getOrderTimestamp(o);
+      const ageMs = now - orderTs;
+
+      if (deliveryTimeWindow === '24h') {
+        // Padrão: todos das últimas 24 horas (entregues, abertos, etc.)
+        return ageMs <= MS_24H;
+      } else if (deliveryTimeWindow === '72h_abertos') {
+        // Pedidos em aberto de até 72 horas (mais os das últimas 24h)
+        const isOpen = o.status !== 'Entregue' && o.status !== 'Cancelado';
+        return isOpen || ageMs <= MS_24H;
+      } else {
+        // Todos de até 72 horas (limite máximo)
+        return ageMs <= MS_72H;
+      }
+    });
+  }, [base72hDeliveryOrders, deliveryTimeWindow]);
 
   // Counts for tabs & badges
   const activeDeliveryOrdersCount = useMemo(() => {
@@ -598,10 +697,23 @@ export const EntregadoresView: React.FC = () => {
                                 </span>
 
                                 {isConcluida ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">
-                                    <CheckCircle2 size={12} className="text-emerald-700" />
-                                    <span>Entrega Concluída</span>
-                                  </span>
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                      <CheckCircle2 size={12} className="text-emerald-700" />
+                                      <span>Entrega Concluída</span>
+                                    </span>
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleOpenComplementModal(ord);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-purple-600 hover:bg-purple-700 text-white shadow-2xs transition-colors cursor-pointer"
+                                      title="Abrir complemento / reentrega para este pedido entregue"
+                                    >
+                                      <RefreshCw size={10} />
+                                      <span>Complemento</span>
+                                    </button>
+                                  </div>
                                 ) : isOut ? (
                                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-300 animate-pulse">
                                     <Bike size={12} /> Saiu p/ Entrega
@@ -613,6 +725,13 @@ export const EntregadoresView: React.FC = () => {
                                 ) : (
                                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
                                     <Clock size={12} /> Em Preparo
+                                  </span>
+                                )}
+
+                                {ord.isComplemento && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-purple-100 text-purple-900 border border-purple-300">
+                                    <RefreshCw size={10} className="text-purple-700" />
+                                    <span>COMPLEMENTO ({ord.complementoInfo?.motivo || 'Reentrega'})</span>
                                   </span>
                                 )}
 
@@ -1363,6 +1482,64 @@ export const EntregadoresView: React.FC = () => {
               )}
             </div>
 
+            {/* Time Window Filter (Solicitado: max 72h em aberto, e 24h por padrão) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 pb-2 border-b border-stone-100">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-[11px] font-bold text-stone-500 flex items-center gap-1">
+                  <Clock size={13} className="text-stone-400" />
+                  <span>Janela de Tempo:</span>
+                </span>
+                <button
+                  onClick={() => setDeliveryTimeWindow('24h')}
+                  className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    deliveryTimeWindow === '24h'
+                      ? 'bg-amber-500 text-stone-950 shadow-xs font-black'
+                      : 'bg-stone-100 hover:bg-stone-200 text-stone-700'
+                  }`}
+                  title="Exibir pedidos das últimas 24 horas (padrão)"
+                >
+                  <span>⏱️ Últimas 24h (Padrão)</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${deliveryTimeWindow === '24h' ? 'bg-black/15 text-stone-950' : 'bg-stone-200 text-stone-700'}`}>
+                    {timeCounts.count24h}
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => setDeliveryTimeWindow('72h_abertos')}
+                  className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    deliveryTimeWindow === '72h_abertos'
+                      ? 'bg-[#D94B2B] text-white shadow-xs font-black'
+                      : 'bg-stone-100 hover:bg-stone-200 text-stone-700'
+                  }`}
+                  title="Exibir pedidos das últimas 24h e todos os pedidos em aberto de até 72 horas"
+                >
+                  <span>⚠️ Abertos (Até 72h)</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${deliveryTimeWindow === '72h_abertos' ? 'bg-white/20 text-white' : 'bg-stone-200 text-stone-700'}`}>
+                    {timeCounts.count72hOpen}
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => setDeliveryTimeWindow('72h_todos')}
+                  className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    deliveryTimeWindow === '72h_todos'
+                      ? 'bg-stone-800 text-white shadow-xs font-black'
+                      : 'bg-stone-100 hover:bg-stone-200 text-stone-700'
+                  }`}
+                  title="Exibir todos os pedidos delivery dentro do limite máximo de 72 horas"
+                >
+                  <span>Histórico Geral 72h</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${deliveryTimeWindow === '72h_todos' ? 'bg-white/20 text-white' : 'bg-stone-200 text-stone-700'}`}>
+                    {timeCounts.count72hAll}
+                  </span>
+                </button>
+              </div>
+
+              <div className="text-[11px] text-stone-400 font-medium">
+                Padrão: <strong>24h</strong> • Máximo: <strong>72h</strong>
+              </div>
+            </div>
+
             {/* Row of filters: Status & Entregador */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               {/* Status Filters */}
@@ -1516,6 +1693,19 @@ export const EntregadoresView: React.FC = () => {
                           >
                             {order.status}
                           </span>
+
+                          {/* Tag de Complemento Destacada */}
+                          {order.isComplemento && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-black bg-purple-100 text-purple-900 border border-purple-300 shadow-2xs">
+                              <RefreshCw size={11} className="text-purple-700 animate-spin-slow" />
+                              <span>COMPLEMENTO</span>
+                              {order.complementoInfo?.motivo && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-purple-200 text-purple-950 font-bold">
+                                  {order.complementoInfo.motivo}
+                                </span>
+                              )}
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex items-center gap-3 text-xs text-stone-500">
@@ -1527,6 +1717,33 @@ export const EntregadoresView: React.FC = () => {
                           </span>
                         </div>
                       </div>
+
+                      {/* Banner Explicativo do Complemento */}
+                      {order.isComplemento && (
+                        <div className="p-3 bg-purple-50/80 rounded-xl border border-purple-200 text-xs text-purple-950 space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold flex items-center gap-1.5 text-purple-950">
+                              <AlertCircle size={13} className="text-purple-700 shrink-0" />
+                              <span>Motivo: <strong>{order.complementoInfo?.motivo}</strong></span>
+                              {order.complementoInfo?.pedidoOrigemSenha && (
+                                <span className="text-purple-700 font-normal">
+                                  (Origem: Pedido {formatOrderNumber(order.complementoInfo.pedidoOrigemSenha)})
+                                </span>
+                              )}
+                            </span>
+                            <span className="font-bold px-2 py-0.5 rounded-md text-[11px] bg-purple-100 text-purple-900 border border-purple-300">
+                              {order.complementoInfo?.pagarEntrega
+                                ? `Taxa Entrega: R$ ${(order.enderecoEntrega?.taxaEntrega || 0).toFixed(2).replace('.', ',')}`
+                                : 'Taxa Entrega: R$ 0,00 (Cortesia / Sem custo)'}
+                            </span>
+                          </div>
+                          {order.complementoInfo?.relato && (
+                            <p className="text-purple-900 text-[11px] italic font-medium pl-1 border-l-2 border-purple-400">
+                              &ldquo;{order.complementoInfo.relato}&rdquo;
+                            </p>
+                          )}
+                        </div>
+                      )}
 
                       {/* Middle Row: Client, Address, Items */}
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -1560,9 +1777,16 @@ export const EntregadoresView: React.FC = () => {
                         <div className="space-y-1 md:text-right">
                           <div className="text-stone-600">
                             <span className="font-semibold text-stone-700">Taxa de Entrega: </span>
-                            <span className="font-bold text-emerald-800">
-                              R$ {(order.enderecoEntrega?.taxaEntrega || 0).toFixed(2).replace('.', ',')}
-                            </span>
+                            {order.isComplemento && (order.enderecoEntrega?.taxaEntrega || 0) === 0 ? (
+                              <span className="font-bold text-stone-700 bg-stone-100 px-2 py-0.5 rounded-md border border-stone-200">
+                                R$ 0,00 (Taxa 0,00)
+                              </span>
+                            ) : (
+                              <span className="font-bold text-emerald-800">
+                                R$ {(order.enderecoEntrega?.taxaEntrega || 0).toFixed(2).replace('.', ',')}
+                                {order.isComplemento && ' (Taxa Complemento)'}
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-stone-500 truncate max-w-md md:ml-auto">
                             Itens: {order.itens.map((it) => `${it.quantidade}x ${it.nomeProduto || (it as any).nome || 'Item'}`).join(', ')}
@@ -1604,45 +1828,66 @@ export const EntregadoresView: React.FC = () => {
                           )}
                         </div>
 
-                        {/* Operador: Ações de Liberação e Atribuição */}
-                        {!isDelivered && (
-                          <div className="flex items-center gap-2">
-                            {isAssigned ? (
+                        {/* Operador: Ações de Liberação, Atribuição e Abertura de Complemento */}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isDelivered && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              {order.statusComplemento === 'complemento_aberto' && (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-purple-50 text-purple-900 border border-purple-200 text-xs font-bold">
+                                  <CheckCircle2 size={13} className="text-purple-600" />
+                                  <span>Complemento Gerado: {order.complementoFilhoSenha || 'Em andamento'}</span>
+                                </span>
+                              )}
                               <button
-                                onClick={() => handleReleaseOrder(order)}
-                                className="inline-flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
-                                title="Desvincular entregador e deixar disponível para coleta novamente por qualquer motoboy"
+                                onClick={() => handleOpenComplementModal(order)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
+                                title="Abrir rota de complemento/reentrega para este pedido entregue"
                               >
-                                <Unlock size={14} />
-                                <span>Liberar para Coleta Novamente</span>
+                                <RefreshCw size={13} />
+                                <span>Abrir p/ Complemento</span>
                               </button>
-                            ) : (
-                              <div className="flex items-center gap-2">
-                                <span className="text-[11px] text-stone-500 font-medium">Ou atribuir a:</span>
-                                <select
-                                  onChange={(e) => {
-                                    if (e.target.value) {
-                                      handleAssignToDriver(order.id, e.target.value);
-                                    }
-                                  }}
-                                  defaultValue=""
-                                  className="text-xs font-bold py-1.5 px-2.5 rounded-xl border border-stone-300 bg-stone-50 text-stone-800 cursor-pointer focus:outline-hidden"
+                            </div>
+                          )}
+
+                          {!isDelivered && (
+                            <>
+                              {isAssigned ? (
+                                <button
+                                  onClick={() => handleReleaseOrder(order)}
+                                  className="inline-flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
+                                  title="Desvincular entregador e deixar disponível para coleta novamente por qualquer motoboy"
                                 >
-                                  <option value="" disabled>
-                                    Selecionar entregador...
-                                  </option>
-                                  {drivers
-                                    .filter((d) => d.ativo)
-                                    .map((d) => (
-                                      <option key={d.id} value={d.id}>
-                                        {d.nome}
-                                      </option>
-                                    ))}
-                                </select>
-                              </div>
-                            )}
-                          </div>
-                        )}
+                                  <Unlock size={14} />
+                                  <span>Liberar para Coleta Novamente</span>
+                                </button>
+                              ) : (
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[11px] text-stone-500 font-medium">Ou atribuir a:</span>
+                                  <select
+                                    onChange={(e) => {
+                                      if (e.target.value) {
+                                        handleAssignToDriver(order.id, e.target.value);
+                                      }
+                                    }}
+                                    defaultValue=""
+                                    className="text-xs font-bold py-1.5 px-2.5 rounded-xl border border-stone-300 bg-stone-50 text-stone-800 cursor-pointer focus:outline-hidden"
+                                  >
+                                    <option value="" disabled>
+                                      Selecionar entregador...
+                                    </option>
+                                    {drivers
+                                      .filter((d) => d.ativo)
+                                      .map((d) => (
+                                        <option key={d.id} value={d.id}>
+                                          {d.nome}
+                                        </option>
+                                      ))}
+                                  </select>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -1725,9 +1970,14 @@ export const EntregadoresView: React.FC = () => {
                             className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex items-center justify-between text-xs"
                           >
                             <div>
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <span className="font-bold text-stone-900">Pedido {formatOrderNumber(ord.senha)}</span>
                                 <span className="text-stone-500">{ord.cliente}</span>
+                                {ord.isComplemento && (
+                                  <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-purple-100 text-purple-900 border border-purple-300">
+                                    Complemento ({ord.complementoInfo?.motivo || 'Reentrega'})
+                                  </span>
+                                )}
                                 <span
                                   className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${
                                     ord.deliveryPaidToDriver
@@ -1745,7 +1995,10 @@ export const EntregadoresView: React.FC = () => {
                               </p>
                             </div>
                             <div className="text-right font-bold text-stone-900">
-                              R$ {(ord.enderecoEntrega?.taxaEntrega || 0).toFixed(2)}
+                              R$ {(ord.enderecoEntrega?.taxaEntrega || 0).toFixed(2).replace('.', ',')}
+                              {ord.isComplemento && (ord.enderecoEntrega?.taxaEntrega || 0) === 0 && (
+                                <span className="block text-[10px] text-stone-500 font-normal">0,00 (Sem taxa)</span>
+                              )}
                             </div>
                           </div>
                         ))}
@@ -1788,6 +2041,250 @@ export const EntregadoresView: React.FC = () => {
                 </div>
               );
             })()}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL ABERTURA DE COMPLEMENTO / REENTREGA (SOLICITADO EXPLICITAMENTE) */}
+      {/* ========================================================================= */}
+      {complementModalOrder && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-stone-200 space-y-5 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-200">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center border border-purple-200 shrink-0">
+                  <RefreshCw size={20} className="animate-spin-slow" />
+                </div>
+                <div>
+                  <h3 className="text-base font-serif font-bold text-stone-900 flex items-center gap-2">
+                    <span>Abrir Complemento / Reentrega</span>
+                    <span className="text-xs px-2 py-0.5 rounded-md bg-stone-900 text-white font-mono font-normal">
+                      {formatOrderNumber(complementModalOrder.senha)}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-stone-500">
+                    Cliente: <strong>{complementModalOrder.cliente}</strong> • Total original: R$ {complementModalOrder.total.toFixed(2).replace('.', ',')}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setComplementModalOrder(null)}
+                className="p-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-stone-700 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Resumo da Entrega Original */}
+            <div className="p-3.5 bg-stone-50 rounded-xl border border-stone-200 text-xs space-y-1.5">
+              <div className="text-stone-700 flex items-start gap-1.5">
+                <MapPin size={13} className="text-[#D94B2B] shrink-0 mt-0.5" />
+                <span>
+                  <strong>Endereço de Entrega:</strong> {complementModalOrder.enderecoEntrega
+                    ? `${complementModalOrder.enderecoEntrega.rua}, ${complementModalOrder.enderecoEntrega.numero}${
+                        complementModalOrder.enderecoEntrega.complemento ? ` (${complementModalOrder.enderecoEntrega.complemento})` : ''
+                      } - ${complementModalOrder.enderecoEntrega.bairro}`
+                    : 'Endereço não informado'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between text-stone-500 pt-1 border-t border-stone-200/60">
+                <span>
+                  Entregador 1ª rota:{' '}
+                  <strong className="text-stone-800">
+                    {drivers.find((d) => d.id === complementModalOrder.deliveryDriverId)?.nome || 'Não vinculado'}
+                  </strong>
+                </span>
+                <span>
+                  Taxa 1ª entrega:{' '}
+                  <strong className="text-stone-800">
+                    R$ {(complementModalOrder.enderecoEntrega?.taxaEntrega || 0).toFixed(2).replace('.', ',')}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            <form onSubmit={handleConfirmComplement} className="space-y-4">
+              {/* 1. Motivo do Complemento (Solicitado: erro da cozinha, erro do entregador, erro no atendimento, outro) */}
+              <div>
+                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-2">
+                  1. Motivo do Complemento / Erro <span className="text-red-500">*</span>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { id: 'Erro da Cozinha', label: 'Erro da Cozinha', desc: 'Faltou item, preparo incorreto' },
+                      { id: 'Erro do Entregador', label: 'Erro do Entregador', desc: 'Item esquecido na bag, avaria' },
+                      { id: 'Erro no Atendimento', label: 'Erro no Atendimento', desc: 'Anotação ou endereço trocado' },
+                      { id: 'Outro', label: 'Outro', desc: 'Outro motivo ou cortesia' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      type="button"
+                      key={m.id}
+                      onClick={() => setComplementMotivo(m.id)}
+                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        complementMotivo === m.id
+                          ? 'border-purple-600 bg-purple-50 text-purple-950 font-bold ring-2 ring-purple-500/20'
+                          : 'border-stone-200 bg-white hover:bg-stone-50 text-stone-700'
+                      }`}
+                    >
+                      <div className="text-xs font-bold">{m.label}</div>
+                      <div className="text-[10px] text-stone-500 font-normal mt-0.5">{m.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 2. Breve Relato (Solicitado: outro breve relato) */}
+              <div>
+                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
+                  2. Breve Relato do Ocorrido <span className="text-stone-400 font-normal">(O que levar no complemento?)</span>
+                </label>
+                <textarea
+                  value={complementRelato}
+                  onChange={(e) => setComplementRelato(e.target.value)}
+                  placeholder="Ex: Levar 1 Refrigerante Coca-Cola 2L esquecido e 1 sachê de maionese temperada..."
+                  rows={2}
+                  className="w-full text-xs p-3 rounded-xl border border-stone-300 focus:outline-hidden focus:border-purple-600 bg-stone-50 focus:bg-white text-stone-900"
+                />
+              </div>
+
+              {/* 3. Pagar pela Entrega do Complemento? (Solicitado: pagar pela entrega sim ou não se sim nova taxa de entrega para o entregador que esta realizando o complemento se não entra no relatorio 0,00) */}
+              <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 space-y-3">
+                <label className="block text-xs font-bold text-stone-800 uppercase tracking-wider">
+                  3. Pagar pela entrega deste complemento? <span className="text-red-500">*</span>
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setComplementPagarEntrega(true)}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      complementPagarEntrega
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950 ring-2 ring-emerald-500/20'
+                        : 'border-stone-200 bg-white hover:bg-stone-100 text-stone-600'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold">Sim, pagar entrega</span>
+                      <CheckCircle2 size={15} className={complementPagarEntrega ? 'text-emerald-600' : 'text-stone-300'} />
+                    </div>
+                    <p className="text-[10px] text-stone-500 mt-1">
+                      Gera nova taxa creditada para o entregador deste complemento.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setComplementPagarEntrega(false)}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      !complementPagarEntrega
+                        ? 'border-amber-600 bg-amber-50 text-amber-950 ring-2 ring-amber-500/20'
+                        : 'border-stone-200 bg-white hover:bg-stone-100 text-stone-600'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold">Não (Taxa R$ 0,00)</span>
+                      <CheckCircle2 size={15} className={!complementPagarEntrega ? 'text-amber-600' : 'text-stone-300'} />
+                    </div>
+                    <p className="text-[10px] text-stone-500 mt-1">
+                      Entra no relatório e fechamento do entregador como R$ 0,00.
+                    </p>
+                  </button>
+                </div>
+
+                {complementPagarEntrega ? (
+                  <div className="pt-2 flex items-center gap-3">
+                    <label className="text-xs font-bold text-stone-700 whitespace-nowrap">
+                      Nova Taxa de Entrega (R$):
+                    </label>
+                    <div className="relative w-36">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-xs font-bold">R$</span>
+                      <input
+                        type="text"
+                        value={complementNovaTaxa}
+                        onChange={(e) => setComplementNovaTaxa(e.target.value)}
+                        placeholder="0,00"
+                        className="w-full pl-9 pr-3 py-2 text-xs font-bold rounded-xl border border-stone-300 bg-white text-emerald-800 focus:outline-hidden focus:border-emerald-600"
+                      />
+                    </div>
+                    <span className="text-[11px] text-stone-500">
+                      Creditado no acerto do entregador que realizar este complemento.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="p-2.5 bg-amber-100/60 rounded-lg text-amber-900 text-xs font-semibold flex items-center gap-2">
+                    <AlertCircle size={14} className="text-amber-700 shrink-0" />
+                    <span>
+                      Taxa de Entrega: <strong>R$ 0,00</strong>. Consta no relatório e acerto financeiro com valor <strong>0,00</strong>.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Atribuir Entregador do Complemento */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
+                    4. Atribuir Entregador
+                  </label>
+                  <select
+                    value={complementDriverId}
+                    onChange={(e) => setComplementDriverId(e.target.value)}
+                    className="w-full text-xs font-bold bg-stone-50 border border-stone-300 rounded-xl px-3 py-2.5 text-stone-800 focus:outline-hidden focus:border-purple-600 cursor-pointer"
+                  >
+                    <option value="">Deixar Disponível para Coleta (Qualquer motoboy)</option>
+                    {drivers
+                      .filter((d) => d.ativo)
+                      .map((drv) => (
+                        <option key={drv.id} value={drv.id}>
+                          {drv.nome}{' '}
+                          {drv.id === complementModalOrder.deliveryDriverId
+                            ? '(Mesmo entregador da 1ª rota)'
+                            : ''}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                {/* 5. Modo de Reabertura */}
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
+                    5. Modo de Operação
+                  </label>
+                  <select
+                    value={complementModo}
+                    onChange={(e) => setComplementModo(e.target.value as any)}
+                    className="w-full text-xs font-bold bg-stone-50 border border-stone-300 rounded-xl px-3 py-2.5 text-stone-800 focus:outline-hidden focus:border-purple-600 cursor-pointer"
+                  >
+                    <option value="novo_pedido">
+                      Criar Pedido de Complemento ({complementModalOrder.senha}-C) [Recomendado]
+                    </option>
+                    <option value="reabrir_pedido">
+                      Reabrir Este Pedido ({complementModalOrder.senha})
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-stone-200">
+                <button
+                  type="button"
+                  onClick={() => setComplementModalOrder(null)}
+                  className="px-4 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-2 px-6 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer"
+                >
+                  <RefreshCw size={15} />
+                  <span>Confirmar Abertura de Complemento</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

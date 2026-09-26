@@ -2925,7 +2925,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             {isCalculatingFee ? (
                               <>
                                 <Loader2 size={16} className="animate-spin" />
-                                <span>Calculando Rota & Distância Real...</span>
+                                <span>Calculando Taxa de Entrega...</span>
                               </>
                             ) : (
                               <>
@@ -2952,70 +2952,33 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                   <p className="text-xs font-bold text-red-900 leading-snug">
                                     Infelizmente sua localização está fora da nossa área de atendimento por entregador.
                                   </p>
-                                  <div className="grid grid-cols-2 gap-2 text-[11px] font-semibold text-red-900 bg-white/80 p-2 rounded-xl border border-red-200">
-                                    <div>
-                                      <span className="block text-[9px] text-stone-500 uppercase font-normal">Sua Distância</span>
-                                      <span className="font-extrabold text-red-700 text-xs">{radiusInfo.distanceKm} km</span>
-                                    </div>
-                                    <div>
-                                      <span className="block text-[9px] text-stone-500 uppercase font-normal">Raio Máximo Atendido</span>
-                                      <span className="font-extrabold text-stone-800 text-xs">{radiusInfo.maxTierKm} km</span>
-                                    </div>
-                                  </div>
                                   <p className="text-[11px] text-stone-700 font-medium pt-0.5">
                                     💡 Dica: Você pode escolher a opção <strong>"Retirar na Loja"</strong> para fazer o pedido sem custo.
                                   </p>
                                 </div>
                               ) : (
-                                <div className="p-3.5 bg-gradient-to-r from-emerald-50 via-amber-50/50 to-emerald-50 border-2 border-emerald-400 rounded-2xl space-y-2.5 shadow-2xs">
-                                  <div className="flex items-center justify-between border-b border-emerald-200/80 pb-2">
-                                    <span className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-950 uppercase tracking-wider">
-                                      <Truck size={16} className="text-emerald-700" />
-                                      Taxa de Entrega
-                                    </span>
-                                    <span className="text-xs font-black text-white bg-emerald-700 px-3 py-1 rounded-xl shadow-2xs uppercase tracking-wider">
-                                      R$ {radiusInfo.fee.toFixed(2).replace('.', ',')}
-                                    </span>
-                                  </div>
-
-                                  {/* Anel de Cobertura (Aro / Ceiling) Destaque Visual */}
-                                  <div className="p-2.5 bg-white/95 rounded-xl border border-amber-300 flex items-center justify-between shadow-2xs">
-                                    <div className="flex items-center gap-2">
-                                      <div className="w-8 h-8 rounded-full bg-amber-100 border-2 border-amber-500 flex items-center justify-center text-amber-900 font-black text-xs shrink-0 shadow-inner">
-                                        ⭕
-                                      </div>
-                                      <div>
-                                        <div className="flex items-center gap-1.5">
-                                          <span className="text-[11px] font-black text-stone-900 uppercase">Anel de Cobertura:</span>
-                                          <span className="text-xs font-black text-amber-900 bg-amber-200/90 px-2 py-0.5 rounded-md border border-amber-400">
-                                            Anel de {radiusInfo.anelKm} km
-                                          </span>
-                                        </div>
-                                        <p className="text-[10px] text-stone-600 font-medium">
-                                          Distância calculada: <strong>{radiusInfo.distanceKm} km</strong> ➔ Cobrado pelo aro de <strong>{radiusInfo.anelKm} km</strong>
-                                        </p>
-                                      </div>
+                                <div className="p-3 bg-emerald-50/90 border border-emerald-300 rounded-2xl shadow-2xs flex items-center justify-between">
+                                  <div className="flex items-center gap-2.5">
+                                    <div className="w-9 h-9 rounded-xl bg-emerald-100 border border-emerald-300 flex items-center justify-center text-emerald-700 shrink-0">
+                                      <Truck size={18} />
                                     </div>
-                                    <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-100 px-2 py-1 rounded-lg border border-emerald-300">
-                                      Atendido ✓
-                                    </span>
-                                  </div>
-
-                                  <div className="grid grid-cols-3 gap-1.5 text-center text-xs">
-                                    <div className="p-2 bg-white/90 rounded-xl border border-emerald-200 shadow-2xs">
-                                      <span className="block text-[9px] font-bold text-stone-500 uppercase">Distância Real</span>
-                                      <span className="font-extrabold text-emerald-950 text-xs">{radiusInfo.distanceKm} km</span>
-                                    </div>
-                                    <div className="p-2 bg-white/90 rounded-xl border border-emerald-200 shadow-2xs">
-                                      <span className="block text-[9px] font-bold text-stone-500 uppercase">Tempo Estimado</span>
-                                      <span className="font-extrabold text-stone-900 text-xs">{radiusInfo.tempoMin} min</span>
-                                    </div>
-                                    <div className="p-2 bg-white/90 rounded-xl border border-emerald-200 shadow-2xs">
-                                      <span className="block text-[9px] font-bold text-stone-500 uppercase">Taxa de Frete</span>
-                                      <span className="font-extrabold text-emerald-900 text-xs">
+                                    <div>
+                                      <span className="block text-[10px] font-bold text-stone-500 uppercase tracking-wider">
+                                        Taxa de Entrega
+                                      </span>
+                                      <span className="text-base font-black text-emerald-950">
                                         R$ {radiusInfo.fee.toFixed(2).replace('.', ',')}
                                       </span>
                                     </div>
+                                  </div>
+
+                                  <div className="text-right pl-4 border-l border-emerald-200">
+                                    <span className="block text-[10px] font-bold text-stone-500 uppercase tracking-wider">
+                                      Tempo Estimado
+                                    </span>
+                                    <span className="text-sm font-black text-stone-800">
+                                      ~{radiusInfo.tempoMin} min
+                                    </span>
                                   </div>
                                 </div>
                               )}
@@ -3331,7 +3294,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           </span>
                           {radiusInfo.hasAddressInput && !radiusInfo.isOutOfZone && (
                             <div className="text-[10px] font-semibold text-emerald-900 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 flex justify-between items-center mt-1">
-                              <span>Distância: <strong>{radiusInfo.distanceKm} km</strong> (~{radiusInfo.tempoMin} min)</span>
+                              <span>Tempo Estimado: <strong>~{radiusInfo.tempoMin} min</strong></span>
                               <span>Taxa de Entrega: <strong>R$ {radiusInfo.fee.toFixed(2).replace('.', ',')}</strong></span>
                             </div>
                           )}

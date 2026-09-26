@@ -176,3 +176,33 @@ export function formatOrderNumber(senha?: string | number): string {
   const clean = str.replace(/^#+/, '');
   return `#${clean}`;
 }
+
+/**
+ * Retorna o timestamp em milissegundos da criação do pedido.
+ * Avalia order.dataCriacao (DD/MM/YYYY, ISO, etc.) e o ID (ord-<timestamp>).
+ */
+export function getOrderTimestamp(order?: Order | null): number {
+  if (!order) return Date.now();
+
+  // Try extracting timestamp from ID 'ord-1727271234567'
+  if (order.id && order.id.startsWith('ord-')) {
+    const raw = order.id.replace('ord-', '').split('-')[0];
+    const ts = parseInt(raw, 10);
+    if (!isNaN(ts) && ts > 1600000000000) {
+      return ts;
+    }
+  }
+
+  // Try parsing dataCriacao
+  if (order.dataCriacao) {
+    try {
+      const d = parseOrderDate(order.dataCriacao);
+      if (!isNaN(d.getTime())) {
+        return d.getTime();
+      }
+    } catch (e) {}
+  }
+
+  return Date.now();
+}
+

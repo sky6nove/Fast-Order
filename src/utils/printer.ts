@@ -1,7 +1,7 @@
 import QRCode from 'qrcode';
 import { Order, StoreSettings, Product } from '../types';
 import { getOrderAttentionItems, getOrderUniqueAlertIcons } from './alertIcons';
-import { isOrderFullyPaid, getOrderCodigoLocalizador } from './orderUtils';
+import { isOrderFullyPaid, getOrderCodigoLocalizador, formatOrderNumber } from './orderUtils';
 
 export async function printOrderReceipt(
   order: Order,
@@ -128,7 +128,7 @@ export async function printOrderReceipt(
     <!DOCTYPE html>
     <html>
       <head>
-        <title>Imprimir Pedido #${order.senha} - ${sectionLabel}</title>
+        <title>Imprimir Pedido ${formatOrderNumber(order.senha)} - ${sectionLabel}</title>
         <style>
           @page { size: auto; margin: 0; }
           * {
@@ -228,7 +228,7 @@ export async function printOrderReceipt(
           <div class="senha-container">
             <div class="senha-left">
               <div class="senha-label">NÚMERO DO PEDIDO</div>
-              <div class="senha">#${order.senha}</div>
+              <div class="senha">${formatOrderNumber(order.senha)}</div>
               <div style="margin-top: 5px; padding-top: 3px; border-top: 1px dotted #000; text-align: left;">
                 <div style="font-size: 9px; font-weight: 900; text-transform: uppercase; color: #000; letter-spacing: 0.5px;">CÓDIGO LOCALIZADOR:</div>
                 <div style="font-size: 17px; font-weight: 900; letter-spacing: 2px; font-family: 'Courier New', Courier, monospace; line-height: 1.1;">${codigoLocalizador}</div>
@@ -254,6 +254,19 @@ export async function printOrderReceipt(
                 : ''
             }
           </div>
+
+          ${
+            order.isComplemento
+              ? `
+          <div style="border: 2px dashed #000; padding: 6px; margin: 8px 0; text-align: center; font-weight: 900; background: #eee;">
+            <div style="font-size: 15px; letter-spacing: 1px;">*** ROTA DE COMPLEMENTO ***</div>
+            <div style="font-size: 12px; margin-top: 2px;">MOTIVO: ${order.complementoInfo?.motivo || 'Complemento'}</div>
+            ${order.complementoInfo?.relato ? `<div style="font-size: 11px; margin-top: 2px;">OBS: "${order.complementoInfo.relato}"</div>` : ''}
+            <div style="font-size: 11px; margin-top: 2px;">Taxa Entregador: R$ ${(order.enderecoEntrega?.taxaEntrega || 0).toFixed(2).replace('.', ',')}</div>
+          </div>
+          `
+              : ''
+          }
         </div>
 
         ${

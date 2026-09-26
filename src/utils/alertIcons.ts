@@ -141,23 +141,27 @@ export interface AttentionItemInfo {
 export function getOrderAttentionItems(order: Order, allProducts?: Product[]): AttentionItemInfo[] {
   const result: AttentionItemInfo[] = [];
 
-  for (const item of order.itens) {
+  for (const item of (order.itens || [])) {
     let hasAlert = item.alertaEsquecimento;
     let iconId = item.iconeEsquecimento;
 
     // Fallback: check registered product
+    let matchedProd: Product | undefined;
     if (allProducts && allProducts.length > 0) {
-      const prod = allProducts.find((p) => p.id === item.produtoId);
-      if (prod?.alertaEsquecimento) {
+      matchedProd = allProducts.find((p) => p.id === item.produtoId);
+      if (matchedProd?.alertaEsquecimento) {
         hasAlert = true;
         if (!iconId) {
-          iconId = prod.iconeEsquecimento || 'bebida';
+          iconId = matchedProd.iconeEsquecimento || 'bebida';
         }
       }
     }
 
     if (hasAlert) {
       const finalIconId: ItemAlertaEsquecimentoIcone = iconId || 'aviso';
+      if (!item.nomeProduto && matchedProd?.nome) {
+        item.nomeProduto = matchedProd.nome;
+      }
       result.push({
         item,
         icone: finalIconId,
