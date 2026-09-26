@@ -389,6 +389,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
   whatsappTextoCancelado: 'Olá {cliente}, informamos que o seu pedido *#{senha}* foi *cancelado*. Em caso de dúvidas, entre em contato conosco.',
   autoPreencherEndereco: true,
   tempoPreparoMinutos: 30,
+  pedidoMinimo: 20.0,
   permitirPreparoAntesPagamento: true,
   caixaAceitaPix: true,
   caixaAceitaDinheiro: true,

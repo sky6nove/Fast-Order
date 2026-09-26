@@ -99,11 +99,7 @@ const MainAppContent: React.FC = () => {
   const [forceAdminLoginMode, setForceAdminLoginMode] = useState(false);
 
   const handleBackToAdmin = () => {
-    if (typeof window !== 'undefined' && window.history.length > 1) {
-      window.history.back();
-    } else {
-      setActiveTab('dashboard');
-    }
+    setActiveTab('dashboard');
   };
 
   // 0. Check if customer tracking token is present in URL

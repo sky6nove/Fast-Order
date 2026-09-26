@@ -352,6 +352,7 @@ export interface StoreSettings {
   evolutionApiKey?: string;
   evolutionInstance?: string;
   tempoPreparoMinutos?: number;
+  pedidoMinimo?: number;
   permitirPreparoAntesPagamento: boolean;
   caixaAceitaPix: boolean;
   caixaAceitaDinheiro: boolean;

@@ -54,6 +54,7 @@ import {
   CheckCircle2,
   Send,
   Building2,
+  ShoppingBag,
 } from 'lucide-react';
 import {
   TotemPrinterSettings,
@@ -338,6 +339,9 @@ export const SettingsView: React.FC = () => {
   );
   const [tempoPreparoMinutos, setTempoPreparoMinutos] = useState<number>(
     settings.tempoPreparoMinutos ?? 30
+  );
+  const [pedidoMinimo, setPedidoMinimo] = useState<number>(
+    settings.pedidoMinimo ?? 20
   );
   const [caixaAceitaPix, setCaixaAceitaPix] = useState(settings.caixaAceitaPix ?? true);
   const [caixaAceitaDinheiro, setCaixaAceitaDinheiro] = useState(settings.caixaAceitaDinheiro ?? true);
@@ -847,6 +851,7 @@ export const SettingsView: React.FC = () => {
 
     if (settings.permitirPreparoAntesPagamento !== undefined) setPermitirPreparoAntesPagamento(settings.permitirPreparoAntesPagamento);
     if (settings.tempoPreparoMinutos !== undefined) setTempoPreparoMinutos(settings.tempoPreparoMinutos);
+    if (settings.pedidoMinimo !== undefined) setPedidoMinimo(settings.pedidoMinimo);
     if (settings.caixaAceitaPix !== undefined) setCaixaAceitaPix(settings.caixaAceitaPix);
     if (settings.caixaAceitaDinheiro !== undefined) setCaixaAceitaDinheiro(settings.caixaAceitaDinheiro);
     if (settings.caixaAceitaCredito !== undefined) setCaixaAceitaCredito(settings.caixaAceitaCredito);
@@ -1008,6 +1013,7 @@ export const SettingsView: React.FC = () => {
       evolutionApiKey,
       evolutionInstance,
       tempoPreparoMinutos: Number(tempoPreparoMinutos) || 30,
+      pedidoMinimo: Math.max(0, Number(pedidoMinimo) || 0),
       permitirPreparoAntesPagamento,
       caixaAceitaPix,
       caixaAceitaDinheiro,
@@ -1982,12 +1988,15 @@ export const SettingsView: React.FC = () => {
               <div>
                 <h2 className="text-base font-serif font-bold text-stone-900">Fluxo do Caixa & Preparo na Cozinha</h2>
                 <p className="text-xs text-stone-500">
-                  Configure agilização de preparo e formas de pagamento no Caixa e Totem
+                  Configure pedido mínimo, agilização de preparo e formas de pagamento no Caixa e Totem
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-amber-800 bg-amber-100/80 border border-amber-200 px-2.5 py-1 rounded-md hidden md:inline-block">
+                {pedidoMinimo > 0 ? `Pedido Mínimo: R$ ${Number(pedidoMinimo).toFixed(2).replace('.', ',')}` : 'Sem Pedido Mínimo'}
+              </span>
               <span className="text-[11px] font-semibold text-stone-500 bg-stone-100 px-2.5 py-1 rounded-md hidden sm:inline-block">
                 {permitirPreparoAntesPagamento ? 'Preparo Imediato ON' : 'Preparo Pós-Pagamento'}
               </span>
@@ -2040,6 +2049,40 @@ export const SettingsView: React.FC = () => {
                     className="w-32 px-3 py-1.5 rounded-lg border border-amber-300 font-bold text-stone-900 text-sm focus:outline-none focus:border-amber-600 bg-white"
                   />
                   <span className="text-xs font-bold text-stone-700">minutos</span>
+                </div>
+              </div>
+
+              {/* Pedido Mínimo */}
+              <div className="p-4 bg-emerald-50/60 rounded-xl border border-emerald-200/90 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="block text-xs font-serif font-bold text-stone-900 flex items-center gap-2">
+                    <ShoppingBag size={16} className="text-emerald-700" />
+                    <span>Pedido Mínimo (R$)</span>
+                  </label>
+                  <span className="text-[10px] font-bold text-emerald-900 bg-emerald-200/80 px-2 py-0.5 rounded border border-emerald-300">
+                    Visível no Cardápio Delivery (Ao lado de Sobre a Loja & Endereço)
+                  </span>
+                </div>
+                <p className="text-[11px] text-stone-600 leading-relaxed">
+                  Defina o valor mínimo para realização de pedidos no <strong>Cardápio Delivery</strong>. Esta informação será exibida em destaque no topo do cardápio ao lado do botão <strong>"Sobre a Loja & Endereço"</strong> (informe <strong>0</strong> caso não haja valor mínimo).
+                </p>
+                <div className="flex items-center gap-3 pt-1 flex-wrap">
+                  <div className="relative flex items-center">
+                    <span className="absolute left-3 text-xs font-bold text-stone-500">R$</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.50"
+                      value={pedidoMinimo}
+                      onChange={(e) => setPedidoMinimo(Math.max(0, parseFloat(e.target.value) || 0))}
+                      className="w-36 pl-9 pr-3 py-1.5 rounded-lg border border-emerald-300 font-bold text-stone-900 text-sm focus:outline-none focus:border-emerald-600 bg-white"
+                    />
+                  </div>
+                  <span className="text-xs font-bold text-emerald-800 bg-white px-3 py-1.5 rounded-lg border border-emerald-200 shadow-2xs">
+                    {pedidoMinimo > 0
+                      ? `Exibição no Delivery: Pedido Mínimo R$ ${Number(pedidoMinimo).toFixed(2).replace('.', ',')}`
+                      : 'Exibição no Delivery: Sem Pedido Mínimo'}
+                  </span>
                 </div>
               </div>
 

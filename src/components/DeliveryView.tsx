@@ -64,7 +64,27 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
-  const [cart, setCart] = useState<OrderItem[]>([]);
+  const [cart, setCart] = useState<OrderItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('fastorder_delivery_cart_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {
+      console.warn('Erro ao restaurar carrinho do localStorage:', e);
+    }
+    return [];
+  });
+
+  // Persist cart in localStorage so customer never loses items on refresh or accidental navigation
+  useEffect(() => {
+    try {
+      localStorage.setItem('fastorder_delivery_cart_v1', JSON.stringify(cart));
+    } catch (e) {
+      console.warn('Erro ao salvar carrinho no localStorage:', e);
+    }
+  }, [cart]);
 
   // Customization Modal State
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
@@ -83,20 +103,33 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   const [checkoutStep, setCheckoutStep] = useState<'cart' | 'details' | 'payment' | 'review' | 'success' | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
+  // Load saved customer draft from localStorage
+  const savedCustomerDraft = useMemo(() => {
+    try {
+      const raw = localStorage.getItem('fastorder_delivery_customer_draft_v1');
+      if (raw) return JSON.parse(raw);
+    } catch (e) {
+      console.warn('Erro ao carregar rascunho do cliente:', e);
+    }
+    return null;
+  }, []);
+
   // Customer & Delivery Address Details
-  const [customerName, setCustomerName] = useState('');
-  const [customerWhatsapp, setCustomerWhatsapp] = useState('');
-  const [fullAddress, setFullAddress] = useState('');
+  const [customerName, setCustomerName] = useState<string>(savedCustomerDraft?.customerName || '');
+  const [customerWhatsapp, setCustomerWhatsapp] = useState<string>(savedCustomerDraft?.customerWhatsapp || '');
+  const [fullAddress, setFullAddress] = useState<string>(savedCustomerDraft?.fullAddress || '');
   const [orderType, setOrderType] = useState<'delivery' | 'retirada'>(
-    settings.deliveryModoRetiradaAtivo ? 'delivery' : 'delivery'
+    savedCustomerDraft?.orderType === 'retirada' && settings.deliveryModoRetiradaAtivo
+      ? 'retirada'
+      : 'delivery'
   );
 
-  const [addressRua, setAddressRua] = useState('');
-  const [addressNumero, setAddressNumero] = useState('');
-  const [addressBairro, setAddressBairro] = useState('');
-  const [addressCidade, setAddressCidade] = useState('');
-  const [addressCep, setAddressCep] = useState('');
-  const [addressComplemento, setAddressComplemento] = useState('');
+  const [addressRua, setAddressRua] = useState<string>(savedCustomerDraft?.addressRua || '');
+  const [addressNumero, setAddressNumero] = useState<string>(savedCustomerDraft?.addressNumero || '');
+  const [addressBairro, setAddressBairro] = useState<string>(savedCustomerDraft?.addressBairro || '');
+  const [addressCidade, setAddressCidade] = useState<string>(savedCustomerDraft?.addressCidade || '');
+  const [addressCep, setAddressCep] = useState<string>(savedCustomerDraft?.addressCep || '');
+  const [addressComplemento, setAddressComplemento] = useState<string>(savedCustomerDraft?.addressComplemento || '');
   const [cepLoading, setCepLoading] = useState(false);
   const [isDetailedAddressOpen, setIsDetailedAddressOpen] = useState(true);
   const [isFeeCalculated, setIsFeeCalculated] = useState(false);
@@ -107,8 +140,180 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   const [invalidWhatsapp, setInvalidWhatsapp] = useState(false);
   const [invalidName, setInvalidName] = useState(false);
   const [invalidAddress, setInvalidAddress] = useState(false);
-  const [noComplemento, setNoComplemento] = useState(false);
+  const [noComplemento, setNoComplemento] = useState<boolean>(savedCustomerDraft?.noComplemento || false);
   const [invalidComplemento, setInvalidComplemento] = useState(false);
+
+  // Persist customer draft in localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'fastorder_delivery_customer_draft_v1',
+        JSON.stringify({
+          customerName,
+          customerWhatsapp,
+          fullAddress,
+          orderType,
+          addressRua,
+          addressNumero,
+          addressBairro,
+          addressCidade,
+          addressCep,
+          addressComplemento,
+          noComplemento,
+        })
+      );
+    } catch (e) {
+      console.warn('Erro ao salvar rascunho do cliente:', e);
+    }
+  }, [
+    customerName,
+    customerWhatsapp,
+    fullAddress,
+    orderType,
+    addressRua,
+    addressNumero,
+    addressBairro,
+    addressCidade,
+    addressCep,
+    addressComplemento,
+    noComplemento,
+  ]);
+
+  // Mobile Back Button (popstate) Protection & Modal Navigation
+  const overlayStateRef = React.useRef({
+    customizingProduct,
+    isAboutModalOpen,
+    isMiniMapOpen,
+    isCartOpen,
+    checkoutStep,
+    selectedCategoryId,
+    searchTerm,
+  });
+
+  useEffect(() => {
+    overlayStateRef.current = {
+      customizingProduct,
+      isAboutModalOpen,
+      isMiniMapOpen,
+      isCartOpen,
+      checkoutStep,
+      selectedCategoryId,
+      searchTerm,
+    };
+  }, [
+    customizingProduct,
+    isAboutModalOpen,
+    isMiniMapOpen,
+    isCartOpen,
+    checkoutStep,
+    selectedCategoryId,
+    searchTerm,
+  ]);
+
+  useEffect(() => {
+    const hasActiveOverlay =
+      Boolean(customizingProduct) ||
+      isAboutModalOpen ||
+      isMiniMapOpen ||
+      isCartOpen ||
+      selectedCategoryId !== 'all' ||
+      searchTerm.trim() !== '';
+
+    if (hasActiveOverlay && typeof window !== 'undefined') {
+      window.history.pushState({ deliveryOverlay: true }, '', window.location.href);
+    }
+  }, [
+    Boolean(customizingProduct),
+    isAboutModalOpen,
+    isMiniMapOpen,
+    isCartOpen,
+    checkoutStep,
+    selectedCategoryId,
+  ]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    // Push initial guard state so pressing hardware Back on mobile doesn't close the web page
+    window.history.pushState({ deliveryGuard: true }, '', window.location.href);
+
+    const ensureGuardOnInteraction = () => {
+      if (
+        !window.history.state ||
+        (!window.history.state.deliveryGuard && !window.history.state.deliveryOverlay)
+      ) {
+        window.history.pushState({ deliveryGuard: true }, '', window.location.href);
+      }
+    };
+
+    const handlePopState = () => {
+      const current = overlayStateRef.current;
+
+      // 1. Product customization modal open -> close it
+      if (current.customizingProduct) {
+        setCustomizingProduct(null);
+        window.history.pushState({ deliveryGuard: true }, '', window.location.href);
+        return;
+      }
+
+      // 2. Mini map open -> close it
+      if (current.isMiniMapOpen) {
+        setIsMiniMapOpen(false);
+        window.history.pushState({ deliveryGuard: true }, '', window.location.href);
+        return;
+      }
+
+      // 3. About store modal open -> close it
+      if (current.isAboutModalOpen) {
+        setIsAboutModalOpen(false);
+        window.history.pushState({ deliveryGuard: true }, '', window.location.href);
+        return;
+      }
+
+      // 4. Cart / Checkout modal open -> step back or close cart
+      if (current.isCartOpen) {
+        if (current.checkoutStep === 'review') {
+          setCheckoutStep('payment');
+          window.history.pushState({ deliveryOverlay: true }, '', window.location.href);
+          return;
+        }
+        if (current.checkoutStep === 'payment') {
+          setCheckoutStep('details');
+          window.history.pushState({ deliveryOverlay: true }, '', window.location.href);
+          return;
+        }
+        if (current.checkoutStep === 'details') {
+          setCheckoutStep('cart');
+          window.history.pushState({ deliveryOverlay: true }, '', window.location.href);
+          return;
+        }
+        setIsCartOpen(false);
+        window.history.pushState({ deliveryGuard: true }, '', window.location.href);
+        return;
+      }
+
+      // 5. Category filter or search active -> return to all products
+      if (current.selectedCategoryId !== 'all' || current.searchTerm.trim() !== '') {
+        setSelectedCategoryId('all');
+        setSearchTerm('');
+        window.history.pushState({ deliveryGuard: true }, '', window.location.href);
+        return;
+      }
+
+      // 6. Keep customer on the delivery page so pressing Back on mobile doesn't close the browser tab
+      window.history.pushState({ deliveryGuard: true }, '', window.location.href);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('touchstart', ensureGuardOnInteraction, { passive: true });
+    window.addEventListener('click', ensureGuardOnInteraction, { passive: true });
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('touchstart', ensureGuardOnInteraction);
+      window.removeEventListener('click', ensureGuardOnInteraction);
+    };
+  }, []);
 
   // Formatted address for mini map lookup
   const formattedAddressForMap = React.useMemo(() => {
@@ -538,8 +743,27 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   );
 
   // Final of order / Bag Complements state
-  const [cartComplements, setCartComplements] = useState<SelectedComplement[]>([]);
+  const [cartComplements, setCartComplements] = useState<SelectedComplement[]>(() => {
+    try {
+      const saved = localStorage.getItem('fastorder_delivery_cart_complements_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {
+      console.warn('Erro ao restaurar complementos da sacola:', e);
+    }
+    return [];
+  });
   const [cartComplementsError, setCartComplementsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('fastorder_delivery_cart_complements_v1', JSON.stringify(cartComplements));
+    } catch (e) {
+      console.warn('Erro ao salvar complementos da sacola:', e);
+    }
+  }, [cartComplements]);
 
   const checkoutComplementGroups = useMemo(() => {
     return complementGroups.filter((g) => g.ativo && g.finalPedido);
@@ -1176,6 +1400,11 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
       setCheckoutStep('success');
       setCart([]);
+      setCartComplements([]);
+      try {
+        localStorage.removeItem('fastorder_delivery_cart_v1');
+        localStorage.removeItem('fastorder_delivery_cart_complements_v1');
+      } catch (e) {}
       setCheckoutError(null);
     } catch (err: any) {
       console.error('Erro ao finalizar pedido:', err);
@@ -1404,15 +1633,26 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
               <p className="text-stone-200 text-xs sm:text-sm mt-1 max-w-xl drop-shadow-sm font-medium">
                 Escolha seus lanches, personalize do seu jeito e pague na entrega ou via PIX!
               </p>
-              <button
-                type="button"
-                onClick={() => setIsAboutModalOpen(true)}
-                className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 bg-stone-900/80 hover:bg-black/90 px-3 py-1.5 rounded-xl border border-amber-500/40 hover:border-amber-400 transition-all cursor-pointer shadow-sm backdrop-blur-xs active:scale-95"
-              >
-                <MapPin size={13} className="text-amber-400" />
-                <span>Sobre a Loja & Endereço</span>
-                <ChevronRight size={13} className="text-amber-400" />
-              </button>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAboutModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 bg-stone-900/80 hover:bg-black/90 px-3 py-1.5 rounded-xl border border-amber-500/40 hover:border-amber-400 transition-all cursor-pointer shadow-sm backdrop-blur-xs active:scale-95"
+                >
+                  <MapPin size={13} className="text-amber-400" />
+                  <span>Sobre a Loja & Endereço</span>
+                  <ChevronRight size={13} className="text-amber-400" />
+                </button>
+
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-200 bg-stone-900/80 px-3 py-1.5 rounded-xl border border-amber-500/40 shadow-sm backdrop-blur-xs">
+                  <ShoppingBag size={13} className="text-amber-400 shrink-0" />
+                  <span>
+                    {(settings.pedidoMinimo ?? 0) > 0
+                      ? `Pedido Mínimo: R$ ${(settings.pedidoMinimo ?? 0).toFixed(2).replace('.', ',')}`
+                      : 'Sem Pedido Mínimo'}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1731,6 +1971,15 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                   }}
                 />
                 <button
+                  type="button"
+                  onClick={() => setCustomizingProduct(null)}
+                  className="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-stone-900/80 text-white text-xs font-bold flex items-center gap-1.5 hover:bg-black cursor-pointer shadow-sm"
+                >
+                  <ArrowLeft size={14} />
+                  <span>Voltar</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setCustomizingProduct(null)}
                   className="absolute top-3 right-3 w-9 h-9 rounded-full bg-stone-900/80 text-white flex items-center justify-center hover:bg-black cursor-pointer"
                 >
@@ -1738,8 +1987,17 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                 </button>
               </div>
             ) : (
-              <div className="flex justify-end p-4 pb-0">
+              <div className="flex items-center justify-between p-4 pb-0">
                 <button
+                  type="button"
+                  onClick={() => setCustomizingProduct(null)}
+                  className="px-3 py-1.5 rounded-full bg-stone-100 text-stone-700 text-xs font-bold flex items-center gap-1.5 hover:bg-stone-200 cursor-pointer"
+                >
+                  <ArrowLeft size={14} />
+                  <span>Voltar</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setCustomizingProduct(null)}
                   className="w-9 h-9 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center hover:bg-stone-200 cursor-pointer"
                 >
@@ -2427,6 +2685,35 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                         R$ {(isFeeCalculated || orderType === 'retirada' ? cartTotal : cartSubtotal).toFixed(2).replace('.', ',')}
                       </span>
                     </div>
+
+                    {(settings.pedidoMinimo ?? 0) > 0 && (
+                      <div
+                        className={`mt-2 p-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-between gap-2 ${
+                          cartSubtotal >= (settings.pedidoMinimo ?? 0)
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-amber-50 border-amber-300 text-amber-900'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          {cartSubtotal >= (settings.pedidoMinimo ?? 0) ? (
+                            <>
+                              <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                              <span>Pedido mínimo atingido!</span>
+                            </>
+                          ) : (
+                            <>
+                              <AlertCircle size={14} className="text-amber-600 shrink-0" />
+                              <span>
+                                Faltam R$ {((settings.pedidoMinimo ?? 0) - cartSubtotal).toFixed(2).replace('.', ',')} para o pedido mínimo
+                              </span>
+                            </>
+                          )}
+                        </span>
+                        <span className="font-mono">
+                          Mín: R$ {(settings.pedidoMinimo ?? 0).toFixed(2).replace('.', ',')}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -3871,7 +4158,16 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                   <button
                     type="button"
                     onClick={() => {
+                      setCheckoutError(null);
                       setCartComplementsError(null);
+                      const minOrder = settings.pedidoMinimo ?? 0;
+                      if (minOrder > 0 && cartSubtotal < minOrder) {
+                        const diff = (minOrder - cartSubtotal).toFixed(2).replace('.', ',');
+                        setCheckoutError(
+                          `O pedido mínimo da loja é de R$ ${minOrder.toFixed(2).replace('.', ',')}. Adicione mais R$ ${diff} em produtos para continuar.`
+                        );
+                        return;
+                      }
                       for (const grp of checkoutComplementGroups) {
                         if (grp.obrigatorio || (grp.minimo && grp.minimo > 0)) {
                           const minReq = grp.minimo && grp.minimo > 0 ? grp.minimo : 1;
@@ -4176,6 +4472,14 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
               {/* Entrega & Retirada */}
               <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-1.5 text-xs text-stone-700">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-stone-800">Pedido mínimo:</span>
+                  <span className="font-bold text-amber-800">
+                    {(settings.pedidoMinimo ?? 0) > 0
+                      ? `R$ ${(settings.pedidoMinimo ?? 0).toFixed(2).replace('.', ',')}`
+                      : 'Sem valor mínimo'}
+                  </span>
+                </div>
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-stone-800">Tempo estimado de entrega:</span>
                   <span className="font-bold text-amber-800">{settings.deliveryTempoEstimado || '30-45 min'}</span>
