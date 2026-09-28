@@ -33,21 +33,30 @@ fi
 
 # 4. Atualizar código do repositório via Git
 echo "🔄 2/5 Baixando atualizações do GitHub..."
-# Se data/store_state.json estiver sendo rastreado por versões antigas do git, ignorar alterações locais no pull
+# Ignorar alterações locais em arquivos de dados ou lockfiles para que o git pull nunca trave
 if git ls-files --error-unmatch data/store_state.json >/dev/null 2>&1; then
   git update-index --assume-unchanged data/store_state.json 2>/dev/null || true
 fi
+if git ls-files --error-unmatch data/tenants_registry.json >/dev/null 2>&1; then
+  git update-index --assume-unchanged data/tenants_registry.json 2>/dev/null || true
+fi
+
+# Descartar mudanças em arquivos de código/lock rastreados (os dados reais já estão salvos em $TMP_DATA_DIR e $BACKUP_DIR)
+git checkout -- . 2>/dev/null || true
 
 # Puxar as últimas alterações
 git pull origin main || git pull origin master || git pull
 
-# 5. Restaurar os dados em produção garantindo zero perda
-echo "🛡️  3/5 Restaurando e garantindo integridade dos dados..."
+# 5. Restaurar os dados em produção garantindo zero perda (incluindo Multi-Empresas e SQLite)
+echo "🛡️  3/5 Restaurando e garantindo integridade dos dados (Single & Multi-Tenant)..."
 if [ -d "$TMP_DATA_DIR" ]; then
   mkdir -p data
-  cp -r "$TMP_DATA_DIR"/* data/ 2>/dev/null || true
+  cp -rf "$TMP_DATA_DIR"/. data/ 2>/dev/null || cp -rf "$TMP_DATA_DIR"/* data/ 2>/dev/null || true
   rm -rf "$TMP_DATA_DIR"
-  echo "   ✓ Banco de dados e credenciais mantidos intactos!"
+  echo "   ✓ Bancos SQLite, empresas (data/tenants/) e sessões do WhatsApp mantidos intactos!"
+fi
+if [ -f "$BACKUP_DIR/.env" ]; then
+  cp -f "$BACKUP_DIR/.env" .env 2>/dev/null || true
 fi
 
 # 6. Instalar dependências e recompilar

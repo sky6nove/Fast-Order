@@ -1,4 +1,5 @@
-import { ShiftSettings, ShiftItem, ScheduledPause, Product, Category } from '../types';
+import { ShiftSettings, ShiftItem, ScheduledPause, Product, Category, ProductChannel } from '../types';
+import { isProductActiveInChannel } from './productPriceUtils';
 
 export interface ShiftStatusResult {
   isShiftActive: boolean;
@@ -211,7 +212,8 @@ export function getAvailableProductsForCurrentShift(
   products: Product[],
   shiftSettings?: ShiftSettings,
   referenceDate: Date = new Date(),
-  categories?: Category[]
+  categories?: Category[],
+  channel?: ProductChannel
 ): {
   availableProducts: Product[];
   shiftStatus: ShiftStatusResult;
@@ -220,6 +222,7 @@ export function getAvailableProductsForCurrentShift(
   const activeCategoryIds = categories ? new Set(categories.filter((c) => c.ativa).map((c) => c.id)) : null;
   const activeProducts = products.filter((p) => {
     if (!p.ativo) return false;
+    if (channel && !isProductActiveInChannel(p, channel)) return false;
     if (activeCategoryIds && !activeCategoryIds.has(p.categoriaId)) return false;
     return true;
   });

@@ -1,4 +1,5 @@
 import { StoreSettings } from '../types';
+import { getActiveTenantSlug, sanitizeTenantSlug } from './tenantClient';
 
 export type OperationalModule = 'totem' | 'cozinha' | 'painel' | 'delivery' | 'entregador';
 
@@ -134,11 +135,14 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
 /**
  * Builds the full external complex access URL for an operational module.
  */
-export function getOperationalUrl(module: OperationalModule, token: string): string {
+export function getOperationalUrl(module: OperationalModule, token: string, explicitTenantSlug?: string): string {
+  const tenantSlug = explicitTenantSlug ? sanitizeTenantSlug(explicitTenantSlug) : getActiveTenantSlug();
+  const tenantQuery = tenantSlug !== 'default' ? `empresa=${encodeURIComponent(tenantSlug)}&` : '';
+
   if (typeof window === 'undefined') {
-    return `/?view=${module}&token=${token}`;
+    return `/?${tenantQuery}view=${module}&token=${token}`;
   }
 
   const base = `${window.location.origin}${window.location.pathname}`;
-  return `${base}?view=${module}&token=${encodeURIComponent(token)}`;
+  return `${base}?${tenantQuery}view=${module}&token=${encodeURIComponent(token)}`;
 }

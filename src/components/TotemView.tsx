@@ -4,7 +4,7 @@ import { Product, OrderItem, SelectedComplement, PaymentMethod, Order } from '..
 import { printOrderReceipt } from '../utils/printer';
 import { getAvailableProductsForCurrentShift } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
-import { formatProductDisplayPrice } from '../utils/productPriceUtils';
+import { formatProductDisplayPrice, getProductChannelPrice, isProductActiveInChannel } from '../utils/productPriceUtils';
 import {
   RotateCcw,
   ShoppingCart,
@@ -147,12 +147,17 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
   // Filter products according to current shift rules and active category hierarchy
   const { availableProducts: activeProducts, shiftStatus } = useMemo(() => {
-    return getAvailableProductsForCurrentShift(
+    const res = getAvailableProductsForCurrentShift(
       products,
       settings.turno,
       new Date(),
-      categories
+      categories,
+      'balcao'
     );
+    return {
+      ...res,
+      availableProducts: res.availableProducts.filter((p) => isProductActiveInChannel(p, 'balcao')),
+    };
   }, [products, settings.turno, categories]);
 
   const displayedProducts = useMemo(() => {
@@ -166,7 +171,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
   const eligibleSecondHalves = useMemo(() => {
     if (!customizingProduct) return [];
-    const eligible = getEligibleHalfProducts(customizingProduct, activeProducts);
+    const eligible = getEligibleHalfProducts(customizingProduct, activeProducts, 'balcao');
     if (!secondHalfSearch.trim()) return eligible;
     const term = secondHalfSearch.toLowerCase();
     return eligible.filter(
@@ -228,11 +233,11 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
   const calculateCustomizedItemUnitPrice = () => {
     if (!customizingProduct) return 0;
-    let basePrice = customizingProduct.preco;
+    let basePrice = getProductChannelPrice(customizingProduct, 'balcao');
     if (isMeiaMeiaMode && secondHalfProduct) {
       basePrice = calculateMeiaMeiaPrice(
-        customizingProduct.preco,
-        secondHalfProduct.preco,
+        getProductChannelPrice(customizingProduct, 'balcao'),
+        getProductChannelPrice(secondHalfProduct, 'balcao'),
         settings.regraCalculoMeiaMeia ?? 'maior_valor'
       );
     }
@@ -257,6 +262,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
     const newItem: OrderItem = {
       id: 'cart-item-' + Date.now(),
       produtoId: customizingProduct.id,
+      codigoPdv: customizingProduct.codigoPdv,
       nomeProduto: itemName,
       precoUnitario: unitPrice,
       quantidade: itemQuantity,
@@ -267,7 +273,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
         ? {
             produtoId: customizingProduct.id,
             nome: customizingProduct.nome,
-            precoOriginal: customizingProduct.preco,
+            precoOriginal: getProductChannelPrice(customizingProduct, 'balcao'),
             ingredientesRemovidos: removedDefaultIngs,
           }
         : undefined,
@@ -275,7 +281,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
         ? {
             produtoId: secondHalfProduct.id,
             nome: secondHalfProduct.nome,
-            precoOriginal: secondHalfProduct.preco,
+            precoOriginal: getProductChannelPrice(secondHalfProduct, 'balcao'),
             ingredientesRemovidos: secondHalfRemovedIngs,
           }
         : undefined,
@@ -913,7 +919,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                   >
                     <span className="text-sm">🍕 Pizza Inteira</span>
                     <span className={`text-[10px] font-normal ${!isMeiaMeiaMode ? 'text-white/90' : 'text-stone-500'}`}>
-                      1 Sabor - R$ {customizingProduct.preco.toFixed(2).replace('.', ',')}
+                      1 Sabor - R$ {getProductChannelPrice(customizingProduct, 'balcao').toFixed(2).replace('.', ',')}
                     </span>
                   </button>
 
@@ -944,7 +950,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                     <div className="bg-white p-3 rounded-xl border border-amber-300 text-xs">
                       <div className="flex items-center justify-between font-bold text-stone-900">
                         <span>1ª Metade: <strong className="text-amber-800">{customizingProduct.nome}</strong></span>
-                        <span className="text-stone-500 font-normal">R$ {customizingProduct.preco.toFixed(2).replace('.', ',')}</span>
+                        <span className="text-stone-500 font-normal">R$ {getProductChannelPrice(customizingProduct, 'balcao').toFixed(2).replace('.', ',')}</span>
                       </div>
                     </div>
 
@@ -1001,7 +1007,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                                 <p className={`text-[10px] truncate ${isSelected ? 'text-white/80' : 'text-stone-500'}`}>{p.descricao}</p>
                               </div>
                               <span className={`font-serif font-bold text-xs shrink-0 ${isSelected ? 'text-white' : 'text-[#D94B2B]'}`}>
-                                R$ {p.preco.toFixed(2).replace('.', ',')}
+                                R$ {getProductChannelPrice(p, 'balcao').toFixed(2).replace('.', ',')}
                               </span>
                             </button>
                           );
@@ -1968,7 +1974,7 @@ const TotemProductCard: React.FC<TotemProductCardProps> = ({
 
       <div className="p-4 pt-0 flex items-center justify-between gap-2 mt-2 border-t border-stone-100 pt-3">
         <span className="text-lg font-serif font-bold text-[#D94B2B]">
-          {formatProductDisplayPrice(product, ingredients, complementGroups)}
+          {formatProductDisplayPrice(product, ingredients, complementGroups, 'balcao')}
         </span>
         <button
           type="button"

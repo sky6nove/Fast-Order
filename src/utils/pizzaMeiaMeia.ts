@@ -1,4 +1,5 @@
-import { Product, StoreSettings } from '../types';
+import { Product, StoreSettings, ProductChannel } from '../types';
+import { isProductActiveInChannel } from './productPriceUtils';
 
 /**
  * Calculates the price of a half-and-half pizza based on the store's calculation rule.
@@ -29,9 +30,12 @@ export function formatMeiaMeiaItemName(nome1: string, nome2: string): string {
  */
 export function getEligibleHalfProducts(
   primaryProduct: Product,
-  allProducts: Product[]
+  allProducts: Product[],
+  channel?: ProductChannel
 ): Product[] {
-  const activeProducts = allProducts.filter((p) => p.ativo);
+  const activeProducts = allProducts.filter((p) =>
+    channel ? isProductActiveInChannel(p, channel) : p.ativo
+  );
 
   // If primary product specifies a specific category for half-and-half:
   if (primaryProduct.categoriaMeiaMeiaId) {

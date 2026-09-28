@@ -34,17 +34,26 @@ export interface ComplementGroup {
 
 export type ItemAlertaEsquecimentoIcone = 'bebida' | 'talher' | 'sobremesa' | 'molho' | 'gelo' | 'aviso';
 
+export type ProductChannel = 'balcao' | 'delivery' | 'marketplace';
+
 export interface Product {
   id: string;
   nome: string;
   descricao: string;
-  preco: number;
+  preco: number; // Preço base / Balcão (mantido para compatibilidade)
+  precoBalcao?: number; // Preço específico no Balcão / Totem / PDV
+  precoDelivery?: number; // Preço específico no Cardápio Delivery
+  precoMarketplace?: number; // Preço específico nos Marketplaces (iFood, etc.)
+  codigoPdv?: string; // Código PDV (External Code / SKU) para integração nos Marketplaces (iFood)
   imagem: string;
   categoriaId: string;
   ingredientesPadraoIds: string[];
   gruposComplementosIds: string[];
   tempoPreparo: number; // minutes
-  ativo: boolean;
+  ativo: boolean; // Chave geral do produto
+  ativoBalcao?: boolean; // Disponível no Balcão / Totem (padrão: true)
+  ativoDelivery?: boolean; // Disponível no Delivery (padrão: true)
+  ativoMarketplace?: boolean; // Disponível nos Marketplaces / iFood (padrão: true)
   destaque: boolean;
   turnosIds?: string[]; // IDs dos turnos (normais ou especiais) aos quais este produto está vinculado
   permiteMeiaMeia?: boolean; // Permite escolher pizza 2 sabores (meio a meio)
@@ -72,6 +81,7 @@ export interface PizzaHalfInfo {
 export interface OrderItem {
   id: string;
   produtoId: string;
+  codigoPdv?: string;
   nomeProduto: string;
   precoUnitario: number;
   quantidade: number;
@@ -285,7 +295,49 @@ export type SystemPermission =
   | 'entregador'
   | 'delivery'
   | 'pdv'
-  | 'raios';
+  | 'raios'
+  | 'multitenant';
+
+export interface TenantCompany {
+  id: string;
+  slug: string;
+  nome: string;
+  responsavel?: string;
+  whatsappContato?: string;
+  documento?: string;
+  plano?: 'mensal' | 'trimestral' | 'anual' | 'vitalicio' | 'teste';
+  valorMensalidade?: number;
+  vencimento?: string;
+  ativo: boolean;
+  criadoEm: string;
+  observacoes?: string;
+  isDefault?: boolean;
+  stats?: {
+    totalProducts: number;
+    totalOrders: number;
+    ordersToday: number;
+    whatsappStatus: 'disconnected' | 'connecting' | 'qr_ready' | 'connected';
+    ifoodAtivo: boolean;
+    updatedAt?: number;
+    deliveryToken?: string;
+    totemToken?: string;
+    cozinhaToken?: string;
+    painelToken?: string;
+    entregadoresToken?: string;
+  };
+}
+
+export interface ServerPerformanceStats {
+  memoryRssMb: number;
+  memoryHeapUsedMb: number;
+  memoryHeapTotalMb: number;
+  uptimeSeconds: number;
+  activeTenantsCount: number;
+  totalTenantsCount: number;
+  connectedWhatsappCount: number;
+  nodeVersion: string;
+  platform: string;
+}
 
 export interface AppUser {
   id: string;

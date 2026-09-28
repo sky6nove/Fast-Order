@@ -2,12 +2,6 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
-import * as baileysRaw from '@whiskeysockets/baileys';
-const baileysModule: any = baileysRaw;
-const makeWASocket = baileysModule.default?.makeWASocket || baileysModule.makeWASocket || baileysModule.default || baileysModule;
-const DisconnectReason = baileysModule.DisconnectReason || baileysModule.default?.DisconnectReason || {};
-const useMultiFileAuthState = baileysModule.useMultiFileAuthState || baileysModule.default?.useMultiFileAuthState;
-import qrcodeLib from 'qrcode';
 import {
   testIfoodConnection,
   pollIfoodEvents,
@@ -19,241 +13,27 @@ import {
   mapIfoodOrderToAppOrder,
   createSimulatedIfoodOrder,
 } from './src/utils/ifoodHandler';
+import {
+  TENANTS_DIR,
+  TenantRuntimeContext,
+  sanitizeTenantSlug,
+  resolveRequestTenantSlug,
+  loadTenantsRegistry,
+  saveTenantsRegistry,
+  isTenantBlocked,
+  getTenantContext,
+  loadTenantStateFromDisk,
+  saveTenantStateToDisk,
+  hasSavedTenantWhatsAppSession,
+  startTenantWhatsAppSession,
+  disconnectTenantWhatsAppSession,
+  createNewTenantStore,
+  getAllTenantsWithStats,
+} from './src/utils/tenantServerManager';
 
-// Persistence directory and file path
-const DATA_DIR = path.join(process.cwd(), 'data');
-const STATE_FILE_PATH = path.join(DATA_DIR, 'store_state.json');
-const STATE_BAK_PATH = path.join(DATA_DIR, 'store_state.json.bak');
-
-// WhatsApp Baileys State
-let waSocket: any = null;
-let waQrCode: string = '';
-let waConnectionStatus: 'disconnected' | 'connecting' | 'qr_ready' | 'connected' = 'disconnected';
-let waLastError: string = '';
-const authFolder = path.join(DATA_DIR, 'whatsapp_auth');
-
-// Verifica se já existem credenciais salvas do WhatsApp
-function hasSavedWhatsAppSession(): boolean {
-  try {
-    if (!fs.existsSync(authFolder)) return false;
-    const files = fs.readdirSync(authFolder);
-    return files.some(f => f.includes('creds.json'));
-  } catch {
-    return false;
-  }
-}
-
-async function startWhatsAppSession() {
-  if (waConnectionStatus === 'connected' || waConnectionStatus === 'connecting') return;
-  try {
-    waConnectionStatus = 'connecting';
-    waLastError = '';
-    const { state, saveCreds } = await useMultiFileAuthState(authFolder);
-    
-    const dummyLogger = {
-      level: 'silent',
-      child: () => dummyLogger,
-      trace: () => {},
-      debug: () => {},
-      info: () => {},
-      warn: () => {},
-      error: () => {},
-      fatal: () => {}
-    };
-
-    waSocket = makeWASocket({
-      auth: state,
-      printQRInTerminal: false,
-      browser: ['FastOrder PDV', 'Chrome', '10.0'],
-      logger: dummyLogger as any,
-      markOnlineOnConnect: true,
-    });
-
-    waSocket.ev.on('creds.update', saveCreds);
-
-    waSocket.ev.on('connection.update', async (update: any) => {
-      const { connection, lastDisconnect, qr } = update;
-      console.log('WhatsApp connection update:', { connection, statusCode: lastDisconnect?.error?.output?.statusCode, hasQr: !!qr });
-
-      if (qr) {
-        try {
-          waQrCode = await qrcodeLib.toDataURL(qr);
-          waConnectionStatus = 'qr_ready';
-        } catch (e) {
-          console.error('Erro gerando QR Code dataurl:', e);
-        }
-      }
-      if (connection === 'open') {
-        waConnectionStatus = 'connected';
-        waQrCode = '';
-        waLastError = '';
-        console.log('WhatsApp conectado com sucesso via Baileys!');
-      } else if (connection === 'close') {
-        const statusCode = lastDisconnect?.error?.output?.statusCode;
-        const errorMessage = lastDisconnect?.error?.message || lastDisconnect?.error?.toString();
-        console.log('Conexão WhatsApp fechada:', { statusCode, errorMessage });
-
-        waConnectionStatus = 'disconnected';
-        waSocket = null;
-
-        // If logged out (401 or similar), clear auth folder
-        if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
-          console.log('WhatsApp deslogado. Removendo sessão auth...');
-          try {
-            if (fs.existsSync(authFolder)) {
-              fs.rmSync(authFolder, { recursive: true, force: true });
-            }
-          } catch(e) {}
-          waQrCode = '';
-        } else {
-          // Auto reconnect immediately for 515 (restart required) or after 3 seconds for others
-          const delay = statusCode === 515 ? 500 : 3000;
-          setTimeout(() => {
-            if (waConnectionStatus === 'disconnected' && hasSavedWhatsAppSession()) {
-              startWhatsAppSession();
-            }
-          }, delay);
-        }
-      }
-    });
-  } catch (err: any) {
-    console.error('Erro iniciando sessão WhatsApp:', err);
-    waConnectionStatus = 'disconnected';
-    waLastError = err?.message || 'Erro ao iniciar';
-    waSocket = null;
-  }
-}
-
-// Ensure data directory exists
-if (!fs.existsSync(DATA_DIR)) {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  } catch (err) {
-    console.error('Erro ao criar diretório de dados:', err);
-  }
-}
-
-// In-memory state mirror
-let storeState: any = null;
-let lastUpdated = Date.now();
-let lastFileMtime = 0;
-
-function tryParseJson(str: string | null | undefined): any {
-  if (!str || typeof str !== 'string') return null;
-  const trimmed = str.trim();
-  if (trimmed.length < 2) return null;
-  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    return null;
-  }
-}
-
-function loadStoreStateFromDisk() {
-  try {
-    if (fs.existsSync(STATE_FILE_PATH)) {
-      const stats = fs.statSync(STATE_FILE_PATH);
-      if (stats.size > 2) {
-        // If we already have fresh in-memory state and the file hasn't changed, skip re-reading
-        if (storeState && stats.mtimeMs <= lastFileMtime) {
-          return;
-        }
-        const raw = fs.readFileSync(STATE_FILE_PATH, 'utf-8');
-        const parsed = tryParseJson(raw);
-        if (parsed && typeof parsed === 'object') {
-          storeState = parsed;
-          lastFileMtime = stats.mtimeMs;
-          if (storeState?._updatedAt) {
-            lastUpdated = storeState._updatedAt;
-          }
-          return;
-        }
-      }
-    }
-
-    // Fallback: If primary file is missing, empty (0 bytes), or corrupt, load from backup
-    if (fs.existsSync(STATE_BAK_PATH)) {
-      const bakStats = fs.statSync(STATE_BAK_PATH);
-      if (bakStats.size > 2) {
-        const bakRaw = fs.readFileSync(STATE_BAK_PATH, 'utf-8');
-        const parsedBak = tryParseJson(bakRaw);
-        if (parsedBak && typeof parsedBak === 'object') {
-          storeState = parsedBak;
-          if (storeState?._updatedAt) {
-            lastUpdated = storeState._updatedAt;
-          }
-          // Self-heal: re-create primary file from valid backup
-          try {
-            fs.writeFileSync(STATE_FILE_PATH, bakRaw, 'utf-8');
-            lastFileMtime = Date.now();
-          } catch {}
-          return;
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('Aviso ao sincronizar store_state.json com disco:', err);
-  }
-}
-
-// Load initial state from disk if exists
-loadStoreStateFromDisk();
-
-// Queue and serialization to avoid race conditions and concurrent write file locks
-let isWritingState = false;
-let hasPendingWrite = false;
-
-// Helper to save state to disk atomically using temporary file + rename
-async function saveStoreStateToDisk() {
-  if (isWritingState) {
-    hasPendingWrite = true;
-    return;
-  }
-  isWritingState = true;
-  hasPendingWrite = false;
-
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      await fs.promises.mkdir(DATA_DIR, { recursive: true });
-    }
-    const dataToSave = {
-      ...storeState,
-      _updatedAt: lastUpdated,
-    };
-    const jsonStr = JSON.stringify(dataToSave, null, 2);
-
-    // 1. Write to unique temporary file
-    const tmpPath = path.join(
-      DATA_DIR,
-      `store_state_${Date.now()}_${Math.random().toString(36).substring(2, 9)}.tmp`
-    );
-    await fs.promises.writeFile(tmpPath, jsonStr, 'utf-8');
-
-    // 2. Make backup of existing valid file before replacing
-    if (fs.existsSync(STATE_FILE_PATH)) {
-      try {
-        const stats = await fs.promises.stat(STATE_FILE_PATH);
-        if (stats.size > 10) {
-          await fs.promises.copyFile(STATE_FILE_PATH, STATE_BAK_PATH);
-        }
-      } catch {}
-    }
-
-    // 3. Atomically rename temp file to STATE_FILE_PATH
-    await fs.promises.rename(tmpPath, STATE_FILE_PATH);
-    lastFileMtime = Date.now();
-  } catch (err) {
-    console.error('Erro ao gravar store_state.json:', err);
-  } finally {
-    isWritingState = false;
-    if (hasPendingWrite) {
-      setTimeout(() => {
-        saveStoreStateToDisk();
-      }, 50);
-    }
-  }
-}
+// Load default tenant on startup
+getTenantContext('default');
+loadTenantsRegistry();
 
 async function startServer() {
   const app = express();
@@ -263,30 +43,212 @@ async function startServer() {
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-  // API Endpoint to get the global store state
+  // Helper to resolve current tenant context from request
+  const getReqTenant = (req: express.Request): TenantRuntimeContext => {
+    const slug = resolveRequestTenantSlug(req);
+    const ctx = getTenantContext(slug);
+    loadTenantStateFromDisk(ctx);
+    return ctx;
+  };
+
+  // ==========================================
+  // MULTI-TENANT SAAS MANAGEMENT ENDPOINTS
+  // ==========================================
+  app.get('/api/tenants', (req, res) => {
+    try {
+      const data = getAllTenantsWithStats();
+      res.json({
+        success: true,
+        ...data,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Erro ao listar empresas.' });
+    }
+  });
+
+  app.get('/api/tenants/public-list', (req, res) => {
+    try {
+      const registry = loadTenantsRegistry();
+      const publicList = registry.map((t) => {
+        const ctx = getTenantContext(t.slug);
+        loadTenantStateFromDisk(ctx);
+        return {
+          slug: t.slug,
+          nome: ctx.storeState?.settings?.nomeLoja || t.nome,
+          ativo: t.ativo,
+          isDefault: Boolean(t.isDefault || t.slug === 'default'),
+        };
+      });
+      res.json({ success: true, tenants: publicList });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: 'Erro ao consultar lojas.' });
+    }
+  });
+
+  app.post('/api/tenants', async (req, res) => {
+    try {
+      const result = await createNewTenantStore(req.body || {});
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+      const data = getAllTenantsWithStats();
+      return res.json({
+        success: true,
+        tenant: result.tenant,
+        ...data,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Erro ao criar nova empresa.' });
+    }
+  });
+
+  app.put('/api/tenants/:slug', async (req, res) => {
+    try {
+      const targetSlug = sanitizeTenantSlug(req.params.slug);
+      const updates = req.body || {};
+      const registry = loadTenantsRegistry();
+      const idx = registry.findIndex((t) => t.slug === targetSlug);
+      if (idx < 0) {
+        return res.status(404).json({ success: false, error: 'Empresa não encontrada.' });
+      }
+
+      const current = registry[idx];
+      const updatedItem = {
+        ...current,
+        nome: updates.nome !== undefined ? String(updates.nome).trim() : current.nome,
+        responsavel: updates.responsavel !== undefined ? String(updates.responsavel).trim() : current.responsavel,
+        whatsappContato: updates.whatsappContato !== undefined ? String(updates.whatsappContato).trim() : current.whatsappContato,
+        documento: updates.documento !== undefined ? String(updates.documento).trim() : current.documento,
+        plano: updates.plano !== undefined ? updates.plano : current.plano,
+        valorMensalidade: updates.valorMensalidade !== undefined ? Number(updates.valorMensalidade) || 0 : current.valorMensalidade,
+        vencimento: updates.vencimento !== undefined ? String(updates.vencimento).trim() : current.vencimento,
+        ativo: targetSlug === 'default' ? true : (updates.ativo !== undefined ? Boolean(updates.ativo) : current.ativo),
+        observacoes: updates.observacoes !== undefined ? String(updates.observacoes).trim() : current.observacoes,
+      };
+
+      registry[idx] = updatedItem;
+      saveTenantsRegistry(registry);
+
+      // Sync store name into tenant settings if changed
+      if (updates.nome) {
+        const ctx = getTenantContext(targetSlug);
+        loadTenantStateFromDisk(ctx);
+        if (ctx.storeState && ctx.storeState.settings) {
+          ctx.storeState.settings.nomeLoja = String(updates.nome).trim();
+          ctx.lastUpdated = Date.now();
+          await saveTenantStateToDisk(ctx);
+        }
+      }
+
+      const data = getAllTenantsWithStats();
+      return res.json({
+        success: true,
+        tenant: updatedItem,
+        ...data,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Erro ao atualizar empresa.' });
+    }
+  });
+
+  app.post('/api/tenants/:slug/toggle-status', (req, res) => {
+    try {
+      const targetSlug = sanitizeTenantSlug(req.params.slug);
+      if (targetSlug === 'default') {
+        return res.status(400).json({ success: false, error: 'A loja principal não pode ser suspensa.' });
+      }
+      const registry = loadTenantsRegistry();
+      const idx = registry.findIndex((t) => t.slug === targetSlug);
+      if (idx < 0) {
+        return res.status(404).json({ success: false, error: 'Empresa não encontrada.' });
+      }
+
+      const nextStatus = req.body?.ativo !== undefined ? Boolean(req.body.ativo) : !registry[idx].ativo;
+      registry[idx].ativo = nextStatus;
+      saveTenantsRegistry(registry);
+
+      const data = getAllTenantsWithStats();
+      return res.json({
+        success: true,
+        tenant: registry[idx],
+        ...data,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Erro ao alterar status da empresa.' });
+    }
+  });
+
+  app.delete('/api/tenants/:slug', async (req, res) => {
+    try {
+      const targetSlug = sanitizeTenantSlug(req.params.slug);
+      if (targetSlug === 'default') {
+        return res.status(400).json({ success: false, error: 'A loja principal (Matriz) não pode ser excluída.' });
+      }
+
+      const registry = loadTenantsRegistry();
+      const exists = registry.some((t) => t.slug === targetSlug);
+      if (!exists) {
+        return res.status(404).json({ success: false, error: 'Empresa não encontrada.' });
+      }
+
+      const ctx = getTenantContext(targetSlug);
+      await disconnectTenantWhatsAppSession(ctx);
+
+      const tenantFolder = path.join(TENANTS_DIR, targetSlug);
+      if (fs.existsSync(tenantFolder)) {
+        try {
+          fs.rmSync(tenantFolder, { recursive: true, force: true });
+        } catch {}
+      }
+
+      const updatedRegistry = registry.filter((t) => t.slug !== targetSlug);
+      saveTenantsRegistry(updatedRegistry);
+
+      const data = getAllTenantsWithStats();
+      return res.json({
+        success: true,
+        ...data,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Erro ao excluir empresa.' });
+    }
+  });
+
+  // ==========================================
+  // STORE STATE & SETTINGS ENDPOINTS (PER TENANT)
+  // ==========================================
   app.get('/api/store/state', (req, res) => {
-    loadStoreStateFromDisk();
+    const ctx = getReqTenant(req);
+    const blockCheck = isTenantBlocked(ctx.slug);
     res.json({
       success: true,
-      hasData: !!storeState,
-      state: storeState || null,
-      updatedAt: lastUpdated,
+      tenantSlug: ctx.slug,
+      tenantBlocked: blockCheck.blocked,
+      tenantInfo: blockCheck.tenant || null,
+      hasData: !!ctx.storeState,
+      state: ctx.storeState || null,
+      updatedAt: ctx.lastUpdated,
     });
   });
 
-  // API Endpoint to get settings specifically
   app.get('/api/store/settings', (req, res) => {
-    loadStoreStateFromDisk();
+    const ctx = getReqTenant(req);
     res.json({
       success: true,
-      settings: storeState?.settings || null,
-      updatedAt: lastUpdated,
+      tenantSlug: ctx.slug,
+      settings: ctx.storeState?.settings || null,
+      updatedAt: ctx.lastUpdated,
     });
   });
 
-  // API Endpoint to update and persist the global store state
   app.post('/api/store/state', async (req, res) => {
     try {
+      const ctx = getReqTenant(req);
+      const blockCheck = isTenantBlocked(ctx.slug);
+      if (blockCheck.blocked) {
+        return res.status(403).json({ success: false, tenantBlocked: true, error: 'Esta empresa está temporariamente suspensa.' });
+      }
+
       const incoming = req.body || {};
       const { state: incomingState } = incoming;
 
@@ -294,52 +256,50 @@ async function startServer() {
         return res.status(400).json({ success: false, error: 'Dados inválidos.' });
       }
 
-      if (!storeState) {
-        storeState = {};
+      if (!ctx.storeState) {
+        ctx.storeState = {};
       }
 
       if (incomingState.settings) {
-        storeState.settings = { ...(storeState.settings || {}), ...incomingState.settings };
+        ctx.storeState.settings = { ...(ctx.storeState.settings || {}), ...incomingState.settings };
       }
       if (Array.isArray(incomingState.categories)) {
-        storeState.categories = incomingState.categories;
+        ctx.storeState.categories = incomingState.categories;
       }
       if (Array.isArray(incomingState.ingredients)) {
-        storeState.ingredients = incomingState.ingredients;
+        ctx.storeState.ingredients = incomingState.ingredients;
       }
       if (Array.isArray(incomingState.complementGroups)) {
-        storeState.complementGroups = incomingState.complementGroups;
+        ctx.storeState.complementGroups = incomingState.complementGroups;
       }
       if (Array.isArray(incomingState.products)) {
-        storeState.products = incomingState.products;
+        ctx.storeState.products = incomingState.products;
       }
       if (Array.isArray(incomingState.orders)) {
-        const existingOrders = Array.isArray(storeState.orders) ? storeState.orders : [];
+        const existingOrders = Array.isArray(ctx.storeState.orders) ? ctx.storeState.orders : [];
         const incomingOrders = incomingState.orders;
         const incomingIds = new Set(incomingOrders.map((o: any) => o.id));
 
-        // Start with incoming orders
         const mergedOrders = [...incomingOrders];
-
-        // Ensure we NEVER lose existing orders that are absent in incomingState due to client-side race conditions
         for (const existOrder of existingOrders) {
           if (existOrder && existOrder.id && !incomingIds.has(existOrder.id)) {
             mergedOrders.push(existOrder);
           }
         }
-        storeState.orders = mergedOrders;
+        ctx.storeState.orders = mergedOrders;
       }
       if (Array.isArray(incomingState.users)) {
-        storeState.users = incomingState.users;
+        ctx.storeState.users = incomingState.users;
       }
 
-      lastUpdated = Date.now();
-      await saveStoreStateToDisk();
+      ctx.lastUpdated = Date.now();
+      await saveTenantStateToDisk(ctx);
 
       return res.json({
         success: true,
-        updatedAt: lastUpdated,
-        state: storeState,
+        tenantSlug: ctx.slug,
+        updatedAt: ctx.lastUpdated,
+        state: ctx.storeState,
       });
     } catch (error: any) {
       console.error('Erro ao salvar estado do servidor:', error);
@@ -350,49 +310,47 @@ async function startServer() {
   // Dedicated API Endpoint to atomically create or update an order with immediate disk write
   app.post('/api/orders', async (req, res) => {
     try {
+      const ctx = getReqTenant(req);
       const { order } = req.body || {};
       if (!order || typeof order !== 'object' || !order.id) {
         return res.status(400).json({ success: false, error: 'Pedido inválido.' });
       }
 
-      loadStoreStateFromDisk();
-      if (!storeState) storeState = {};
-      if (!Array.isArray(storeState.orders)) storeState.orders = [];
+      if (!ctx.storeState) ctx.storeState = {};
+      if (!Array.isArray(ctx.storeState.orders)) ctx.storeState.orders = [];
 
-      const existingIndex = storeState.orders.findIndex((o: any) => o.id === order.id);
+      const existingIndex = ctx.storeState.orders.findIndex((o: any) => o.id === order.id);
       if (existingIndex >= 0) {
-        storeState.orders[existingIndex] = {
-          ...storeState.orders[existingIndex],
+        ctx.storeState.orders[existingIndex] = {
+          ...ctx.storeState.orders[existingIndex],
           ...order,
           dataAtualizacao: order.dataAtualizacao || new Date().toLocaleString('pt-BR'),
         };
       } else {
-        // Prepend new order
-        storeState.orders.unshift(order);
+        ctx.storeState.orders.unshift(order);
       }
 
-      // Automatically keep settings.contadorSenha consistent
       if (order.senha) {
         const numMatch = String(order.senha).match(/\d+/);
         if (numMatch) {
           const orderNum = parseInt(numMatch[0], 10);
-          if (!storeState.settings) storeState.settings = {};
-          if (!storeState.settings.contadorSenha || storeState.settings.contadorSenha <= orderNum) {
-            storeState.settings.contadorSenha = orderNum + 1;
+          if (!ctx.storeState.settings) ctx.storeState.settings = {};
+          if (!ctx.storeState.settings.contadorSenha || ctx.storeState.settings.contadorSenha <= orderNum) {
+            ctx.storeState.settings.contadorSenha = orderNum + 1;
           }
         }
       }
 
-      lastUpdated = Date.now();
-      await saveStoreStateToDisk();
+      ctx.lastUpdated = Date.now();
+      await saveTenantStateToDisk(ctx);
 
-      console.log(`[API /api/orders] Pedido salvo com sucesso: ${order.senha || order.id} (${order.cliente})`);
+      console.log(`[API /api/orders][Tenant: ${ctx.slug}] Pedido salvo: ${order.senha || order.id} (${order.cliente})`);
 
       return res.json({
         success: true,
         order,
-        updatedAt: lastUpdated,
-        orders: storeState.orders,
+        updatedAt: ctx.lastUpdated,
+        orders: ctx.storeState.orders,
       });
     } catch (err: any) {
       console.error('Erro ao salvar pedido atomicamente:', err);
@@ -403,17 +361,17 @@ async function startServer() {
   // Dedicated API Endpoint to explicitly delete an order from disk
   app.delete('/api/orders/:id', async (req, res) => {
     try {
+      const ctx = getReqTenant(req);
       const { id } = req.params;
-      loadStoreStateFromDisk();
-      if (!storeState || !Array.isArray(storeState.orders)) {
+      if (!ctx.storeState || !Array.isArray(ctx.storeState.orders)) {
         return res.json({ success: true });
       }
 
-      storeState.orders = storeState.orders.filter((o: any) => o.id !== id);
-      lastUpdated = Date.now();
-      await saveStoreStateToDisk();
+      ctx.storeState.orders = ctx.storeState.orders.filter((o: any) => o.id !== id);
+      ctx.lastUpdated = Date.now();
+      await saveTenantStateToDisk(ctx);
 
-      return res.json({ success: true, updatedAt: lastUpdated });
+      return res.json({ success: true, updatedAt: ctx.lastUpdated });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: 'Erro ao remover pedido.' });
     }
@@ -422,26 +380,39 @@ async function startServer() {
   // Dedicated API Endpoint to track an order by trackingToken, id, senha, or codigoLocalizador
   app.get('/api/orders/track/:token', (req, res) => {
     try {
-      loadStoreStateFromDisk();
+      const primaryCtx = getReqTenant(req);
       const token = decodeURIComponent(req.params.token || '').trim();
       if (!token) {
         return res.status(400).json({ success: false, error: 'Token não fornecido.' });
       }
 
-      const orders = Array.isArray(storeState?.orders) ? storeState.orders : [];
       const cleanToken = token.replace(/^#/, '');
-
-      const found = orders.find((o: any) => {
+      const matchOrder = (o: any) => {
         if (!o) return false;
         if (o.trackingToken && o.trackingToken === token) return true;
         if (o.id && o.id === token) return true;
         if (o.senha && (o.senha === token || o.senha === `#${cleanToken}`)) return true;
         if (o.codigoLocalizador && o.codigoLocalizador.toUpperCase() === token.toUpperCase()) return true;
         return false;
-      });
+      };
 
-      if (found) {
-        return res.json({ success: true, order: found });
+      const primaryOrders = Array.isArray(primaryCtx.storeState?.orders) ? primaryCtx.storeState.orders : [];
+      const foundPrimary = primaryOrders.find(matchOrder);
+      if (foundPrimary) {
+        return res.json({ success: true, tenantSlug: primaryCtx.slug, order: foundPrimary });
+      }
+
+      // Search across all other tenants in case customer opened tracking link without ?empresa= param
+      const registry = loadTenantsRegistry();
+      for (const item of registry) {
+        if (item.slug === primaryCtx.slug) continue;
+        const tCtx = getTenantContext(item.slug);
+        loadTenantStateFromDisk(tCtx);
+        const tOrders = Array.isArray(tCtx.storeState?.orders) ? tCtx.storeState.orders : [];
+        const foundInTenant = tOrders.find(matchOrder);
+        if (foundInTenant) {
+          return res.json({ success: true, tenantSlug: tCtx.slug, order: foundInTenant });
+        }
       }
 
       return res.status(404).json({ success: false, error: 'Pedido não encontrado.' });
@@ -453,27 +424,28 @@ async function startServer() {
   // API Endpoint to update settings specifically
   app.post('/api/store/settings', async (req, res) => {
     try {
+      const ctx = getReqTenant(req);
       const { settings: incomingSettings } = req.body || {};
       if (!incomingSettings || typeof incomingSettings !== 'object') {
         return res.status(400).json({ success: false, error: 'Configurações inválidas.' });
       }
 
-      if (!storeState) {
-        storeState = {};
+      if (!ctx.storeState) {
+        ctx.storeState = {};
       }
 
-      storeState.settings = {
-        ...(storeState.settings || {}),
+      ctx.storeState.settings = {
+        ...(ctx.storeState.settings || {}),
         ...incomingSettings,
       };
 
-      lastUpdated = Date.now();
-      await saveStoreStateToDisk();
+      ctx.lastUpdated = Date.now();
+      await saveTenantStateToDisk(ctx);
 
       return res.json({
         success: true,
-        updatedAt: lastUpdated,
-        settings: storeState.settings,
+        updatedAt: ctx.lastUpdated,
+        settings: ctx.storeState.settings,
       });
     } catch (error: any) {
       console.error('Erro ao atualizar configurações no servidor:', error);
@@ -484,39 +456,40 @@ async function startServer() {
   // API Endpoint to reset store state on server
   app.post('/api/store/reset', async (req, res) => {
     try {
+      const ctx = getReqTenant(req);
       const { mode } = req.body || {};
-      if (!storeState) storeState = {};
+      if (!ctx.storeState) ctx.storeState = {};
 
       if (mode === 'orders') {
-        storeState.orders = [];
+        ctx.storeState.orders = [];
       } else if (mode === 'clear_products') {
-        storeState.products = [];
+        ctx.storeState.products = [];
       } else if (mode === 'keep_menu') {
-        storeState.orders = [];
-        if (storeState.settings) {
-          storeState.settings.contadorSenha = 1;
+        ctx.storeState.orders = [];
+        if (ctx.storeState.settings) {
+          ctx.storeState.settings.contadorSenha = 1;
         }
       } else if (mode === 'entire') {
-        storeState = null;
+        ctx.storeState = null;
         try {
-          if (fs.existsSync(STATE_FILE_PATH)) {
-            fs.unlinkSync(STATE_FILE_PATH);
+          if (fs.existsSync(ctx.stateFilePath)) {
+            fs.unlinkSync(ctx.stateFilePath);
           }
-          if (fs.existsSync(STATE_BAK_PATH)) {
-            fs.unlinkSync(STATE_BAK_PATH);
+          if (fs.existsSync(ctx.stateBakPath)) {
+            fs.unlinkSync(ctx.stateBakPath);
           }
         } catch (e) {}
       }
 
-      lastUpdated = Date.now();
-      if (storeState) {
-        await saveStoreStateToDisk();
+      ctx.lastUpdated = Date.now();
+      if (ctx.storeState) {
+        await saveTenantStateToDisk(ctx);
       }
 
       return res.json({
         success: true,
-        updatedAt: lastUpdated,
-        state: storeState,
+        updatedAt: ctx.lastUpdated,
+        state: ctx.storeState,
       });
     } catch (error: any) {
       return res.status(500).json({ success: false, error: 'Erro ao resetar dados.' });
@@ -526,9 +499,9 @@ async function startServer() {
   // API Endpoint to generate Mercado Pago PIX payments securely without browser CORS issues
   const handlePixRequest = async (req: express.Request, res: express.Response) => {
     try {
+      const ctx = getReqTenant(req);
       const { token, accessToken, amount, description, payerName, payerEmail, orderId } = req.body || {};
-      loadStoreStateFromDisk();
-      const serverToken = storeState?.settings?.mercadoPagoToken?.trim() || process.env.MERCADO_PAGO_TOKEN?.trim() || '';
+      const serverToken = ctx.storeState?.settings?.mercadoPagoToken?.trim() || process.env.MERCADO_PAGO_TOKEN?.trim() || '';
       let activeToken = (token || accessToken || '').toString().trim();
       if (!activeToken || activeToken.includes('•••')) {
         activeToken = serverToken;
@@ -539,7 +512,6 @@ async function startServer() {
         return res.status(400).json({ success: false, error: 'Valor do pedido inválido.' });
       }
 
-      // If Mercado Pago token is provided, try to call Mercado Pago API
       if (activeToken && activeToken.length > 10 && !activeToken.includes('•••')) {
         try {
           const mpResponse = await fetch('https://api.mercadopago.com/v1/payments', {
@@ -547,11 +519,11 @@ async function startServer() {
             headers: {
               'Authorization': `Bearer ${activeToken}`,
               'Content-Type': 'application/json',
-              'X-Idempotency-Key': `order-${orderId || Date.now()}-${Date.now()}`,
+              'X-Idempotency-Key': `order-${ctx.slug}-${orderId || Date.now()}-${Date.now()}`,
             },
             body: JSON.stringify({
               transaction_amount: formattedAmount,
-              description: description || 'Pedido FastOrder',
+              description: description || `Pedido ${ctx.storeState?.settings?.nomeLoja || 'FastOrder'}`,
               payment_method_id: 'pix',
               payer: {
                 email: payerEmail || 'cliente@fastorder.com',
@@ -590,7 +562,6 @@ async function startServer() {
         }
       }
 
-      // Fallback valid BCB EMV PIX Copia e Cola Payload when token is missing or MP API fails
       const fallbackPayload = `00020126580014BR.GOV.BCB.PIX0136123e4567-e89b-12d3-a456-4266141740005204000053039865405${formattedAmount.toFixed(2)}5802BR5915FASTORDER6009SAO PAULO62070503***6304`;
 
       return res.json({
@@ -615,26 +586,29 @@ async function startServer() {
   app.post('/api/pix/create', handlePixRequest);
   app.post('/api/mercadopago/create-pix', handlePixRequest);
 
-  // WhatsApp Baileys & Evolution API Endpoints
+  // WhatsApp Baileys Endpoints (Per Tenant)
   app.get('/api/whatsapp/session/status', (req, res) => {
-    if (waConnectionStatus === 'disconnected' && hasSavedWhatsAppSession()) {
-      startWhatsAppSession();
+    const ctx = getReqTenant(req);
+    if (ctx.waConnectionStatus === 'disconnected' && hasSavedTenantWhatsAppSession(ctx)) {
+      startTenantWhatsAppSession(ctx);
     }
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.json({
-      status: waConnectionStatus,
-      qrCode: waQrCode,
-      error: waLastError,
-      hasSavedSession: hasSavedWhatsAppSession(),
+      tenantSlug: ctx.slug,
+      status: ctx.waConnectionStatus,
+      qrCode: ctx.waQrCode,
+      error: ctx.waLastError,
+      hasSavedSession: hasSavedTenantWhatsAppSession(ctx),
     });
   });
 
   app.post('/api/whatsapp/session/connect', async (req, res) => {
     try {
-      if (waConnectionStatus !== 'connected') {
-        await startWhatsAppSession();
+      const ctx = getReqTenant(req);
+      if (ctx.waConnectionStatus !== 'connected') {
+        await startTenantWhatsAppSession(ctx);
       }
-      res.json({ success: true, status: waConnectionStatus });
+      res.json({ success: true, tenantSlug: ctx.slug, status: ctx.waConnectionStatus });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message });
     }
@@ -642,22 +616,9 @@ async function startServer() {
 
   app.post('/api/whatsapp/session/disconnect', async (req, res) => {
     try {
-      if (waSocket) {
-        try {
-          await waSocket.logout();
-        } catch (e) {}
-        try {
-          waSocket.end(undefined);
-        } catch (e) {}
-        waSocket = null;
-      }
-      if (fs.existsSync(authFolder)) {
-        fs.rmSync(authFolder, { recursive: true, force: true });
-      }
-      waConnectionStatus = 'disconnected';
-      waQrCode = '';
-      waLastError = '';
-      res.json({ success: true, status: 'disconnected' });
+      const ctx = getReqTenant(req);
+      await disconnectTenantWhatsAppSession(ctx);
+      res.json({ success: true, tenantSlug: ctx.slug, status: 'disconnected' });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message });
     }
@@ -665,6 +626,7 @@ async function startServer() {
 
   app.post('/api/whatsapp/send', async (req, res) => {
     try {
+      const ctx = getReqTenant(req);
       const { phone, message, messages } = req.body;
 
       const messageList: string[] = Array.isArray(messages) && messages.length > 0
@@ -678,7 +640,6 @@ async function startServer() {
       const combinedMessage = message || messageList.join('\n\n');
 
       let cleanPhone = phone.replace(/\D/g, '');
-      // Remove zeros à esquerda (ex: 013... -> 13...)
       if (cleanPhone.startsWith('0') && (cleanPhone.length === 11 || cleanPhone.length === 12)) {
         cleanPhone = cleanPhone.slice(1);
       } else if (cleanPhone.startsWith('550') && (cleanPhone.length === 13 || cleanPhone.length === 14)) {
@@ -689,22 +650,18 @@ async function startServer() {
         cleanPhone = `55${cleanPhone}`;
       }
 
-      // Se estiver conectando ou desconectado com sessão salva, aguarda brevemente para reatar o socket
-      if ((waConnectionStatus === 'connecting' || (waConnectionStatus === 'disconnected' && hasSavedWhatsAppSession())) && !waSocket) {
-        if (waConnectionStatus === 'disconnected') {
-          startWhatsAppSession();
+      if ((ctx.waConnectionStatus === 'connecting' || (ctx.waConnectionStatus === 'disconnected' && hasSavedTenantWhatsAppSession(ctx))) && !ctx.waSocket) {
+        if (ctx.waConnectionStatus === 'disconnected') {
+          startTenantWhatsAppSession(ctx);
         }
         for (let i = 0; i < 6; i++) {
-          if ((waConnectionStatus as string) === 'connected' && waSocket) break;
+          if ((ctx.waConnectionStatus as string) === 'connected' && ctx.waSocket) break;
           await new Promise((r) => setTimeout(r, 500));
         }
       }
 
-      // 1. Send via direct Baileys QR Code connection if connected
-      if (waConnectionStatus === 'connected' && waSocket) {
+      if (ctx.waConnectionStatus === 'connected' && ctx.waSocket) {
         try {
-          // Normaliza variações de 8 e 9 dígitos para o padrão brasileiro
-          // Ex: 5513996188674 (com 9) vs 551396188674 (sem 9)
           const targetJids: string[] = [];
 
           if (cleanPhone.startsWith('55') && (cleanPhone.length === 12 || cleanPhone.length === 13)) {
@@ -712,11 +669,9 @@ async function startServer() {
             const rest = cleanPhone.slice(4);
 
             if (cleanPhone.length === 13 && rest.startsWith('9')) {
-              // 13 dígitos: 55 + DDD + 9XXXX-XXXX
               targetJids.push(`${cleanPhone}@s.whatsapp.net`);
               targetJids.push(`55${ddd}${rest.slice(1)}@s.whatsapp.net`);
             } else if (cleanPhone.length === 12) {
-              // 12 dígitos: 55 + DDD + XXXX-XXXX
               targetJids.push(`${cleanPhone}@s.whatsapp.net`);
               targetJids.push(`55${ddd}9${rest}@s.whatsapp.net`);
             } else {
@@ -726,11 +681,10 @@ async function startServer() {
             targetJids.push(`${cleanPhone}@s.whatsapp.net`);
           }
 
-          // Se onWhatsApp estiver disponível no socket, verifica qual JID está registrado
           let resolvedJid = targetJids[0];
           try {
-            if (typeof waSocket.onWhatsApp === 'function') {
-              const checkResults = await waSocket.onWhatsApp(...targetJids);
+            if (typeof ctx.waSocket.onWhatsApp === 'function') {
+              const checkResults = await ctx.waSocket.onWhatsApp(...targetJids);
               const valid = checkResults?.find((r: any) => r?.exists && r?.jid);
               if (valid?.jid) {
                 resolvedJid = valid.jid;
@@ -740,14 +694,14 @@ async function startServer() {
             console.warn('Aviso ao validar onWhatsApp:', checkErr);
           }
 
-          console.log(`Enviando WhatsApp direto para: ${resolvedJid} (${messageList.length} mensagem(ns), original: ${phone})`);
+          console.log(`[Tenant ${ctx.slug}] Enviando WhatsApp direto para: ${resolvedJid}`);
 
           let sent = false;
           let sendError: any = null;
 
           try {
             for (let i = 0; i < messageList.length; i++) {
-              await waSocket.sendMessage(resolvedJid, { text: messageList[i] });
+              await ctx.waSocket.sendMessage(resolvedJid, { text: messageList[i] });
               if (i < messageList.length - 1) {
                 await new Promise((r) => setTimeout(r, 600));
               }
@@ -755,17 +709,14 @@ async function startServer() {
             sent = true;
           } catch (firstErr: any) {
             sendError = firstErr;
-            console.warn(`Tentativa de envio para ${resolvedJid} falhou:`, firstErr?.message);
           }
 
-          // Se falhou e existe variação de JID (ex: sem o 9º dígito), tenta o alternativo
           if (!sent) {
             for (const altJid of targetJids) {
               if (altJid === resolvedJid) continue;
               try {
-                console.log(`Tentando envio alternativo para JID: ${altJid}`);
                 for (let i = 0; i < messageList.length; i++) {
-                  await waSocket.sendMessage(altJid, { text: messageList[i] });
+                  await ctx.waSocket.sendMessage(altJid, { text: messageList[i] });
                   if (i < messageList.length - 1) {
                     await new Promise((r) => setTimeout(r, 600));
                   }
@@ -775,7 +726,6 @@ async function startServer() {
                 break;
               } catch (altErr: any) {
                 sendError = altErr;
-                console.warn(`Tentativa alternativa para ${altJid} falhou:`, altErr?.message);
               }
             }
           }
@@ -786,7 +736,6 @@ async function startServer() {
             throw sendError || new Error('Não foi possível entregar a mensagem no WhatsApp.');
           }
         } catch (baileysErr: any) {
-          console.warn('Erro enviando via Conexão Direta WhatsApp:', baileysErr?.message || baileysErr);
           return res.json({
             success: false,
             error: `Falha no envio direto: ${baileysErr?.message || 'Erro no WhatsApp'}`,
@@ -795,7 +744,6 @@ async function startServer() {
         }
       }
 
-      // 2. Se não estiver conectado, retorna com link wa.me para fallback
       return res.json({
         success: true,
         method: 'wame',
@@ -810,10 +758,10 @@ async function startServer() {
   // API Endpoint to check Mercado Pago payment status
   app.post('/api/pix/status', async (req, res) => {
     try {
+      const ctx = getReqTenant(req);
       const { token, paymentId } = req.body;
 
-      loadStoreStateFromDisk();
-      const serverToken = storeState?.settings?.mercadoPagoToken?.trim() || process.env.MERCADO_PAGO_TOKEN?.trim() || '';
+      const serverToken = ctx.storeState?.settings?.mercadoPagoToken?.trim() || process.env.MERCADO_PAGO_TOKEN?.trim() || '';
       let activeToken = (token || '').toString().trim();
       if (!activeToken || activeToken.includes('•••')) {
         activeToken = serverToken;
@@ -836,7 +784,7 @@ async function startServer() {
       const data = await mpResponse.json();
       return res.json({
         id: data.id,
-        status: data.status, // 'approved', 'pending', 'rejected', etc.
+        status: data.status,
         status_detail: data.status_detail,
       });
     } catch (error: any) {
@@ -847,9 +795,7 @@ async function startServer() {
   // ==========================================
   // IFOOD MARKETPLACE INTEGRATION ENDPOINTS
   // ==========================================
-
-  // Helper function to process iFood orders and sync with storeState
-  async function syncIfoodOrdersInternal(settings: any) {
+  async function syncIfoodOrdersInternal(ctx: TenantRuntimeContext, settings: any) {
     if (!settings || !settings.ativo || !settings.clientId || !settings.clientSecret) {
       return { success: false, message: 'iFood não configurado ou inativo.' };
     }
@@ -860,9 +806,9 @@ async function startServer() {
         return { success: true, newOrdersCount: 0, processedEventsCount: 0 };
       }
 
-      loadStoreStateFromDisk();
-      if (!storeState) storeState = {};
-      if (!Array.isArray(storeState.orders)) storeState.orders = [];
+      loadTenantStateFromDisk(ctx);
+      if (!ctx.storeState) ctx.storeState = {};
+      if (!Array.isArray(ctx.storeState.orders)) ctx.storeState.orders = [];
 
       let newOrdersCount = 0;
       const acknowledgedIds: string[] = [];
@@ -871,16 +817,16 @@ async function startServer() {
         try {
           if (!ev || !ev.id) continue;
           acknowledgedIds.push(ev.id);
-          const orderCode = ev.code; // PLACED, CONFIRMED, DISPATCHED, DELIVERED, CANCELLED
+          const orderCode = ev.code;
           const orderId = ev.orderId;
 
           if (orderCode === 'PLACED') {
-            const existing = storeState.orders.find(
+            const existing = ctx.storeState.orders.find(
               (o: any) => o.ifoodOrderId === orderId || o.id === `ifood-${orderId}`
             );
             if (!existing) {
               const fullDetails = await getIfoodOrderDetails(settings, orderId);
-              const mappedOrder = mapIfoodOrderToAppOrder(fullDetails);
+              const mappedOrder = mapIfoodOrderToAppOrder(fullDetails, ctx.storeState.products);
 
               if (settings.autoConfirmarPedidos) {
                 try {
@@ -891,38 +837,38 @@ async function startServer() {
                 }
               }
 
-              storeState.orders.unshift(mappedOrder);
+              ctx.storeState.orders.unshift(mappedOrder);
               newOrdersCount++;
             }
           } else if (orderCode === 'CONFIRMED') {
-            const idx = storeState.orders.findIndex(
+            const idx = ctx.storeState.orders.findIndex(
               (o: any) => o.ifoodOrderId === orderId || o.id === `ifood-${orderId}`
             );
-            if (idx >= 0 && (storeState.orders[idx].status === 'Aguardando Pagamento' || storeState.orders[idx].status === 'Pago')) {
-              storeState.orders[idx].status = 'Preparando';
+            if (idx >= 0 && (ctx.storeState.orders[idx].status === 'Aguardando Pagamento' || ctx.storeState.orders[idx].status === 'Pago')) {
+              ctx.storeState.orders[idx].status = 'Preparando';
             }
           } else if (orderCode === 'DISPATCHED') {
-            const idx = storeState.orders.findIndex(
+            const idx = ctx.storeState.orders.findIndex(
               (o: any) => o.ifoodOrderId === orderId || o.id === `ifood-${orderId}`
             );
             if (idx >= 0) {
-              storeState.orders[idx].status = 'Saiu para Entrega';
-              storeState.orders[idx].saiuParaEntrega = true;
+              ctx.storeState.orders[idx].status = 'Saiu para Entrega';
+              ctx.storeState.orders[idx].saiuParaEntrega = true;
             }
           } else if (orderCode === 'DELIVERED') {
-            const idx = storeState.orders.findIndex(
+            const idx = ctx.storeState.orders.findIndex(
               (o: any) => o.ifoodOrderId === orderId || o.id === `ifood-${orderId}`
             );
             if (idx >= 0) {
-              storeState.orders[idx].status = 'Entregue';
+              ctx.storeState.orders[idx].status = 'Entregue';
             }
           } else if (orderCode === 'CANCELLED') {
-            const idx = storeState.orders.findIndex(
+            const idx = ctx.storeState.orders.findIndex(
               (o: any) => o.ifoodOrderId === orderId || o.id === `ifood-${orderId}`
             );
             if (idx >= 0) {
-              storeState.orders[idx].status = 'Cancelado';
-              storeState.orders[idx].motivoCancelamento = 'Cancelado pelo iFood';
+              ctx.storeState.orders[idx].status = 'Cancelado';
+              ctx.storeState.orders[idx].motivoCancelamento = 'Cancelado pelo iFood';
             }
           }
         } catch (itemErr) {
@@ -935,8 +881,8 @@ async function startServer() {
       }
 
       if (newOrdersCount > 0) {
-        lastUpdated = Date.now();
-        await saveStoreStateToDisk();
+        ctx.lastUpdated = Date.now();
+        await saveTenantStateToDisk(ctx);
       }
 
       return {
@@ -950,28 +896,27 @@ async function startServer() {
     }
   }
 
-  // 1. Test Connection
   app.post('/api/ifood/test-connection', async (req, res) => {
     try {
+      const ctx = getReqTenant(req);
       const incoming = req.body || {};
       const settings = {
-        ...(storeState?.settings?.ifood || {}),
+        ...(ctx.storeState?.settings?.ifood || {}),
         ...incoming,
       };
       const result = await testIfoodConnection(settings);
 
-      // Update merchant status in settings if connected
-      if (result.success && storeState && storeState.settings) {
-        storeState.settings.ifood = {
-          ...(storeState.settings.ifood || {}),
+      if (result.success && ctx.storeState && ctx.storeState.settings) {
+        ctx.storeState.settings.ifood = {
+          ...(ctx.storeState.settings.ifood || {}),
           ...settings,
           statusConexao: 'conectado',
-          merchantNome: result.merchantNome || storeState.settings.ifood?.merchantNome,
+          merchantNome: result.merchantNome || ctx.storeState.settings.ifood?.merchantNome,
           merchantId: result.merchantId || settings.merchantId,
           mensagemErro: undefined,
         };
-        lastUpdated = Date.now();
-        await saveStoreStateToDisk();
+        ctx.lastUpdated = Date.now();
+        await saveTenantStateToDisk(ctx);
       }
 
       return res.json(result);
@@ -980,29 +925,28 @@ async function startServer() {
     }
   });
 
-  // 2. Manual Polling / Sync Orders
   app.post('/api/ifood/sync', async (req, res) => {
     try {
-      const settings = storeState?.settings?.ifood;
+      const ctx = getReqTenant(req);
+      const settings = ctx.storeState?.settings?.ifood;
       if (!settings || !settings.ativo) {
         return res.status(400).json({ success: false, message: 'Integração com iFood não está ativa nas configurações.' });
       }
-      const syncResult = await syncIfoodOrdersInternal(settings);
+      const syncResult = await syncIfoodOrdersInternal(ctx, settings);
       return res.json(syncResult);
     } catch (error: any) {
       return res.status(500).json({ success: false, message: error?.message || 'Erro ao sincronizar com iFood' });
     }
   });
 
-  // 3. Confirm Order in iFood
   app.post('/api/ifood/orders/:id/confirm', async (req, res) => {
     try {
+      const ctx = getReqTenant(req);
       const { id } = req.params;
-      loadStoreStateFromDisk();
-      const order = (storeState?.orders || []).find((o: any) => o.id === id || o.ifoodOrderId === id);
+      const order = (ctx.storeState?.orders || []).find((o: any) => o.id === id || o.ifoodOrderId === id);
       if (!order) return res.status(404).json({ success: false, error: 'Pedido não encontrado.' });
 
-      const settings = storeState?.settings?.ifood;
+      const settings = ctx.storeState?.settings?.ifood;
       if (settings?.ativo && settings.clientId && order.ifoodOrderId) {
         try {
           await confirmIfoodOrder(settings, order.ifoodOrderId);
@@ -1013,8 +957,8 @@ async function startServer() {
 
       order.status = 'Preparando';
       order.dataAtualizacao = new Date().toLocaleString('pt-BR');
-      lastUpdated = Date.now();
-      await saveStoreStateToDisk();
+      ctx.lastUpdated = Date.now();
+      await saveTenantStateToDisk(ctx);
 
       return res.json({ success: true, order });
     } catch (error: any) {
@@ -1022,15 +966,14 @@ async function startServer() {
     }
   });
 
-  // 4. Dispatch Order in iFood
   app.post('/api/ifood/orders/:id/dispatch', async (req, res) => {
     try {
+      const ctx = getReqTenant(req);
       const { id } = req.params;
-      loadStoreStateFromDisk();
-      const order = (storeState?.orders || []).find((o: any) => o.id === id || o.ifoodOrderId === id);
+      const order = (ctx.storeState?.orders || []).find((o: any) => o.id === id || o.ifoodOrderId === id);
       if (!order) return res.status(404).json({ success: false, error: 'Pedido não encontrado.' });
 
-      const settings = storeState?.settings?.ifood;
+      const settings = ctx.storeState?.settings?.ifood;
       if (settings?.ativo && settings.clientId && order.ifoodOrderId) {
         try {
           await dispatchIfoodOrder(settings, order.ifoodOrderId);
@@ -1042,8 +985,8 @@ async function startServer() {
       order.status = 'Saiu para Entrega';
       order.saiuParaEntrega = true;
       order.dataAtualizacao = new Date().toLocaleString('pt-BR');
-      lastUpdated = Date.now();
-      await saveStoreStateToDisk();
+      ctx.lastUpdated = Date.now();
+      await saveTenantStateToDisk(ctx);
 
       return res.json({ success: true, order });
     } catch (error: any) {
@@ -1051,16 +994,15 @@ async function startServer() {
     }
   });
 
-  // 5. Cancel Order in iFood
   app.post('/api/ifood/orders/:id/cancel', async (req, res) => {
     try {
+      const ctx = getReqTenant(req);
       const { id } = req.params;
       const { reason, cancellationCode } = req.body || {};
-      loadStoreStateFromDisk();
-      const order = (storeState?.orders || []).find((o: any) => o.id === id || o.ifoodOrderId === id);
+      const order = (ctx.storeState?.orders || []).find((o: any) => o.id === id || o.ifoodOrderId === id);
       if (!order) return res.status(404).json({ success: false, error: 'Pedido não encontrado.' });
 
-      const settings = storeState?.settings?.ifood;
+      const settings = ctx.storeState?.settings?.ifood;
       if (settings?.ativo && settings.clientId && order.ifoodOrderId) {
         try {
           await cancelIfoodOrder(settings, order.ifoodOrderId, reason || 'PROBLEMAS OPERACIONAIS', cancellationCode || '501');
@@ -1072,8 +1014,8 @@ async function startServer() {
       order.status = 'Cancelado';
       order.motivoCancelamento = reason || 'Cancelado pelo operador via iFood';
       order.dataAtualizacao = new Date().toLocaleString('pt-BR');
-      lastUpdated = Date.now();
-      await saveStoreStateToDisk();
+      ctx.lastUpdated = Date.now();
+      await saveTenantStateToDisk(ctx);
 
       return res.json({ success: true, order });
     } catch (error: any) {
@@ -1081,21 +1023,20 @@ async function startServer() {
     }
   });
 
-  // 6. Simulate Realistic iFood Order (Sandbox / Testing)
   app.post('/api/ifood/simulate-order', async (req, res) => {
     try {
-      loadStoreStateFromDisk();
-      if (!storeState) storeState = {};
-      if (!Array.isArray(storeState.orders)) storeState.orders = [];
+      const ctx = getReqTenant(req);
+      if (!ctx.storeState) ctx.storeState = {};
+      if (!Array.isArray(ctx.storeState.orders)) ctx.storeState.orders = [];
 
-      const lojaLat = storeState.settings?.lojaLat;
-      const lojaLon = storeState.settings?.lojaLon;
+      const lojaLat = ctx.storeState.settings?.lojaLat;
+      const lojaLon = ctx.storeState.settings?.lojaLon;
 
-      const simOrder = createSimulatedIfoodOrder(lojaLat, lojaLon);
-      storeState.orders.unshift(simOrder);
+      const simOrder = createSimulatedIfoodOrder(lojaLat, lojaLon, ctx.storeState.products);
+      ctx.storeState.orders.unshift(simOrder);
 
-      lastUpdated = Date.now();
-      await saveStoreStateToDisk();
+      ctx.lastUpdated = Date.now();
+      await saveTenantStateToDisk(ctx);
 
       return res.json({
         success: true,
@@ -1107,17 +1048,21 @@ async function startServer() {
     }
   });
 
-  // Background worker for periodic iFood polling (every 30 seconds)
+  // Background worker for periodic iFood polling across all active tenants (every 30 seconds)
   let isPollingIfood = false;
   setInterval(async () => {
     try {
       if (isPollingIfood) return;
-      const ifoodSettings = storeState?.settings?.ifood;
-      if (!ifoodSettings || !ifoodSettings.ativo || !ifoodSettings.clientId || !ifoodSettings.clientSecret) {
-        return;
-      }
       isPollingIfood = true;
-      await syncIfoodOrdersInternal(ifoodSettings);
+      const registry = loadTenantsRegistry();
+      for (const item of registry) {
+        if (!item.ativo) continue;
+        const ctx = getTenantContext(item.slug);
+        const ifoodSettings = ctx.storeState?.settings?.ifood;
+        if (ifoodSettings && ifoodSettings.ativo && ifoodSettings.clientId && ifoodSettings.clientSecret) {
+          await syncIfoodOrdersInternal(ctx, ifoodSettings);
+        }
+      }
     } catch (e: any) {
       // Quiet background log
     } finally {
@@ -1685,10 +1630,15 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server running on http://0.0.0.0:${PORT}`);
-    if (hasSavedWhatsAppSession()) {
-      console.log('Sessão salva do WhatsApp encontrada no disco. Iniciando conexão automática...');
-      startWhatsAppSession();
+    console.log(`Server running on http://0.0.0.0:${PORT} (Multi-Tenant SaaS Engine Active)`);
+    const registry = loadTenantsRegistry();
+    for (const item of registry) {
+      if (!item.ativo) continue;
+      const ctx = getTenantContext(item.slug);
+      if (hasSavedTenantWhatsAppSession(ctx)) {
+        console.log(`[Tenant: ${item.slug}] Sessão salva do WhatsApp encontrada. Iniciando conexão automática...`);
+        startTenantWhatsAppSession(ctx);
+      }
     }
   });
 }

@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Order, OrderStatus, PaymentMethod, Product, Category, OrderItem, SelectedComplement, ComplementGroup, Ingredient } from '../types';
+import { Order, OrderStatus, PaymentMethod, Product, Category, OrderItem, SelectedComplement, ComplementGroup, Ingredient, ProductChannel } from '../types';
 import { printOrderReceipt } from '../utils/printer';
 import { isOrderInCurrentShift, parseOrderDate } from './OrdersView';
 import { isScheduledOrderDueForPrep, getOrderDelayMinutes, isOrderFullyPaid } from '../utils/orderUtils';
 import { getAvailableProductsForCurrentShift, getCurrentShiftStatus } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { getDeliveryRadiusInfo } from '../utils/addressUtils';
-import { formatProductDisplayPrice } from '../utils/productPriceUtils';
+import { formatProductDisplayPrice, getProductChannelPrice, isProductActiveInChannel } from '../utils/productPriceUtils';
 import {
   Store,
   Bell,
@@ -175,22 +175,25 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     return new Set(activeCategories.map((c) => c.id));
   }, [activeCategories]);
 
+  // Draft Manual Orders State
+  const [drafts, setDrafts] = useState<DraftOrder[]>([]);
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const activeDraft = drafts.find((d) => d.id === activeDraftId) || null;
+  const activeDraftChannel: ProductChannel = activeDraft?.tipoPedido === 'delivery' ? 'delivery' : 'balcao';
+
   const pdvProducts = useMemo(() => {
     if (pdvMenuMode === 'especial') {
       const { availableProducts } = getAvailableProductsForCurrentShift(
         products,
         settings.turno,
         new Date(),
-        categories
+        categories,
+        activeDraftChannel
       );
-      return availableProducts.filter((p) => activeCategoryIds.has(p.categoriaId));
+      return availableProducts.filter((p) => activeCategoryIds.has(p.categoriaId) && isProductActiveInChannel(p, activeDraftChannel));
     }
-    return products.filter((p) => activeCategoryIds.has(p.categoriaId));
-  }, [products, settings.turno, pdvMenuMode, categories, activeCategoryIds]);
-
-  // Draft Manual Orders State
-  const [drafts, setDrafts] = useState<DraftOrder[]>([]);
-  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+    return products.filter((p) => activeCategoryIds.has(p.categoriaId) && isProductActiveInChannel(p, activeDraftChannel));
+  }, [products, settings.turno, pdvMenuMode, categories, activeCategoryIds, activeDraftChannel]);
 
   // Search & Filter for Draft Menu
   const [menuSearchTerm, setMenuSearchTerm] = useState<string>('');
@@ -220,25 +223,27 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
   const eligibleSecondHalves = useMemo(() => {
     if (!customizingProduct) return [];
-    const eligible = getEligibleHalfProducts(customizingProduct, pdvProducts);
+    const eligible = getEligibleHalfProducts(customizingProduct, pdvProducts, activeDraftChannel);
     if (!secondHalfSearch.trim()) return eligible;
     const term = secondHalfSearch.toLowerCase();
     return eligible.filter(
       (p) => p.nome.toLowerCase().includes(term) || p.descricao.toLowerCase().includes(term)
     );
-  }, [customizingProduct, pdvProducts, secondHalfSearch]);
+  }, [customizingProduct, pdvProducts, secondHalfSearch, activeDraftChannel]);
 
   const calculatedMeiaMeiaUnitPrice = useMemo(() => {
     if (!customizingProduct) return 0;
+    const p1 = getProductChannelPrice(customizingProduct, activeDraftChannel);
     if (isMeiaMeiaMode && secondHalfProduct) {
+      const p2 = getProductChannelPrice(secondHalfProduct, activeDraftChannel);
       return calculateMeiaMeiaPrice(
-        customizingProduct.preco,
-        secondHalfProduct.preco,
+        p1,
+        p2,
         settings.regraCalculoMeiaMeia ?? 'maior_valor'
       );
     }
-    return customizingProduct.preco;
-  }, [customizingProduct, isMeiaMeiaMode, secondHalfProduct, settings.regraCalculoMeiaMeia]);
+    return p1;
+  }, [customizingProduct, isMeiaMeiaMode, secondHalfProduct, settings.regraCalculoMeiaMeia, activeDraftChannel]);
 
   // Selected Order in PDV view
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
@@ -423,8 +428,6 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   };
 
   // --- DRAFT MANUAL ORDER HANDLERS ---
-  const activeDraft = drafts.find((d) => d.id === activeDraftId) || null;
-
   const handleCreateNewDraft = () => {
     const nextNum = (drafts.length > 0 ? Math.max(...drafts.map((d) => d.draftNumber)) : 0) + 1;
     const newDraft: DraftOrder = {
@@ -726,8 +729,9 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
       const newItem: OrderItem = {
         id: 'item-' + Date.now() + '-' + Math.random().toString(36).substring(2, 5),
         produtoId: product.id,
+        codigoPdv: product.codigoPdv,
         nomeProduto: product.nome,
-        precoUnitario: product.preco,
+        precoUnitario: getProductChannelPrice(product, activeDraftChannel),
         quantidade: 1,
         ingredientesRemovidos: [],
         complementosSelecionados: [],
@@ -841,7 +845,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
     const unitPrice = isMeiaMeiaMode && secondHalfProduct
       ? calculatedMeiaMeiaUnitPrice
-      : customizingProduct.preco;
+      : getProductChannelPrice(customizingProduct, activeDraftChannel);
 
     const itemName = isMeiaMeiaMode && secondHalfProduct
       ? formatMeiaMeiaItemName(customizingProduct.nome, secondHalfProduct.nome)
@@ -850,6 +854,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     const newItem: OrderItem = {
       id: 'item-' + Date.now() + '-' + Math.random().toString(36).substring(2, 5),
       produtoId: customizingProduct.id,
+      codigoPdv: customizingProduct.codigoPdv,
       nomeProduto: itemName,
       precoUnitario: unitPrice,
       quantidade: itemQuantity,
@@ -861,7 +866,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         ? {
             produtoId: customizingProduct.id,
             nome: customizingProduct.nome,
-            precoOriginal: customizingProduct.preco,
+            precoOriginal: getProductChannelPrice(customizingProduct, activeDraftChannel),
             ingredientesRemovidos: removedDefaultIngs,
           }
         : undefined,
@@ -869,7 +874,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         ? {
             produtoId: secondHalfProduct.id,
             nome: secondHalfProduct.nome,
-            precoOriginal: secondHalfProduct.preco,
+            precoOriginal: getProductChannelPrice(secondHalfProduct, activeDraftChannel),
             ingredientesRemovidos: secondHalfRemovedIngs,
           }
         : undefined,
@@ -1829,7 +1834,40 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                       <button
                         key={tipo}
                         type="button"
-                        onClick={() => updateActiveDraft((d) => ({ ...d, tipoPedido: tipo }))}
+                        onClick={() => {
+                          const targetChannel: ProductChannel = tipo === 'delivery' ? 'delivery' : 'balcao';
+                          updateActiveDraft((d) => ({
+                            ...d,
+                            tipoPedido: tipo,
+                            itens: d.itens.map((it) => {
+                              const p1 = products.find((p) => p.id === it.produtoId);
+                              if (!p1) return it;
+                              if (it.isMeiaMeia && it.meia1 && it.meia2) {
+                                const prod1 = products.find((p) => p.id === it.meia1?.produtoId) || p1;
+                                const prod2 = products.find((p) => p.id === it.meia2?.produtoId);
+                                if (prod2) {
+                                  const price1 = getProductChannelPrice(prod1, targetChannel);
+                                  const price2 = getProductChannelPrice(prod2, targetChannel);
+                                  const newUnitPrice = calculateMeiaMeiaPrice(
+                                    price1,
+                                    price2,
+                                    it.tipoCalculoMeia ?? settings.regraCalculoMeiaMeia ?? 'maior_valor'
+                                  );
+                                  return {
+                                    ...it,
+                                    precoUnitario: newUnitPrice,
+                                    meia1: { ...it.meia1, precoOriginal: price1 },
+                                    meia2: { ...it.meia2, precoOriginal: price2 },
+                                  };
+                                }
+                              }
+                              return {
+                                ...it,
+                                precoUnitario: getProductChannelPrice(p1, targetChannel),
+                              };
+                            }),
+                          }));
+                        }}
                         className={`py-1.5 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer capitalize flex items-center justify-center gap-1 ${
                           activeDraft.tipoPedido === tipo
                             ? 'bg-amber-500 text-stone-950 shadow-xs'
@@ -2641,13 +2679,14 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
               <div className="flex-1 overflow-y-auto pr-1 custom-scrollbar">
                 {(() => {
                   const activeProds = pdvProducts.filter((p) => {
-                    if (!p.ativo) return false;
+                    if (!isProductActiveInChannel(p, activeDraftChannel)) return false;
                     if (menuCategoryId !== 'all' && p.categoriaId !== menuCategoryId) return false;
                     if (menuSearchTerm.trim() !== '') {
                       const term = menuSearchTerm.toLowerCase();
                       return (
                         p.nome.toLowerCase().includes(term) ||
-                        p.descricao.toLowerCase().includes(term)
+                        p.descricao.toLowerCase().includes(term) ||
+                        Boolean(p.codigoPdv && p.codigoPdv.toLowerCase().includes(term))
                       );
                     }
                     return true;
@@ -2707,11 +2746,18 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                                       )
                                     )}
                                     <div className="flex items-start justify-between gap-1">
-                                      <h4 className="font-extrabold text-stone-900 text-xs line-clamp-1">
-                                        {prod.nome}
-                                      </h4>
+                                      <div className="min-w-0 flex-1">
+                                        <h4 className="font-extrabold text-stone-900 text-xs line-clamp-1">
+                                          {prod.nome}
+                                        </h4>
+                                        {prod.codigoPdv && (
+                                          <span className="inline-block px-1 py-0.2 rounded bg-stone-100 text-stone-500 font-mono text-[9px] font-bold border border-stone-200 mt-0.5">
+                                            #{prod.codigoPdv}
+                                          </span>
+                                        )}
+                                      </div>
                                       <span className="font-extrabold text-amber-600 text-xs shrink-0">
-                                        {formatProductDisplayPrice(prod, ingredients, complementGroups)}
+                                        {formatProductDisplayPrice(prod, ingredients, complementGroups, activeDraftChannel)}
                                       </span>
                                     </div>
                                     {pdvViewMode === 'grid' && prod.descricao && (
@@ -2762,11 +2808,18 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                                     )
                                   )}
                                   <div className="flex items-start justify-between gap-1">
-                                    <h4 className="font-extrabold text-stone-900 text-xs line-clamp-1">
-                                      {prod.nome}
-                                    </h4>
+                                    <div className="min-w-0 flex-1">
+                                      <h4 className="font-extrabold text-stone-900 text-xs line-clamp-1">
+                                        {prod.nome}
+                                      </h4>
+                                      {prod.codigoPdv && (
+                                        <span className="inline-block px-1 py-0.2 rounded bg-stone-100 text-stone-500 font-mono text-[9px] font-bold border border-stone-200 mt-0.5">
+                                          #{prod.codigoPdv}
+                                        </span>
+                                      )}
+                                    </div>
                                     <span className="font-extrabold text-amber-600 text-xs shrink-0">
-                                      {formatProductDisplayPrice(prod, ingredients, complementGroups)}
+                                      {formatProductDisplayPrice(prod, ingredients, complementGroups, activeDraftChannel)}
                                     </span>
                                   </div>
                                   {pdvViewMode === 'grid' && prod.descricao && (
@@ -4835,7 +4888,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                   </h3>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span className="text-xs text-amber-600 font-bold">
-                      R$ {(isMeiaMeiaMode && secondHalfProduct ? calculatedMeiaMeiaUnitPrice : customizingProduct.preco).toFixed(2)}
+                      R$ {(isMeiaMeiaMode && secondHalfProduct ? calculatedMeiaMeiaUnitPrice : getProductChannelPrice(customizingProduct, activeDraftChannel)).toFixed(2)}
                     </span>
                     {isMeiaMeiaMode && secondHalfProduct && (
                       <span className="text-[10px] font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-200">
@@ -4902,7 +4955,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                         {/* 1st Half */}
                         <div className="bg-white p-2 rounded-lg border border-amber-300 text-xs flex justify-between items-center">
                           <span><strong>1ª Metade:</strong> {customizingProduct.nome}</span>
-                          <span className="text-stone-500 font-bold">R$ {customizingProduct.preco.toFixed(2)}</span>
+                          <span className="text-stone-500 font-bold">R$ {getProductChannelPrice(customizingProduct, activeDraftChannel).toFixed(2)}</span>
                         </div>
 
                         {/* 2nd Half Selection */}
@@ -4957,7 +5010,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                                   }`}
                                 >
                                   <span className="truncate">{p.nome}</span>
-                                  <span className="font-bold shrink-0 ml-2">R$ {p.preco.toFixed(2)}</span>
+                                  <span className="font-bold shrink-0 ml-2">R$ {getProductChannelPrice(p, activeDraftChannel).toFixed(2)}</span>
                                 </button>
                               );
                             })}

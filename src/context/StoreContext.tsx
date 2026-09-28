@@ -16,6 +16,7 @@ import {
   PauseGroup,
   MotivoComplemento,
   ComplementoInfo,
+  TenantCompany,
 } from '../types';
 import {
   INITIAL_CATEGORIES,
@@ -27,6 +28,7 @@ import {
   INITIAL_USERS,
 } from '../data/initialData';
 import { generateCodigoLocalizador, getOrderCodigoLocalizador } from '../utils/orderUtils';
+import { getActiveTenantSlug, setActiveTenantSlug, getTenantStorageKey } from '../utils/tenantClient';
 
 interface StoreContextType {
   categories: Category[];
@@ -174,19 +176,27 @@ interface StoreContextType {
   respondOrderCancellation: (orderId: string, resposta: 'aceito' | 'recusado' | boolean, motivoCustom?: string) => void;
   markOrderChatMessagesAsRead: (orderId: string) => void;
   markAllOrdersChatMessagesAsRead: () => void;
+
+  // Multi-Tenant (SaaS)
+  activeTenantSlug: string;
+  tenantBlocked: boolean;
+  tenantInfo: TenantCompany | null;
+  switchTenant: (slug: string) => void;
 }
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
+const ACTIVE_TENANT_SLUG = getActiveTenantSlug();
+
 const STORAGE_KEYS = {
-  CATEGORIES: 'fastorder_categories_v1',
-  INGREDIENTS: 'fastorder_ingredients_v1',
-  COMPLEMENT_GROUPS: 'fastorder_complement_groups_v1',
-  PRODUCTS: 'fastorder_products_v1',
-  ORDERS: 'fastorder_orders_v1',
-  SETTINGS: 'fastorder_settings_v1',
-  USERS: 'fastorder_users_v1',
-  CURRENT_USER: 'fastorder_current_user_v1',
+  CATEGORIES: getTenantStorageKey('fastorder_categories_v1', ACTIVE_TENANT_SLUG),
+  INGREDIENTS: getTenantStorageKey('fastorder_ingredients_v1', ACTIVE_TENANT_SLUG),
+  COMPLEMENT_GROUPS: getTenantStorageKey('fastorder_complement_groups_v1', ACTIVE_TENANT_SLUG),
+  PRODUCTS: getTenantStorageKey('fastorder_products_v1', ACTIVE_TENANT_SLUG),
+  ORDERS: getTenantStorageKey('fastorder_orders_v1', ACTIVE_TENANT_SLUG),
+  SETTINGS: getTenantStorageKey('fastorder_settings_v1', ACTIVE_TENANT_SLUG),
+  USERS: getTenantStorageKey('fastorder_users_v1', ACTIVE_TENANT_SLUG),
+  CURRENT_USER: getTenantStorageKey('fastorder_current_user_v1', ACTIVE_TENANT_SLUG),
 };
 
 const getTabFromHash = (): string => {
@@ -300,6 +310,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return getTabFromHash();
   });
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [activeTenantSlug] = useState<string>(() => ACTIVE_TENANT_SLUG);
+  const [tenantBlocked, setTenantBlocked] = useState<boolean>(false);
+  const [tenantInfo, setTenantInfo] = useState<TenantCompany | null>(null);
+
+  const switchTenant = useCallback((slug: string) => {
+    setActiveTenantSlug(slug, true);
+  }, []);
 
   // Sync activeTab with browser URL hash and History navigation (Back / Forward)
   const setActiveTab = useCallback((tab: string) => {
@@ -355,11 +372,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const debounceTimerRef = useRef<any>(null);
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
 
-  // BroadcastChannel for instant zero-latency multi-tab sync in the browser
+  // BroadcastChannel for instant zero-latency multi-tab sync in the browser (isolated per tenant)
   useEffect(() => {
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
       try {
-        syncChannelRef.current = new BroadcastChannel('fastorder_store_channel');
+        syncChannelRef.current = new BroadcastChannel(`fastorder_store_channel_${ACTIVE_TENANT_SLUG}`);
         syncChannelRef.current.onmessage = (event) => {
           const payload = event.data;
           if (payload?.type === 'STORE_SYNC' && payload.state) {
@@ -458,6 +475,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const data = await res.json();
 
       if (data && data.success) {
+        if (typeof data.tenantBlocked === 'boolean') {
+          setTenantBlocked(data.tenantBlocked);
+        }
+        if (data.tenantInfo) {
+          setTenantInfo(data.tenantInfo);
+        }
         if (data.hasData && data.state) {
           const s = data.state;
           const serverUpdated = data.updatedAt || 0;
@@ -2323,6 +2346,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         respondOrderCancellation,
         markOrderChatMessagesAsRead,
         markAllOrdersChatMessagesAsRead,
+        activeTenantSlug,
+        tenantBlocked,
+        tenantInfo,
+        switchTenant,
       }}
     >
       {children}

@@ -18,6 +18,7 @@ import { EntregadorPortalView } from './components/EntregadorPortalView';
 import { DeliveryRaiosView } from './components/DeliveryRaiosView';
 import { LoginView } from './components/LoginView';
 import { CustomerTrackingView } from './components/CustomerTrackingView';
+import { MultiTenantAdminView } from './components/MultiTenantAdminView';
 import { SystemPermission } from './types';
 import { ShieldAlert, ArrowLeft, Lock, KeyRound, Monitor, ChefHat, Bell, Bike } from 'lucide-react';
 import { checkOperationalTokenAccess } from './utils/securityTokens';
@@ -95,8 +96,31 @@ const InvalidOperationalTokenView: React.FC<{
 };
 
 const MainAppContent: React.FC = () => {
-  const { currentUser, activeTab, setActiveTab, hasPermission, settings } = useStore();
+  const { currentUser, activeTab, setActiveTab, hasPermission, settings, tenantBlocked, tenantInfo, switchTenant } = useStore();
   const [forceAdminLoginMode, setForceAdminLoginMode] = useState(false);
+
+  if (tenantBlocked) {
+    return (
+      <div className="min-h-screen w-full bg-[#18181B] flex flex-col items-center justify-center p-6 text-center select-none">
+        <div className="w-16 h-16 rounded-2xl bg-red-900/40 border border-red-700/60 text-red-400 flex items-center justify-center mb-4 shadow-lg">
+          <ShieldAlert size={36} />
+        </div>
+        <h2 className="text-2xl font-serif font-bold text-white mb-2">
+          Loja Temporariamente Indisponível
+        </h2>
+        <p className="text-sm text-stone-400 max-w-md mb-6 leading-relaxed">
+          O acesso ao sistema da empresa <strong className="text-stone-200">{tenantInfo?.nome || settings.nomeLoja}</strong> encontra-se temporariamente suspenso pelo administrador da plataforma.
+        </p>
+        <button
+          onClick={() => switchTenant('default')}
+          className="inline-flex items-center gap-2 bg-[#D94B2B] hover:bg-[#b83b1e] text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-colors cursor-pointer"
+        >
+          <ArrowLeft size={16} />
+          <span>Voltar para a Loja Matriz Principal</span>
+        </button>
+      </div>
+    );
+  }
 
   const handleBackToAdmin = () => {
     setActiveTab('dashboard');
@@ -256,6 +280,7 @@ const MainAppContent: React.FC = () => {
             {(activeTab === 'raios' || activeTab === 'raios-entrega') && <DeliveryRaiosView />}
             {(activeTab === 'settings' || activeTab === 'configuracoes') && <SettingsView />}
             {(activeTab === 'users' || activeTab === 'usuarios') && <UsersView />}
+            {(activeTab === 'multitenant' || activeTab === 'empresas') && <MultiTenantAdminView />}
             {activeTab === 'manual' && <ManualView />}
           </>
         )}

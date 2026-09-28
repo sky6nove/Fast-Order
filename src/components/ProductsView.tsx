@@ -9,7 +9,7 @@ import { ProductComplementsAccordion } from './ProductComplementsAccordion';
 import { ReorderModal } from './ReorderModal';
 import { PauseGroupsModal } from './PauseGroupsModal';
 import { InlinePriceEdit } from './InlinePriceEdit';
-import { formatProductDisplayPrice } from '../utils/productPriceUtils';
+import { formatProductDisplayPrice, getProductChannelPrice, isProductActiveInChannel } from '../utils/productPriceUtils';
 import {
   Plus,
   Edit2,
@@ -39,6 +39,7 @@ import {
   Minimize2,
   ArrowUpDown,
   PauseCircle,
+  Hash,
 } from 'lucide-react';
 
 interface ProductsViewProps {
@@ -65,6 +66,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
   const [activeTab, setActiveTab] = useState<'produtos' | 'categorias' | 'complementos' | 'ingredientes'>(initialTab);
   const [viewMode, setViewMode] = useState<'tabela' | 'cards'>('tabela');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('todas');
+  const [selectedChannelFilter, setSelectedChannelFilter] = useState<'todos' | 'balcao' | 'delivery' | 'marketplace'>('todos');
   const [searchTerm, setSearchTerm] = useState<string>('');
 
   // Accordion state: por padrão tudo colapsado (both categories and product complements start collapsed)
@@ -90,7 +92,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
 
   // Product Form State
   const [nome, setNome] = useState('');
-  const [preco, setPreco] = useState('');
+  const [preco, setPreco] = useState(''); // Preço Balcão / Base
+  const [precoDelivery, setPrecoDelivery] = useState('');
+  const [precoMarketplace, setPrecoMarketplace] = useState('');
+  const [codigoPdv, setCodigoPdv] = useState('');
   const [descricao, setDescricao] = useState('');
   const [categoriaId, setCategoriaId] = useState('');
   const [imagem, setImagem] = useState('');
@@ -98,6 +103,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
   const [gruposComplementosIds, setGruposComplementosIds] = useState<string[]>([]);
   const [tempoPreparo, setTempoPreparo] = useState<string>('0');
   const [ativo, setAtivo] = useState(true);
+  const [ativoBalcao, setAtivoBalcao] = useState(true);
+  const [ativoDelivery, setAtivoDelivery] = useState(true);
+  const [ativoMarketplace, setAtivoMarketplace] = useState(true);
   const [destaque, setDestaque] = useState(false);
   const [turnosIds, setTurnosIds] = useState<string[]>([]);
   const [permiteMeiaMeia, setPermiteMeiaMeia] = useState(false);
@@ -147,12 +155,29 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
     });
   };
 
+  // Helper to generate next clean PDV code
+  const generateNextCodigoPdv = () => {
+    const existingNums = products
+      .map((p) => parseInt(String(p.codigoPdv || '').replace(/\D/g, ''), 10))
+      .filter((n) => !Number.isNaN(n) && n > 0 && n < 900);
+    if (existingNums.length > 0) {
+      return String(Math.max(...existingNums) + 1);
+    }
+    return String(100 + products.length + 1);
+  };
+
   // Open Product Modal
   const handleOpenProductModal = (product?: Product, defaultCatId?: string) => {
     if (product) {
       setEditingProduct(product);
       setNome(product.nome);
-      setPreco(product.preco.toString());
+      const balcaoVal = getProductChannelPrice(product, 'balcao');
+      const deliveryVal = getProductChannelPrice(product, 'delivery');
+      const mktVal = getProductChannelPrice(product, 'marketplace');
+      setPreco(balcaoVal.toString());
+      setPrecoDelivery(deliveryVal.toString());
+      setPrecoMarketplace(mktVal.toString());
+      setCodigoPdv(product.codigoPdv || '');
       setDescricao(product.descricao);
       setCategoriaId(product.categoriaId);
       setImagem(product.imagem);
@@ -160,6 +185,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       setGruposComplementosIds(product.gruposComplementosIds || []);
       setTempoPreparo(product.tempoPreparo !== undefined ? product.tempoPreparo.toString() : '0');
       setAtivo(product.ativo);
+      setAtivoBalcao(product.ativoBalcao !== false);
+      setAtivoDelivery(product.ativoDelivery !== false);
+      setAtivoMarketplace(product.ativoMarketplace !== false);
       setDestaque(product.destaque);
       setTurnosIds(product.turnosIds || []);
       setPermiteMeiaMeia(product.permiteMeiaMeia ?? false);
@@ -175,6 +203,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       setEditingProduct(null);
       setNome('');
       setPreco('');
+      setPrecoDelivery('');
+      setPrecoMarketplace('');
+      setCodigoPdv(generateNextCodigoPdv());
       setDescricao('');
       setCategoriaId(initialCatId);
       setImagem('');
@@ -182,6 +213,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       setGruposComplementosIds([]);
       setTempoPreparo('0');
       setAtivo(true);
+      setAtivoBalcao(true);
+      setAtivoDelivery(true);
+      setAtivoMarketplace(true);
       setDestaque(false);
       setTurnosIds([]);
       setPermiteMeiaMeia(isPizzaCat ?? false);
@@ -215,12 +249,24 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
     e.preventDefault();
     if (!nome.trim() || !categoriaId) return;
 
-    const numericPrice = parseFloat(preco.replace(',', '.')) || 0;
+    const numericBalcao = parseFloat(preco.replace(',', '.')) || 0;
+    const numericDelivery =
+      precoDelivery.trim() !== ''
+        ? parseFloat(precoDelivery.replace(',', '.')) || 0
+        : numericBalcao;
+    const numericMarketplace =
+      precoMarketplace.trim() !== ''
+        ? parseFloat(precoMarketplace.replace(',', '.')) || 0
+        : numericDelivery;
     const parsedTempoPreparo = parseInt(tempoPreparo, 10);
 
     const productData = {
       nome: nome.trim(),
-      preco: numericPrice,
+      preco: numericBalcao,
+      precoBalcao: numericBalcao,
+      precoDelivery: numericDelivery,
+      precoMarketplace: numericMarketplace,
+      codigoPdv: codigoPdv.trim() || undefined,
       descricao: descricao.trim(),
       categoriaId,
       imagem: imagem.trim(),
@@ -228,6 +274,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       gruposComplementosIds,
       tempoPreparo: !isNaN(parsedTempoPreparo) && parsedTempoPreparo > 0 ? parsedTempoPreparo : 0,
       ativo,
+      ativoBalcao,
+      ativoDelivery,
+      ativoMarketplace,
       destaque,
       turnosIds,
       permiteMeiaMeia,
@@ -308,10 +357,15 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
   const filteredProducts = products.filter((p) => {
     const matchesCategory =
       selectedCategoryFilter === 'todas' || p.categoriaId === selectedCategoryFilter;
+    const matchesChannel =
+      selectedChannelFilter === 'todos' || isProductActiveInChannel(p, selectedChannelFilter);
+    const term = searchTerm.toLowerCase().trim();
     const matchesSearch =
-      p.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.descricao.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesCategory && matchesSearch;
+      !term ||
+      p.nome.toLowerCase().includes(term) ||
+      p.descricao.toLowerCase().includes(term) ||
+      (p.codigoPdv && p.codigoPdv.toLowerCase().includes(term));
+    return matchesCategory && matchesChannel && matchesSearch;
   });
 
   const sortedCategories = [...categories].sort((a, b) => a.display_order - b.display_order);
@@ -431,7 +485,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar produto..."
+                placeholder="Buscar nome ou Cód. PDV..."
                 className="w-full pl-9 pr-3 py-2 bg-white border border-stone-300 rounded-lg text-xs font-medium text-stone-900 focus:outline-none focus:border-[#D94B2B]"
               />
             </div>
@@ -517,7 +571,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
             </div>
 
             {/* Quick Expand / Collapse Categories Controls */}
-            {selectedCategoryFilter === 'todas' && !searchTerm && (
+            {selectedCategoryFilter === 'todas' && selectedChannelFilter === 'todos' && !searchTerm && (
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
@@ -541,8 +595,60 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
             )}
           </div>
 
+          {/* Channel Availability Filter Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3.5 py-2.5 rounded-xl border border-stone-200/90 shadow-2xs">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] font-bold text-stone-500 uppercase tracking-wider mr-1">
+                Área / Canal:
+              </span>
+              {[
+                { id: 'todos' as const, label: 'Todos os Canais', count: products.length },
+                {
+                  id: 'balcao' as const,
+                  label: '🏪 Balcão / Totem',
+                  count: products.filter((p) => isProductActiveInChannel(p, 'balcao')).length,
+                },
+                {
+                  id: 'delivery' as const,
+                  label: '🛵 Delivery',
+                  count: products.filter((p) => isProductActiveInChannel(p, 'delivery')).length,
+                },
+                {
+                  id: 'marketplace' as const,
+                  label: '🛍️ Marketplace (iFood)',
+                  count: products.filter((p) => isProductActiveInChannel(p, 'marketplace')).length,
+                },
+              ].map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => setSelectedChannelFilter(ch.id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                    selectedChannelFilter === ch.id
+                      ? 'bg-stone-900 text-white shadow-2xs'
+                      : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                  }`}
+                >
+                  <span>{ch.label}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                      selectedChannelFilter === ch.id
+                        ? 'bg-white/20 text-white'
+                        : 'bg-white text-stone-600 border border-stone-200'
+                    }`}
+                  >
+                    {ch.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <span className="text-[11px] text-stone-500 hidden lg:inline">
+              💡 Clique nos preços para editar por canal ou nos botões <strong>Balcão / Delivery / iFood</strong> para ativar/desativar por área
+            </span>
+          </div>
+
           {/* Grouped View by Category if "Todas as Categorias" selected */}
-          {selectedCategoryFilter === 'todas' && !searchTerm ? (
+          {selectedCategoryFilter === 'todas' && selectedChannelFilter === 'todos' && !searchTerm ? (
             <div className="space-y-4">
               {sortedCategories.map((cat) => {
                 const catProducts = products.filter((p) => p.categoriaId === cat.id);
@@ -692,10 +798,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                                   <thead>
                                     <tr className="border-b border-stone-200 text-[11px] font-semibold text-stone-500 uppercase tracking-widest bg-[#FAF8F5]">
                                       <th className="py-3 px-4">Imagem</th>
-                                      <th className="py-3 px-4">Produto</th>
+                                      <th className="py-3 px-4">Produto & Cód. PDV</th>
                                       <th className="py-3 px-4">Complementos</th>
-                                      <th className="py-3 px-4">Preço</th>
-                                      <th className="py-3 px-4">Chave Liga/Desliga</th>
+                                      <th className="py-3 px-4">Preços por Canal</th>
+                                      <th className="py-3 px-4">Canais & Liga/Desliga</th>
                                       <th className="py-3 px-4 text-right">Ações</th>
                                     </tr>
                                   </thead>
@@ -901,8 +1007,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                                   isComplementsExpanded={expandedProductComplements.has(prod.id)}
                                   onToggleComplements={() => toggleProductComplements(prod.id)}
                                   onUpdatePrice={(newPreco) =>
-                                    updateProduct({ ...prod, preco: newPreco })
+                                    updateProduct({ ...prod, preco: newPreco, precoBalcao: newPreco })
                                   }
+                                  onUpdateProduct={(updated) => updateProduct(updated)}
                                   onToggleActive={() =>
                                     updateProduct({ ...prod, ativo: !prod.ativo })
                                   }
@@ -1024,11 +1131,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                     <thead>
                       <tr className="border-b border-stone-200 text-[11px] font-semibold text-stone-500 uppercase tracking-widest bg-[#FAF8F5]">
                         <th className="py-3.5 px-6">Imagem</th>
-                        <th className="py-3.5 px-6">Nome do Produto</th>
+                        <th className="py-3.5 px-6">Produto & Cód. PDV</th>
                         <th className="py-3.5 px-6">Categoria</th>
                         <th className="py-3.5 px-6">Complementos</th>
-                        <th className="py-3.5 px-6">Preço</th>
-                        <th className="py-3.5 px-6">Chave Liga/Desliga</th>
+                        <th className="py-3.5 px-6">Preços por Canal</th>
+                        <th className="py-3.5 px-6">Canais & Liga/Desliga</th>
                         <th className="py-3.5 px-6 text-right">Ações</th>
                       </tr>
                     </thead>
@@ -1104,6 +1211,24 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                                       Destaque
                                     </span>
                                   )}
+                                  {prod.codigoPdv ? (
+                                    <span
+                                      className="bg-stone-100 text-stone-800 border border-stone-300 px-1.5 py-0.2 rounded text-[10px] font-mono font-bold flex items-center gap-0.5"
+                                      title="Código PDV para Marketplaces (iFood)"
+                                    >
+                                      <Hash size={10} className="text-stone-500" />
+                                      PDV: {prod.codigoPdv}
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenProductModal(prod)}
+                                      className="text-[10px] text-stone-400 hover:text-[#D94B2B] underline cursor-pointer"
+                                      title="Definir Código PDV para iFood/Marketplaces"
+                                    >
+                                      + Cód. PDV
+                                    </button>
+                                  )}
                                 </div>
                                 {prod.descricao && (
                                   <p className="text-[11px] text-stone-500 line-clamp-1 mt-0.5">
@@ -1150,31 +1275,123 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                                 )}
                               </td>
 
-                              <td className="py-3.5 px-6 font-serif font-bold text-[#D94B2B] text-sm whitespace-nowrap">
-                                <InlinePriceEdit
-                                  value={prod.preco}
-                                  title="Clique para editar o preço deste produto (salva automaticamente)"
-                                  onSave={(newPreco) =>
-                                    updateProduct({ ...prod, preco: newPreco })
-                                  }
-                                />
+                              <td className="py-3.5 px-6 whitespace-nowrap">
+                                <div className="space-y-1 text-xs">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className={`text-[10px] font-bold uppercase tracking-wider ${prod.ativoBalcao !== false ? 'text-stone-600' : 'text-stone-400 line-through'}`}>
+                                      🏪 Balcão:
+                                    </span>
+                                    <span className="font-serif font-bold text-stone-900">
+                                      <InlinePriceEdit
+                                        value={getProductChannelPrice(prod, 'balcao')}
+                                        title="Editar preço no Balcão / Totem / PDV"
+                                        onSave={(newPreco) =>
+                                          updateProduct({ ...prod, preco: newPreco, precoBalcao: newPreco })
+                                        }
+                                      />
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className={`text-[10px] font-bold uppercase tracking-wider ${prod.ativoDelivery !== false ? 'text-amber-800' : 'text-stone-400 line-through'}`}>
+                                      🛵 Delivery:
+                                    </span>
+                                    <span className="font-serif font-bold text-[#D94B2B]">
+                                      <InlinePriceEdit
+                                        value={getProductChannelPrice(prod, 'delivery')}
+                                        title="Editar preço no Cardápio Delivery"
+                                        onSave={(newPreco) =>
+                                          updateProduct({ ...prod, precoDelivery: newPreco })
+                                        }
+                                      />
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className={`text-[10px] font-bold uppercase tracking-wider ${prod.ativoMarketplace !== false ? 'text-rose-700' : 'text-stone-400 line-through'}`}>
+                                      🛍️ iFood/Mkt:
+                                    </span>
+                                    <span className="font-serif font-bold text-rose-700">
+                                      <InlinePriceEdit
+                                        value={getProductChannelPrice(prod, 'marketplace')}
+                                        title="Editar preço nos Marketplaces (iFood)"
+                                        onSave={(newPreco) =>
+                                          updateProduct({ ...prod, precoMarketplace: newPreco })
+                                        }
+                                      />
+                                    </span>
+                                  </div>
+                                </div>
                               </td>
 
-                              {/* Status: Switch Toggle (Liga/Desliga) */}
+                              {/* Status: Switch Toggle (Liga/Desliga) + Canais */}
                               <td className="py-3.5 px-6 whitespace-nowrap">
-                                <ToggleSwitch
-                                  checked={prod.ativo}
-                                  onChange={() =>
-                                    updateProduct({ ...prod, ativo: !prod.ativo })
-                                  }
-                                  labelOn="Ativo"
-                                  labelOff="Pausado"
-                                  title={
-                                    prod.ativo
-                                      ? 'Clique para pausar produto no cardápio'
-                                      : 'Clique para ativar produto no cardápio'
-                                  }
-                                />
+                                <div className="space-y-1.5">
+                                  <ToggleSwitch
+                                    checked={prod.ativo}
+                                    onChange={() =>
+                                      updateProduct({ ...prod, ativo: !prod.ativo })
+                                    }
+                                    labelOn="Ativo Geral"
+                                    labelOff="Pausado"
+                                    title={
+                                      prod.ativo
+                                        ? 'Clique para pausar produto em todos os canais'
+                                        : 'Clique para ativar produto'
+                                    }
+                                  />
+                                  <div className="flex items-center gap-1 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateProduct({
+                                          ...prod,
+                                          ativoBalcao: !(prod.ativoBalcao !== false),
+                                        })
+                                      }
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-all cursor-pointer flex items-center gap-0.5 ${
+                                        prod.ativo && prod.ativoBalcao !== false
+                                          ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                                          : 'bg-stone-100 text-stone-400 border-stone-200 line-through hover:bg-stone-200'
+                                      }`}
+                                      title="Ativar / Desativar este produto no Balcão e Totem"
+                                    >
+                                      <span>🏪 Balcão</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateProduct({
+                                          ...prod,
+                                          ativoDelivery: !(prod.ativoDelivery !== false),
+                                        })
+                                      }
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-all cursor-pointer flex items-center gap-0.5 ${
+                                        prod.ativo && prod.ativoDelivery !== false
+                                          ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                                          : 'bg-stone-100 text-stone-400 border-stone-200 line-through hover:bg-stone-200'
+                                      }`}
+                                      title="Ativar / Desativar este produto no Cardápio Delivery"
+                                    >
+                                      <span>🛵 Delivery</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateProduct({
+                                          ...prod,
+                                          ativoMarketplace: !(prod.ativoMarketplace !== false),
+                                        })
+                                      }
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-all cursor-pointer flex items-center gap-0.5 ${
+                                        prod.ativo && prod.ativoMarketplace !== false
+                                          ? 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
+                                          : 'bg-stone-100 text-stone-400 border-stone-200 line-through hover:bg-stone-200'
+                                      }`}
+                                      title="Ativar / Desativar este produto nos Marketplaces (iFood)"
+                                    >
+                                      <span>🛍️ iFood</span>
+                                    </button>
+                                  </div>
+                                </div>
                               </td>
 
                               <td className="py-3.5 px-6 text-right whitespace-nowrap">
@@ -1252,8 +1469,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                       isComplementsExpanded={expandedProductComplements.has(prod.id)}
                       onToggleComplements={() => toggleProductComplements(prod.id)}
                       onUpdatePrice={(newPreco) =>
-                        updateProduct({ ...prod, preco: newPreco })
+                        updateProduct({ ...prod, preco: newPreco, precoBalcao: newPreco })
                       }
+                      onUpdateProduct={(updated) => updateProduct(updated)}
                       onToggleActive={() =>
                         updateProduct({ ...prod, ativo: !prod.ativo })
                       }
@@ -1442,10 +1660,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
             </h2>
 
             <form onSubmit={handleSaveProduct} className="space-y-4">
-              <div className="grid grid-cols-3 gap-4">
-                <div className="col-span-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
                   <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
-                    Nome
+                    Nome do Produto
                   </label>
                   <input
                     type="text"
@@ -1457,17 +1675,197 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
-                    Preço (R$)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider">
+                      Código PDV
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setCodigoPdv(generateNextCodigoPdv())}
+                      className="text-[10px] font-bold text-[#D94B2B] hover:underline cursor-pointer"
+                      title="Gerar código sequencial automaticamente"
+                    >
+                      Gerar
+                    </button>
+                  </div>
                   <input
                     type="text"
-                    required
-                    value={preco}
-                    onChange={(e) => setPreco(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full px-3.5 py-2 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-sm bg-white"
+                    value={codigoPdv}
+                    onChange={(e) => setCodigoPdv(e.target.value)}
+                    placeholder="Ex: 101"
+                    className="w-full px-3 py-2 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-mono font-bold text-stone-900 text-sm bg-white"
                   />
+                </div>
+              </div>
+
+              {/* Preços e Ativação por Canal (Balcão, Delivery e Marketplace / iFood) */}
+              <div className="p-3.5 bg-[#FAF8F5] border border-stone-200/90 rounded-xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-xs font-bold text-stone-900 uppercase tracking-wider">
+                      Preços & Disponibilidade por Área / Canal
+                    </h3>
+                    <p className="text-[11px] text-stone-500">
+                      Defina preços diferenciados e ative/desative o produto no Balcão, Delivery e Marketplaces (iFood)
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {/* 1. Canal Balcão / Totem / PDV */}
+                  <div
+                    className={`p-2.5 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                      ativoBalcao
+                        ? 'bg-white border-emerald-200 shadow-2xs'
+                        : 'bg-stone-100/80 border-stone-200 opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between sm:justify-start gap-2.5">
+                      <ToggleSwitch
+                        size="sm"
+                        checked={ativoBalcao}
+                        onChange={() => setAtivoBalcao(!ativoBalcao)}
+                        labelOn="Ativo"
+                        labelOff="Inativo"
+                      />
+                      <div>
+                        <span className="text-xs font-bold text-stone-900 block">
+                          🏪 Balcão / Totem / PDV
+                        </span>
+                        <span className="text-[10px] text-stone-500 block">
+                          {ativoBalcao ? 'Visível no autoatendimento e balcão' : 'Oculto no balcão (ex: exclusivo delivery)'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 sm:w-40">
+                      <span className="text-xs font-bold text-stone-500">R$</span>
+                      <input
+                        type="text"
+                        required
+                        value={preco}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setPreco(val);
+                          if (!editingProduct && !precoDelivery) {
+                            // auto-fill if empty on new product
+                          }
+                        }}
+                        placeholder="0,00"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-bold text-stone-900 text-sm bg-white text-right"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 2. Canal Cardápio Delivery */}
+                  <div
+                    className={`p-2.5 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                      ativoDelivery
+                        ? 'bg-white border-amber-200 shadow-2xs'
+                        : 'bg-stone-100/80 border-stone-200 opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between sm:justify-start gap-2.5">
+                      <ToggleSwitch
+                        size="sm"
+                        checked={ativoDelivery}
+                        onChange={() => setAtivoDelivery(!ativoDelivery)}
+                        labelOn="Ativo"
+                        labelOff="Inativo"
+                      />
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold text-stone-900">
+                            🛵 Cardápio Delivery
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPrecoDelivery(preco)}
+                            className="px-1.5 py-0.5 rounded bg-stone-100 hover:bg-stone-200 text-stone-700 text-[10px] font-bold border border-stone-200 cursor-pointer"
+                            title="Copiar preço do Balcão"
+                          >
+                            = Balcão
+                          </button>
+                        </div>
+                        <span className="text-[10px] text-stone-500 block">
+                          {ativoDelivery ? 'Disponível no app/site Delivery' : 'Oculto no Cardápio Delivery'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 sm:w-40">
+                      <span className="text-xs font-bold text-stone-500">R$</span>
+                      <input
+                        type="text"
+                        value={precoDelivery}
+                        onChange={(e) => setPrecoDelivery(e.target.value)}
+                        placeholder={preco || '0,00'}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-bold text-[#D94B2B] text-sm bg-white text-right"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 3. Canal Marketplace (iFood) */}
+                  <div
+                    className={`p-2.5 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                      ativoMarketplace
+                        ? 'bg-white border-rose-200 shadow-2xs'
+                        : 'bg-stone-100/80 border-stone-200 opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between sm:justify-start gap-2.5">
+                      <ToggleSwitch
+                        size="sm"
+                        checked={ativoMarketplace}
+                        onChange={() => setAtivoMarketplace(!ativoMarketplace)}
+                        labelOn="Ativo"
+                        labelOff="Inativo"
+                      />
+                      <div>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <span className="text-xs font-bold text-stone-900">
+                            🛍️ Marketplace (iFood)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPrecoMarketplace(precoDelivery || preco)}
+                            className="px-1.5 py-0.5 rounded bg-stone-100 hover:bg-stone-200 text-stone-700 text-[10px] font-bold border border-stone-200 cursor-pointer"
+                            title="Copiar preço do Delivery"
+                          >
+                            = Delivery
+                          </button>
+                          {[12, 15, 20].map((pct) => (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() => {
+                                const base = parseFloat((precoDelivery || preco || '0').replace(',', '.')) || 0;
+                                if (base > 0) {
+                                  const calc = (base * (1 + pct / 100)).toFixed(2);
+                                  setPrecoMarketplace(calc);
+                                }
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-800 text-[10px] font-bold border border-rose-200 cursor-pointer"
+                              title={`Aplicar +${pct}% sobre o preço Delivery/Balcão`}
+                            >
+                              +{pct}%
+                            </button>
+                          ))}
+                        </div>
+                        <span className="text-[10px] text-stone-500 block">
+                          Usa o <strong>Código PDV ({codigoPdv || 'não definido'})</strong> para vincular no iFood
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 sm:w-40">
+                      <span className="text-xs font-bold text-stone-500">R$</span>
+                      <input
+                        type="text"
+                        value={precoMarketplace}
+                        onChange={(e) => setPrecoMarketplace(e.target.value)}
+                        placeholder={precoDelivery || preco || '0,00'}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-bold text-rose-700 text-sm bg-white text-right"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -2064,6 +2462,7 @@ interface ProductCardProps {
   onDelete: () => void;
   onToggleActive?: () => void;
   onUpdatePrice?: (newPrice: number) => void;
+  onUpdateProduct?: (updatedProduct: Product) => void;
   complementGroups?: ComplementGroup[];
   ingredients?: Ingredient[];
   isComplementsExpanded?: boolean;
@@ -2080,6 +2479,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
   onDelete,
   onToggleActive,
   onUpdatePrice,
+  onUpdateProduct,
   complementGroups = [],
   ingredients = [],
   isComplementsExpanded = false,
@@ -2164,7 +2564,7 @@ const ProductCard: React.FC<ProductCardProps> = ({
         </div>
 
         {/* Content */}
-        <div className="p-4 space-y-2">
+        <div className="p-4 space-y-2.5">
           <div className="flex items-start justify-between gap-2">
             <h3
               className={`text-base font-serif font-bold leading-snug ${
@@ -2173,12 +2573,104 @@ const ProductCard: React.FC<ProductCardProps> = ({
             >
               {product.nome}
             </h3>
-            <InlinePriceEdit
-              value={product.preco}
-              title="Clique para editar o preço deste produto (salva automaticamente)"
-              className="text-base font-serif font-bold text-[#D94B2B] shrink-0"
-              onSave={(newPreco) => onUpdatePrice?.(newPreco)}
-            />
+            {product.codigoPdv && (
+              <span
+                className="bg-stone-100 text-stone-800 border border-stone-300 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 flex items-center gap-0.5"
+                title="Código PDV para Marketplaces (iFood)"
+              >
+                <Hash size={10} className="text-stone-500" />
+                PDV: {product.codigoPdv}
+              </span>
+            )}
+          </div>
+
+          {/* Preços e Ativação por Canal no Card */}
+          <div className="p-2.5 bg-stone-50 rounded-xl border border-stone-200/80 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateProduct?.({
+                    ...product,
+                    ativoBalcao: !(product.ativoBalcao !== false),
+                  })
+                }
+                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-all cursor-pointer ${
+                  product.ativo && product.ativoBalcao !== false
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                    : 'bg-stone-100 text-stone-400 border-stone-200 line-through'
+                }`}
+                title="Clique para ativar/desativar no Balcão"
+              >
+                🏪 Balcão
+              </button>
+              <InlinePriceEdit
+                value={getProductChannelPrice(product, 'balcao')}
+                title="Editar preço no Balcão"
+                className="font-serif font-bold text-stone-900"
+                onSave={(newPreco) =>
+                  onUpdateProduct
+                    ? onUpdateProduct({ ...product, preco: newPreco, precoBalcao: newPreco })
+                    : onUpdatePrice?.(newPreco)
+                }
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateProduct?.({
+                    ...product,
+                    ativoDelivery: !(product.ativoDelivery !== false),
+                  })
+                }
+                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-all cursor-pointer ${
+                  product.ativo && product.ativoDelivery !== false
+                    ? 'bg-amber-50 text-amber-900 border-amber-300'
+                    : 'bg-stone-100 text-stone-400 border-stone-200 line-through'
+                }`}
+                title="Clique para ativar/desativar no Delivery"
+              >
+                🛵 Delivery
+              </button>
+              <InlinePriceEdit
+                value={getProductChannelPrice(product, 'delivery')}
+                title="Editar preço no Delivery"
+                className="font-serif font-bold text-[#D94B2B]"
+                onSave={(newPreco) =>
+                  onUpdateProduct?.({ ...product, precoDelivery: newPreco })
+                }
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateProduct?.({
+                    ...product,
+                    ativoMarketplace: !(product.ativoMarketplace !== false),
+                  })
+                }
+                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-all cursor-pointer ${
+                  product.ativo && product.ativoMarketplace !== false
+                    ? 'bg-rose-50 text-rose-800 border-rose-300'
+                    : 'bg-stone-100 text-stone-400 border-stone-200 line-through'
+                }`}
+                title="Clique para ativar/desativar no Marketplace (iFood)"
+              >
+                🛍️ iFood / Mkt
+              </button>
+              <InlinePriceEdit
+                value={getProductChannelPrice(product, 'marketplace')}
+                title="Editar preço no Marketplace (iFood)"
+                className="font-serif font-bold text-rose-700"
+                onSave={(newPreco) =>
+                  onUpdateProduct?.({ ...product, precoMarketplace: newPreco })
+                }
+              />
+            </div>
           </div>
 
           <div className="flex items-center justify-between text-[11px]">

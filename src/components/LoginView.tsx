@@ -1,14 +1,26 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Lock, User, KeyRound, ArrowRight, ShieldCheck, AlertCircle, Eye, EyeOff } from 'lucide-react';
+import { Lock, User, KeyRound, ArrowRight, ShieldCheck, AlertCircle, Eye, EyeOff, Building2 } from 'lucide-react';
 
 export const LoginView: React.FC<{ onLoginSuccess?: () => void }> = ({ onLoginSuccess }) => {
-  const { login, settings } = useStore();
+  const { login, settings, activeTenantSlug, switchTenant } = useStore();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [availableTenants, setAvailableTenants] = useState<Array<{ slug: string; nome: string; ativo: boolean }>>([]);
+
+  useEffect(() => {
+    fetch('/api/tenants/public-list')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success && Array.isArray(d.tenants)) {
+          setAvailableTenants(d.tenants);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,6 +67,24 @@ export const LoginView: React.FC<{ onLoginSuccess?: () => void }> = ({ onLoginSu
           <p className="text-xs font-semibold text-stone-400 uppercase tracking-widest mt-1">
             Acesso Restrito & Controle de Permissões
           </p>
+
+          {(availableTenants.length > 1 || activeTenantSlug !== 'default') && (
+            <div className="mt-4 inline-flex items-center gap-2 bg-[#232326] border border-stone-700/80 px-3.5 py-1.5 rounded-xl text-xs text-stone-300">
+              <Building2 size={14} className="text-[#D94B2B] shrink-0" />
+              <span className="text-stone-400 font-semibold">Empresa:</span>
+              <select
+                value={activeTenantSlug}
+                onChange={(e) => switchTenant(e.target.value)}
+                className="bg-transparent text-white font-bold outline-none cursor-pointer"
+              >
+                {availableTenants.map((t) => (
+                  <option key={t.slug} value={t.slug} className="bg-stone-900 text-white">
+                    {t.nome} ({t.slug === 'default' ? 'Matriz' : t.slug})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         {/* Login Card */}

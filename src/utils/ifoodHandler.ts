@@ -1,4 +1,5 @@
-import { Order, OrderItem, SelectedComplement, IfoodSettings, IfoodOrderDetails, OrderStatus, PaymentMethod } from '../types';
+import { Order, OrderItem, SelectedComplement, IfoodSettings, IfoodOrderDetails, OrderStatus, PaymentMethod, Product } from '../types';
+import { getProductChannelPrice, isProductActiveInChannel } from './productPriceUtils';
 
 // In-memory token cache for iFood OAuth2
 interface CachedToken {
@@ -344,7 +345,7 @@ export async function cancelIfoodOrder(
 /**
  * Converte o formato do pedido retornado pelo iFood para o formato interno do aplicativo
  */
-export function mapIfoodOrderToAppOrder(ifoodData: any): Order {
+export function mapIfoodOrderToAppOrder(ifoodData: any, catalogProducts?: Product[]): Order {
   const displayId = String(ifoodData.displayId || ifoodData.id.slice(-4));
   const orderId = ifoodData.id;
   const isTakeout = ifoodData.orderType === 'TAKEOUT' || ifoodData.delivery?.deliveredBy === 'CUSTOMER';
@@ -354,9 +355,19 @@ export function mapIfoodOrderToAppOrder(ifoodData: any): Order {
   const coordinates = deliveryAddr?.coordinates;
   const deliveryFee = Number(ifoodData.total?.deliveryFee || 0);
 
-  // Mapear itens do iFood
+  // Mapear itens do iFood (vinculando pelo Código PDV / externalCode quando disponível)
   const mappedItens: OrderItem[] = (ifoodData.items || []).map((item: any, idx: number) => {
-    const itemPreco = Number(item.unitPrice || item.price || (item.totalPrice / (item.quantity || 1)) || 0);
+    const extCode = String(item.externalCode || item.codigoPdv || '').trim();
+    const matchedProd = Array.isArray(catalogProducts)
+      ? catalogProducts.find(
+          (p) =>
+            (extCode && p.codigoPdv && String(p.codigoPdv).trim().toLowerCase() === extCode.toLowerCase()) ||
+            p.nome.trim().toLowerCase() === String(item.name || '').trim().toLowerCase()
+        )
+      : undefined;
+
+    const rawPrice = Number(item.unitPrice || item.price || (item.totalPrice / (item.quantity || 1)) || 0);
+    const itemPreco = rawPrice > 0 ? rawPrice : matchedProd ? getProductChannelPrice(matchedProd, 'marketplace') : 0;
     const complements: SelectedComplement[] = [];
 
     if (Array.isArray(item.options)) {
@@ -373,13 +384,16 @@ export function mapIfoodOrderToAppOrder(ifoodData: any): Order {
 
     return {
       id: `ifood-item-${item.id || idx}`,
-      produtoId: `ifood-prod-${item.id || idx}`,
-      nomeProduto: item.name,
+      produtoId: matchedProd ? matchedProd.id : `ifood-prod-${item.id || idx}`,
+      codigoPdv: extCode || matchedProd?.codigoPdv || undefined,
+      nomeProduto: matchedProd ? matchedProd.nome : item.name,
       precoUnitario: itemPreco,
       quantidade: Number(item.quantity || 1),
       observacao: item.observations || '',
       ingredientesRemovidos: [],
       complementosSelecionados: complements,
+      alertaEsquecimento: matchedProd?.alertaEsquecimento,
+      iconeEsquecimento: matchedProd?.iconeEsquecimento,
     };
   });
 
@@ -488,7 +502,11 @@ export function mapIfoodOrderToAppOrder(ifoodData: any): Order {
 /**
  * Gera um pedido simulado de teste do iFood com coordenadas de GPS realistas
  */
-export function createSimulatedIfoodOrder(lojaLat?: number, lojaLon?: number): Order {
+export function createSimulatedIfoodOrder(
+  lojaLat?: number,
+  lojaLon?: number,
+  catalogProducts?: Product[]
+): Order {
   const randomDisplayNum = Math.floor(1000 + Math.random() * 9000);
   const randomUuid = `sim-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
 
@@ -514,48 +532,73 @@ export function createSimulatedIfoodOrder(lojaLat?: number, lojaLon?: number): O
   const displayId = String(randomDisplayNum);
   const codigoLocalizador = displayId.padStart(8, '0');
 
-  const itens: OrderItem[] = [
-    {
-      id: `ifood-item-1`,
-      produtoId: `ifood-prod-1`,
-      nomeProduto: 'X-Burger Artesanal Especial',
-      precoUnitario: 34.90,
-      quantidade: 1,
-      observacao: 'Sem cebola, por favor',
-      ingredientesRemovidos: [],
-      complementosSelecionados: [
-        {
-          grupoId: 'bacon',
-          grupoNome: 'Adicionais',
-          ingredienteId: 'bacon-extra',
-          ingredienteNome: 'Bacon Crocante Extra',
-          preco: 4.50,
-        },
-      ],
-    },
-    {
-      id: `ifood-item-2`,
-      produtoId: `ifood-prod-2`,
-      nomeProduto: 'Batata Frita Rústica Crocante',
-      precoUnitario: 16.00,
-      quantidade: 1,
-      observacao: 'Maionese da casa à parte',
-      ingredientesRemovidos: [],
-      complementosSelecionados: [],
-    },
-    {
-      id: `ifood-item-3`,
-      produtoId: `ifood-prod-3`,
-      nomeProduto: 'Refrigerante Lata 350ml',
-      precoUnitario: 7.00,
-      quantidade: 1,
-      observacao: 'Bem gelado',
-      ingredientesRemovidos: [],
-      complementosSelecionados: [],
-    },
-  ];
+  const marketplaceActiveProds = Array.isArray(catalogProducts)
+    ? catalogProducts.filter((p) => isProductActiveInChannel(p, 'marketplace'))
+    : [];
 
-  const subTotal = 34.90 + 4.50 + 16.00 + 7.00;
+  const itens: OrderItem[] =
+    marketplaceActiveProds.length >= 2
+      ? marketplaceActiveProds.slice(0, 3).map((p, idx) => ({
+          id: `ifood-item-${idx + 1}`,
+          produtoId: p.id,
+          codigoPdv: p.codigoPdv || undefined,
+          nomeProduto: p.nome,
+          precoUnitario: getProductChannelPrice(p, 'marketplace'),
+          quantidade: 1,
+          observacao: idx === 0 ? 'Pedido via Marketplace (iFood)' : '',
+          ingredientesRemovidos: [],
+          complementosSelecionados: [],
+          alertaEsquecimento: p.alertaEsquecimento,
+          iconeEsquecimento: p.iconeEsquecimento,
+        }))
+      : [
+          {
+            id: `ifood-item-1`,
+            produtoId: `ifood-prod-1`,
+            codigoPdv: '202',
+            nomeProduto: 'X-Burger Artesanal Especial',
+            precoUnitario: 34.90,
+            quantidade: 1,
+            observacao: 'Sem cebola, por favor',
+            ingredientesRemovidos: [],
+            complementosSelecionados: [
+              {
+                grupoId: 'bacon',
+                grupoNome: 'Adicionais',
+                ingredienteId: 'bacon-extra',
+                ingredienteNome: 'Bacon Crocante Extra',
+                preco: 4.50,
+              },
+            ],
+          },
+          {
+            id: `ifood-item-2`,
+            produtoId: `ifood-prod-2`,
+            codigoPdv: '302',
+            nomeProduto: 'Batata Frita Rústica Crocante',
+            precoUnitario: 19.90,
+            quantidade: 1,
+            observacao: 'Maionese da casa à parte',
+            ingredientesRemovidos: [],
+            complementosSelecionados: [],
+          },
+          {
+            id: `ifood-item-3`,
+            produtoId: `ifood-prod-3`,
+            codigoPdv: '402',
+            nomeProduto: 'Refrigerante Lata 350ml',
+            precoUnitario: 8.90,
+            quantidade: 1,
+            observacao: 'Bem gelado',
+            ingredientesRemovidos: [],
+            complementosSelecionados: [],
+          },
+        ];
+
+  const subTotal = itens.reduce((acc, it) => {
+    const compSum = (it.complementosSelecionados || []).reduce((s, c) => s + c.preco, 0);
+    return acc + (it.precoUnitario + compSum) * it.quantidade;
+  }, 0);
   const taxaEntrega = 7.50;
   const total = subTotal + taxaEntrega;
 

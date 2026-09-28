@@ -4,8 +4,9 @@ import { Product, OrderItem, SelectedComplement, PaymentMethod, Order, OrderStat
 import { getAvailableProductsForCurrentShift, getAvailableScheduleSlots } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { parseAddressString, formatDeliveryAddress, extractValidCep, normalizeAddressForDistance, getDeliveryRadiusInfo, getGoogleMapsUrl, extractStoreCityAndState } from '../utils/addressUtils';
-import { formatProductDisplayPrice } from '../utils/productPriceUtils';
+import { formatProductDisplayPrice, getProductChannelPrice, isProductActiveInChannel } from '../utils/productPriceUtils';
 import { formatOrderNumber } from '../utils/orderUtils';
+import { getTenantStorageKey } from '../utils/tenantClient';
 import {
   Bike,
   Store,
@@ -66,7 +67,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   const [searchTerm, setSearchTerm] = useState('');
   const [cart, setCart] = useState<OrderItem[]>(() => {
     try {
-      const saved = localStorage.getItem('fastorder_delivery_cart_v1');
+      const saved = localStorage.getItem(getTenantStorageKey('fastorder_delivery_cart_v1'));
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
@@ -80,7 +81,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   // Persist cart in localStorage so customer never loses items on refresh or accidental navigation
   useEffect(() => {
     try {
-      localStorage.setItem('fastorder_delivery_cart_v1', JSON.stringify(cart));
+      localStorage.setItem(getTenantStorageKey('fastorder_delivery_cart_v1'), JSON.stringify(cart));
     } catch (e) {
       console.warn('Erro ao salvar carrinho no localStorage:', e);
     }
@@ -604,12 +605,14 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       products,
       settings.turno,
       new Date(),
-      categories
+      categories,
+      'delivery'
     );
   }, [products, settings.turno, categories]);
 
   const filteredProducts = useMemo(() => {
     return shiftProducts.filter((p) => {
+      if (!isProductActiveInChannel(p, 'delivery')) return false;
       // Hierarquia: Se a categoria estiver inativa, o produto NUNCA aparece
       if (!activeCategoryIds.has(p.categoriaId)) return false;
       if (selectedCategoryId !== 'all' && p.categoriaId !== selectedCategoryId) return false;
@@ -835,7 +838,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
   const eligibleSecondHalves = useMemo(() => {
     if (!customizingProduct) return [];
-    const eligible = getEligibleHalfProducts(customizingProduct, shiftProducts);
+    const eligible = getEligibleHalfProducts(customizingProduct, shiftProducts, 'delivery');
     if (!secondHalfSearch.trim()) return eligible;
     const term = secondHalfSearch.toLowerCase();
     return eligible.filter(
@@ -845,12 +848,14 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
   const calculatedMeiaMeiaUnitPrice = useMemo(() => {
     if (!customizingProduct) return 0;
+    const p1 = getProductChannelPrice(customizingProduct, 'delivery');
     if (!isMeiaMeiaMode || !secondHalfProduct) {
-      return customizingProduct.preco;
+      return p1;
     }
+    const p2 = getProductChannelPrice(secondHalfProduct, 'delivery');
     return calculateMeiaMeiaPrice(
-      customizingProduct.preco,
-      secondHalfProduct.preco,
+      p1,
+      p2,
       settings.regraCalculoMeiaMeia ?? 'maior_valor'
     );
   }, [customizingProduct, isMeiaMeiaMode, secondHalfProduct, settings.regraCalculoMeiaMeia]);
@@ -967,7 +972,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
     const unitPrice = isMeiaMeiaMode && secondHalfProduct
       ? calculatedMeiaMeiaUnitPrice
-      : customizingProduct.preco;
+      : getProductChannelPrice(customizingProduct, 'delivery');
 
     const itemName = isMeiaMeiaMode && secondHalfProduct
       ? formatMeiaMeiaItemName(customizingProduct.nome, secondHalfProduct.nome)
@@ -976,6 +981,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     const newItem: OrderItem = {
       id: 'item-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
       produtoId: customizingProduct.id,
+      codigoPdv: customizingProduct.codigoPdv,
       nomeProduto: itemName,
       precoUnitario: unitPrice,
       quantidade: itemQuantity,
@@ -987,7 +993,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         ? {
             produtoId: customizingProduct.id,
             nome: customizingProduct.nome,
-            precoOriginal: customizingProduct.preco,
+            precoOriginal: getProductChannelPrice(customizingProduct, 'delivery'),
             ingredientesRemovidos: removedDefaultIngs,
           }
         : undefined,
@@ -995,7 +1001,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         ? {
             produtoId: secondHalfProduct.id,
             nome: secondHalfProduct.nome,
-            precoOriginal: secondHalfProduct.preco,
+            precoOriginal: getProductChannelPrice(secondHalfProduct, 'delivery'),
             ingredientesRemovidos: secondHalfRemovedIngs,
           }
         : undefined,
@@ -1056,8 +1062,9 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       const newItem: OrderItem = {
         id: 'item-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
         produtoId: prod.id,
+        codigoPdv: prod.codigoPdv,
         nomeProduto: prod.nome,
-        precoUnitario: prod.preco,
+        precoUnitario: getProductChannelPrice(prod, 'delivery'),
         quantidade: 1,
         ingredientesRemovidos: [],
         complementosSelecionados: [],
@@ -1843,7 +1850,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
                           <div className="flex items-center justify-between gap-2 mt-3 pt-1">
                             <div className="text-amber-800 font-serif font-bold text-base">
-                              {formatProductDisplayPrice(prod, ingredients, complementGroups)}
+                              {formatProductDisplayPrice(prod, ingredients, complementGroups, 'delivery')}
                             </div>
 
                             {prodQty > 0 && !hasRequiredComplements(prod) ? (
@@ -2017,7 +2024,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     R${' '}
                     {(isMeiaMeiaMode && secondHalfProduct
                       ? calculatedMeiaMeiaUnitPrice
-                      : customizingProduct.preco
+                      : getProductChannelPrice(customizingProduct, 'delivery')
                     )
                       .toFixed(2)
                       .replace('.', ',')}
@@ -2060,7 +2067,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     >
                       <span>🍕 Inteira (1 Sabor)</span>
                       <span className={`text-[10px] font-normal ${!isMeiaMeiaMode ? 'text-amber-100' : 'text-stone-500'}`}>
-                        R$ {customizingProduct.preco.toFixed(2).replace('.', ',')}
+                        R$ {getProductChannelPrice(customizingProduct, 'delivery').toFixed(2).replace('.', ',')}
                       </span>
                     </button>
 
@@ -2094,7 +2101,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             <span className="text-amber-600 font-extrabold">1ª Metade (50%):</span> {customizingProduct.nome}
                           </span>
                           <span className="text-stone-500 font-normal">
-                            R$ {customizingProduct.preco.toFixed(2).replace('.', ',')}
+                            R$ {getProductChannelPrice(customizingProduct, 'delivery').toFixed(2).replace('.', ',')}
                           </span>
                         </div>
                         <p className="text-[11px] text-stone-500">{customizingProduct.descricao}</p>
@@ -2168,7 +2175,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                 </div>
                                 <div className="text-right shrink-0">
                                   <div className={`font-serif font-bold text-xs ${isSelected ? 'text-white' : 'text-amber-800'}`}>
-                                    R$ {p.preco.toFixed(2).replace('.', ',')}
+                                    R$ {getProductChannelPrice(p, 'delivery').toFixed(2).replace('.', ',')}
                                   </div>
                                   {isSelected && (
                                     <span className="text-[10px] font-bold text-amber-200 flex items-center gap-0.5 justify-end">
@@ -2227,8 +2234,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             <div>
                               <strong>Cálculo do valor:</strong>{' '}
                               {settings.regraCalculoMeiaMeia === 'media'
-                                ? `Média entre R$ ${customizingProduct.preco.toFixed(2).replace('.', ',')} e R$ ${secondHalfProduct.preco.toFixed(2).replace('.', ',')} = R$ ${calculatedMeiaMeiaUnitPrice.toFixed(2).replace('.', ',')}`
-                                : `Maior valor entre R$ ${customizingProduct.preco.toFixed(2).replace('.', ',')} e R$ ${secondHalfProduct.preco.toFixed(2).replace('.', ',')} = R$ ${calculatedMeiaMeiaUnitPrice.toFixed(2).replace('.', ',')}`}
+                                ? `Média entre R$ ${getProductChannelPrice(customizingProduct, 'delivery').toFixed(2).replace('.', ',')} e R$ ${getProductChannelPrice(secondHalfProduct, 'delivery').toFixed(2).replace('.', ',')} = R$ ${calculatedMeiaMeiaUnitPrice.toFixed(2).replace('.', ',')}`
+                                : `Maior valor entre R$ ${getProductChannelPrice(customizingProduct, 'delivery').toFixed(2).replace('.', ',')} e R$ ${getProductChannelPrice(secondHalfProduct, 'delivery').toFixed(2).replace('.', ',')} = R$ ${calculatedMeiaMeiaUnitPrice.toFixed(2).replace('.', ',')}`}
                             </div>
                           </div>
                         )}

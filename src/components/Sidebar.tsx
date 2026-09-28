@@ -24,6 +24,7 @@ import {
   PanelLeftOpen,
   ChevronLeft,
   ChevronRight,
+  Building2,
 } from 'lucide-react';
 
 export type AdminTab =
@@ -45,7 +46,9 @@ export type AdminTab =
   | 'complementos'
   | 'ingredientes'
   | 'pedidos'
-  | 'configuracoes';
+  | 'configuracoes'
+  | 'multitenant'
+  | 'empresas';
 
 interface SidebarProps {
   currentTab?: string;
@@ -89,6 +92,7 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
     { id: 'raios', label: 'Aros & Raios', icon: <Compass size={18} /> },
     { id: 'settings', label: 'Configurações', icon: <Settings size={18} /> },
     { id: 'users', label: 'Usuários', icon: <Users size={18} /> },
+    { id: 'multitenant', label: 'Multi-Empresas', icon: <Building2 size={18} /> },
     { id: 'manual', label: 'Manual', icon: <BookOpen size={18} /> },
   ];
 
@@ -154,7 +158,21 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
             <h1 className="text-xl font-serif font-bold text-[#FDFCFB] tracking-tight truncate flex items-center gap-1.5">
               {store.settings.nomeLoja || 'FastOrder'}
             </h1>
-            <p className="text-[10px] text-stone-400 font-semibold tracking-wider uppercase mt-0.5">Gestão Editorial</p>
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <p className="text-[10px] text-stone-400 font-semibold tracking-wider uppercase truncate">
+                {store.activeTenantSlug === 'default' ? 'Matriz Principal' : `Loja: ${store.activeTenantSlug}`}
+              </p>
+              {store.activeTenantSlug !== 'default' && (
+                <button
+                  type="button"
+                  onClick={() => store.switchTenant('default')}
+                  className="text-[9px] px-1.5 py-0.5 rounded bg-[#D94B2B]/20 text-[#f57c62] hover:bg-[#D94B2B] hover:text-white font-bold transition-colors cursor-pointer shrink-0"
+                  title="Voltar para a Loja Matriz Principal"
+                >
+                  Matriz
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div
@@ -191,7 +209,8 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                 currentTab === 'ingredients')) ||
             (item.id === 'orders' && currentTab === 'pedidos') ||
             (item.id === 'settings' && currentTab === 'configuracoes') ||
-            (item.id === 'users' && currentTab === 'usuarios');
+            (item.id === 'users' && currentTab === 'usuarios') ||
+            (item.id === 'multitenant' && currentTab === 'empresas');
 
           return (
             <button
