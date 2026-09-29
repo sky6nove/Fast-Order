@@ -1,7 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Order, OrderStatus, StoreSettings } from '../types';
-import { isScheduledOrderDueForPrep, getOrderDelayMinutes, isOrderFullyPaid, getOrderCodigoLocalizador } from '../utils/orderUtils';
+import {
+  isScheduledOrderDueForPrep,
+  getOrderDelayMinutes,
+  isOrderFullyPaid,
+  getOrderCodigoLocalizador,
+  isOrderOlderThan24Hours,
+  isOrderOlderThan48Hours,
+  normalizeForgottenOrderAfter24h,
+} from '../utils/orderUtils';
 import { printOrderReceipt } from '../utils/printer';
 import { formatDeliveryAddress, getGoogleMapsAddressQuery, getGoogleMapsUrl, extractStoreCityAndState } from '../utils/addressUtils';
 import {
@@ -724,10 +732,27 @@ export const OrdersView: React.FC = () => {
 
   const prepMinutes = settings.tempoPreparoMinutos ?? 30;
 
+  // Periodic tick to re-evaluate 24h auto-completion and 48h archiving in real time
+  const [, setLifecycleTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setLifecycleTick((t) => t + 1);
+    }, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Orders older than 48h are archived and available exclusively in Desempenho -> Histórico de Pedidos.
+  // Forgotten orders between 24h and 48h are automatically normalized to 'Entregue' (Concluídos) with chosen payment method.
+  const operationalOrders = orders
+    .filter((o) => !isOrderOlderThan48Hours(o))
+    .map((o) => normalizeForgottenOrderAfter24h(o).order);
+
   // Apply shift, operational view, and status filtering
-  const filteredOrders = orders.filter((o) => {
+  const filteredOrders = operationalOrders.filter((o) => {
     if (onlyCurrentShift && settings.turno?.ativo) {
-      if (!isOrderInCurrentShift(o.dataCriacao, settings)) {
+      // Keep orders completed between 24h and 48h visible in Concluídos until the 48h archive threshold
+      const isCompletedIn24To48Window = o.status === 'Entregue' && isOrderOlderThan24Hours(o);
+      if (!isOrderInCurrentShift(o.dataCriacao, settings) && !isCompletedIn24To48Window) {
         return false;
       }
     }
@@ -904,9 +929,10 @@ export const OrdersView: React.FC = () => {
         </button>
 
         {visibleCategories.map((cat) => {
-          const count = orders.filter((o) => {
+          const count = operationalOrders.filter((o) => {
             if (onlyCurrentShift && settings.turno?.ativo) {
-              if (!isOrderInCurrentShift(o.dataCriacao, settings)) return false;
+              const isCompletedIn24To48Window = o.status === 'Entregue' && isOrderOlderThan24Hours(o);
+              if (!isOrderInCurrentShift(o.dataCriacao, settings) && !isCompletedIn24To48Window) return false;
             }
             return cat.statuses.includes(o.status);
           }).length;

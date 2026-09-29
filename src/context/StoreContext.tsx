@@ -27,7 +27,11 @@ import {
   INITIAL_SETTINGS,
   INITIAL_USERS,
 } from '../data/initialData';
-import { generateCodigoLocalizador, getOrderCodigoLocalizador } from '../utils/orderUtils';
+import {
+  generateCodigoLocalizador,
+  getOrderCodigoLocalizador,
+  normalizeAllForgottenOrdersAfter24h,
+} from '../utils/orderUtils';
 import { getActiveTenantSlug, setActiveTenantSlug, getTenantStorageKey } from '../utils/tenantClient';
 
 interface StoreContextType {
@@ -243,10 +247,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [orders, setOrders] = useState<Order[]>(() => {
     const loaded = safeJsonParse<Order[]>(localStorage.getItem(STORAGE_KEYS.ORDERS), INITIAL_ORDERS);
-    return loaded.map((ord) => ({
+    const withLocators = loaded.map((ord) => ({
       ...ord,
       codigoLocalizador: ord.codigoLocalizador || getOrderCodigoLocalizador(ord),
     }));
+    return normalizeAllForgottenOrdersAfter24h(withLocators).orders;
   });
 
   const [settings, setSettings] = useState<StoreSettings>(() => {
@@ -544,10 +549,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                     merged.unshift(localOrd);
                   }
                 }
+                const normalized = normalizeAllForgottenOrdersAfter24h(merged);
+                if (normalized.changed) {
+                  isLocalDirtyRef.current = true;
+                }
                 try {
-                  localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(merged));
+                  localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(normalized.orders));
                 } catch (e) {}
-                return merged;
+                return normalized.orders;
               });
             }
             if (Array.isArray(s.users)) {
@@ -570,6 +579,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Initial load effect
   useEffect(() => {
     fetchServerState(true);
+  }, []);
+
+  // Periodic check (every 30s) to auto-complete forgotten orders >= 24h old with chosen payment method
+  useEffect(() => {
+    const runSweep = () => {
+      setOrders((prev) => {
+        const res = normalizeAllForgottenOrdersAfter24h(prev);
+        if (res.changed) {
+          isLocalDirtyRef.current = true;
+          try {
+            localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(res.orders));
+          } catch (e) {}
+          return res.orders;
+        }
+        return prev;
+      });
+    };
+    runSweep();
+    const timer = setInterval(runSweep, 30000);
+    return () => clearInterval(timer);
   }, []);
 
   // Periodic polling & real-time sync across devices/browsers (every 3.5s + on focus + on visible)

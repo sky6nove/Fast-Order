@@ -3,7 +3,14 @@ import { useStore } from '../context/StoreContext';
 import { Order, OrderStatus, PaymentMethod, Product, Category, OrderItem, SelectedComplement, ComplementGroup, Ingredient, ProductChannel } from '../types';
 import { printOrderReceipt } from '../utils/printer';
 import { isOrderInCurrentShift, parseOrderDate } from './OrdersView';
-import { isScheduledOrderDueForPrep, getOrderDelayMinutes, isOrderFullyPaid } from '../utils/orderUtils';
+import {
+  isScheduledOrderDueForPrep,
+  getOrderDelayMinutes,
+  isOrderFullyPaid,
+  isOrderOlderThan24Hours,
+  isOrderOlderThan48Hours,
+  normalizeForgottenOrderAfter24h,
+} from '../utils/orderUtils';
 import { getAvailableProductsForCurrentShift, getCurrentShiftStatus } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { getDeliveryRadiusInfo } from '../utils/addressUtils';
@@ -1071,10 +1078,19 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
   const prepMinutes = settings.tempoPreparoMinutos ?? 30;
 
+  // Orders older than 48h are archived and available exclusively in Desempenho -> Histórico de Pedidos.
+  // Forgotten orders between 24h and 48h are automatically normalized to 'Entregue' (Concluídos) with chosen payment method.
+  const operationalPdvOrders = useMemo(() => {
+    return orders
+      .filter((o) => !isOrderOlderThan48Hours(o))
+      .map((o) => normalizeForgottenOrderAfter24h(o).order);
+  }, [orders]);
+
   // Filter orders by tab
   // 1. New Orders: Pending acceptance ('Aguardando Pagamento' or 'Pago')
   // Scheduled orders ONLY enter 'newOrders' when prep time arrives (now >= scheduledTime - prepMinutes)
-  const newOrders = orders.filter((o) => {
+  const newOrders = operationalPdvOrders.filter((o) => {
+    if (isOrderOlderThan24Hours(o)) return false;
     if (o.status !== 'Aguardando Pagamento' && o.status !== 'Pago') return false;
     if (!isInShift(o)) return false;
     if (o.isAgendado || Boolean(o.agendadoPara)) {
@@ -1084,8 +1100,9 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   });
 
   // 2. Active Orders: Only accepted orders currently in preparation, ready, or out for delivery ('Preparando', 'Pronto' or 'Saiu para Entrega')
-  const activeOrders = orders.filter(
+  const activeOrders = operationalPdvOrders.filter(
     (o) =>
+      !isOrderOlderThan24Hours(o) &&
       (o.status === 'Preparando' ||
         o.status === 'Pronto' ||
         o.status === 'Saiu para Entrega' ||
@@ -1097,7 +1114,8 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
   // Orders requiring interaction (unread customer messages or pending cancellation requests)
   const ordersRequiringInteraction = useMemo(() => {
-    return orders.filter((ord) => {
+    return operationalPdvOrders.filter((ord) => {
+      if (isOrderOlderThan24Hours(ord)) return false;
       const hasUnread =
         (ord.chatMessages || []).some((m) => m.sender === 'cliente' && !m.read) ||
         (ord.mensagensChat || []).some((m) => m.remetente === 'cliente' && !m.lida);
@@ -1106,11 +1124,11 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         ord.solicitacaoCancelamento?.status === 'pendente';
       return hasUnread || hasPendingCancel;
     });
-  }, [orders]);
+  }, [operationalPdvOrders]);
 
   // All orders with chat messages or cancellation history
   const ordersWithChatHistory = useMemo(() => {
-    return orders.filter((ord) => {
+    return operationalPdvOrders.filter((ord) => {
       const hasChat =
         (ord.chatMessages && ord.chatMessages.length > 0) ||
         (ord.mensagensChat && ord.mensagensChat.length > 0);
@@ -1118,24 +1136,26 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         Boolean(ord.cancellationRequest) || Boolean(ord.solicitacaoCancelamento);
       return hasChat || hasCancel;
     });
-  }, [orders]);
+  }, [operationalPdvOrders]);
 
   // Unread chat messages from customers & pending cancellation requests across orders
   const unreadChatCount = useMemo(() => {
-    return orders.reduce((sum, ord) => {
+    return operationalPdvOrders.reduce((sum, ord) => {
+      if (isOrderOlderThan24Hours(ord)) return sum;
       const unreadEn = (ord.chatMessages || []).filter((m) => m.sender === 'cliente' && !m.read).length;
       const unreadPt = (ord.mensagensChat || []).filter((m) => m.remetente === 'cliente' && !m.lida).length;
       return sum + Math.max(unreadEn, unreadPt);
     }, 0);
-  }, [orders]);
+  }, [operationalPdvOrders]);
 
   const pendingCancellationOrders = useMemo(() => {
-    return orders.filter(
+    return operationalPdvOrders.filter(
       (ord) =>
-        ord.cancellationRequest?.status === 'pendente' ||
-        ord.solicitacaoCancelamento?.status === 'pendente'
+        !isOrderOlderThan24Hours(ord) &&
+        (ord.cancellationRequest?.status === 'pendente' ||
+          ord.solicitacaoCancelamento?.status === 'pendente')
     );
-  }, [orders]);
+  }, [operationalPdvOrders]);
 
   const handleSelectOrder = (orderId: string) => {
     setSelectedOrderId(orderId);
@@ -1248,13 +1268,19 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   });
 
   // 3. Scheduled Orders: Orders with isAgendado or agendadoPara that are not completed/cancelled
-  const scheduledOrders = orders.filter(
-    (o) => (o.isAgendado || Boolean(o.agendadoPara)) && o.status !== 'Entregue' && o.status !== 'Cancelado'
+  const scheduledOrders = operationalPdvOrders.filter(
+    (o) =>
+      !isOrderOlderThan24Hours(o) &&
+      (o.isAgendado || Boolean(o.agendadoPara)) &&
+      o.status !== 'Entregue' &&
+      o.status !== 'Cancelado'
   );
 
-  // 4. History Orders: Delivered or Canceled orders ('Entregue' or 'Cancelado')
-  const historyOrders = orders.filter(
-    (o) => (o.status === 'Entregue' || o.status === 'Cancelado') && isInShift(o)
+  // 4. History Orders: Delivered or Canceled orders ('Entregue' or 'Cancelado') under 48h
+  const historyOrders = operationalPdvOrders.filter(
+    (o) =>
+      (o.status === 'Entregue' || o.status === 'Cancelado') &&
+      (isInShift(o) || (o.status === 'Entregue' && isOrderOlderThan24Hours(o)))
   );
 
   // Periodic timer to re-evaluate scheduled orders entering prep time

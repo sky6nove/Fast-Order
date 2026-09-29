@@ -206,3 +206,137 @@ export function getOrderTimestamp(order?: Order | null): number {
   return Date.now();
 }
 
+export const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+export const FORTY_EIGHT_HOURS_MS = 48 * 60 * 60 * 1000;
+
+/**
+ * Returns the effective reference timestamp (in ms) for order age calculation.
+ * For scheduled orders, uses the later of creation time or scheduled target time.
+ */
+export function getOrderReferenceTimestamp(order?: Order | null): number {
+  if (!order) return Date.now();
+  const createdTs = getOrderTimestamp(order);
+  if (order.isAgendado || order.agendadoPara) {
+    const sched = parseScheduledDate(order.agendadoPara, order.dataCriacao);
+    if (sched && !isNaN(sched.getTime())) {
+      return Math.max(createdTs, sched.getTime());
+    }
+  }
+  return createdTs;
+}
+
+/**
+ * Returns the age of the order in milliseconds.
+ */
+export function getOrderAgeMs(order?: Order | null, nowMs: number = Date.now()): number {
+  if (!order) return 0;
+  const refTs = getOrderReferenceTimestamp(order);
+  return Math.max(0, nowMs - refTs);
+}
+
+/**
+ * Checks if an order is 24 hours old or older.
+ */
+export function isOrderOlderThan24Hours(order?: Order | null, nowMs: number = Date.now()): boolean {
+  return getOrderAgeMs(order, nowMs) >= TWENTY_FOUR_HOURS_MS;
+}
+
+/**
+ * Checks if an order is 48 hours old or older (archived to Performance History only).
+ */
+export function isOrderOlderThan48Hours(order?: Order | null, nowMs: number = Date.now()): boolean {
+  return getOrderAgeMs(order, nowMs) >= FORTY_EIGHT_HOURS_MS;
+}
+
+/**
+ * Formats the confirmed payment detail preserving the customer's chosen payment method
+ * when an order is automatically completed after 24 hours.
+ */
+export function buildConfirmedPaymentDetail(order: Order): string {
+  const rawDetail = (order.formaPagamentoDetalhe || '').trim();
+  const method = order.metodoPagamento || 'PIX';
+
+  let baseLabel = rawDetail || method;
+  baseLabel = baseLabel
+    .replace(/\(?\s*pendente\s*\)?/gi, '')
+    .replace(/\(?\s*aguardando[^)]*\)?/gi, '')
+    .replace(/\(?\s*a cobrar[^)]*\)?/gi, '')
+    .replace(/pagar no caixa/gi, 'Caixa / Dinheiro')
+    .trim();
+
+  if (!baseLabel) {
+    baseLabel = method;
+  }
+
+  const lower = baseLabel.toLowerCase();
+  if (lower.includes('confirmado') || lower.includes('aprovado') || lower.includes('pago no caixa')) {
+    return baseLabel;
+  }
+
+  return `${baseLabel} (Confirmado)`;
+}
+
+/**
+ * If an order is older than 24 hours and was forgotten in an open state
+ * (not 'Cancelado', and either status !== 'Entregue' or pagamentoPendente is true),
+ * automatically transitions it to 'Entregue' (Concluído) with the chosen payment method confirmed.
+ */
+export function normalizeForgottenOrderAfter24h(
+  order: Order,
+  nowMs: number = Date.now()
+): { order: Order; changed: boolean } {
+  if (!order || order.status === 'Cancelado') {
+    return { order, changed: false };
+  }
+
+  if (!isOrderOlderThan24Hours(order, nowMs)) {
+    return { order, changed: false };
+  }
+
+  const needsCompletion =
+    order.status !== 'Entregue' ||
+    Boolean(order.pagamentoPendente) ||
+    Boolean(order.noPainel) ||
+    !isOrderFullyPaid(order);
+
+  if (!needsCompletion) {
+    return { order, changed: false };
+  }
+
+  const confirmedDetail = buildConfirmedPaymentDetail(order);
+  const updatedOrder: Order = {
+    ...order,
+    status: 'Entregue',
+    pagamentoPendente: false,
+    noPainel: false,
+    metodoPagamento: order.metodoPagamento || 'PIX',
+    formaPagamentoDetalhe: confirmedDetail,
+  };
+
+  return { order: updatedOrder, changed: true };
+}
+
+/**
+ * Batch-normalizes an array of orders, auto-completing any forgotten orders >= 24h old.
+ */
+export function normalizeAllForgottenOrdersAfter24h(
+  orders: Order[],
+  nowMs: number = Date.now()
+): { orders: Order[]; changed: boolean } {
+  if (!Array.isArray(orders) || orders.length === 0) {
+    return { orders: orders || [], changed: false };
+  }
+
+  let anyChanged = false;
+  const nextOrders = orders.map((ord) => {
+    const res = normalizeForgottenOrderAfter24h(ord, nowMs);
+    if (res.changed) {
+      anyChanged = true;
+    }
+    return res.order;
+  });
+
+  return { orders: anyChanged ? nextOrders : orders, changed: anyChanged };
+}
+
+

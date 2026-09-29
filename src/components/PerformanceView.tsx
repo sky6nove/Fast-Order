@@ -2,11 +2,20 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
 import { parseOrderDate } from './OrdersView';
 import {
+  normalizeForgottenOrderAfter24h,
+  isOrderOlderThan48Hours,
+  getOrderTimestamp,
+  getOrderCodigoLocalizador,
+  formatOrderNumber,
+} from '../utils/orderUtils';
+import {
   Info,
   Building2,
   Calendar,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   TrendingUp,
   TrendingDown,
   FileSpreadsheet,
@@ -20,6 +29,11 @@ import {
   BarChart3,
   PieChart,
   Percent,
+  Search,
+  MapPin,
+  Phone,
+  CreditCard,
+  Archive,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -144,46 +158,97 @@ export const PerformanceView: React.FC = () => {
 
   const [vendasTipo, setVendasTipo] = useState<'ganhos' | 'despesas'>('ganhos');
   const [horariosPeriodo, setHorariosPeriodo] = useState<'seg-qui' | 'sex-dom'>('seg-qui');
+  const [historySearchTerm, setHistorySearchTerm] = useState<string>('');
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+
+  // Normalize orders so any forgotten order >= 24h is evaluated as Concluído ('Entregue') with its chosen payment method
+  const normalizedOrders = useMemo(() => {
+    if (!orders || orders.length === 0) return [];
+    return orders.map((o) => normalizeForgottenOrderAfter24h(o).order);
+  }, [orders]);
 
   // 1. Filter orders based on chosen date range, status, and payment method
   const filteredOrders = useMemo(() => {
-    if (!orders || orders.length === 0) return [];
+    if (!normalizedOrders || normalizedOrders.length === 0) return [];
 
     const start = dateRange.inicio ? new Date(`${dateRange.inicio}T00:00:00`) : null;
     const end = dateRange.fim ? new Date(`${dateRange.fim}T23:59:59`) : null;
 
-    return orders.filter((o) => {
-      // Date filter
-      const d = parseOrderDate(o.dataCriacao);
-      if (start && d < start) return false;
-      if (end && d > end) return false;
+    return normalizedOrders
+      .filter((o) => {
+        // Date filter
+        const d = parseOrderDate(o.dataCriacao);
+        if (start && d < start) return false;
+        if (end && d > end) return false;
 
-      // Status filter
-      if (statusFilter === 'concluidos') {
-        if (o.status === 'Cancelado' || o.status === 'Aguardando Pagamento') return false;
-      } else if (statusFilter === 'pendentes') {
-        if (o.status !== 'Aguardando Pagamento') return false;
-      } else if (statusFilter === 'cancelados') {
-        if (o.status !== 'Cancelado') return false;
-      }
+        // Status filter
+        if (statusFilter === 'concluidos') {
+          if (o.status === 'Cancelado' || o.status === 'Aguardando Pagamento') return false;
+        } else if (statusFilter === 'pendentes') {
+          if (o.status !== 'Aguardando Pagamento') return false;
+        } else if (statusFilter === 'cancelados') {
+          if (o.status !== 'Cancelado') return false;
+        }
 
-      // Payment Method Filter
-      if (metodoFilter !== 'todos') {
-        const method = (o.metodoPagamento || '').toLowerCase();
-        if (metodoFilter === 'Cartao') {
-          if (!method.includes('cart') && !method.includes('crédito') && !method.includes('débito')) {
+        // Payment Method Filter
+        if (metodoFilter !== 'todos') {
+          const method = (o.metodoPagamento || '').toLowerCase();
+          const detalhe = (o.formaPagamentoDetalhe || '').toLowerCase();
+          if (metodoFilter === 'Cartao') {
+            if (
+              !method.includes('cart') &&
+              !method.includes('crédito') &&
+              !method.includes('credito') &&
+              !method.includes('débito') &&
+              !method.includes('debito') &&
+              !detalhe.includes('cart') &&
+              !detalhe.includes('crédito') &&
+              !detalhe.includes('credito') &&
+              !detalhe.includes('débito') &&
+              !detalhe.includes('debito')
+            ) {
+              return false;
+            }
+          } else if (metodoFilter === 'Caixa') {
+            if (
+              o.metodoPagamento !== 'Caixa' &&
+              o.metodoPagamento !== 'Dinheiro' &&
+              !method.includes('dinheiro') &&
+              !detalhe.includes('dinheiro') &&
+              !detalhe.includes('espécie')
+            ) {
+              return false;
+            }
+          } else if (o.metodoPagamento !== metodoFilter && !detalhe.includes(metodoFilter.toLowerCase())) {
             return false;
           }
-        } else if (metodoFilter === 'Caixa') {
-          if (o.metodoPagamento !== 'Caixa' && !method.includes('dinheiro')) return false;
-        } else if (o.metodoPagamento !== metodoFilter) {
-          return false;
         }
-      }
 
-      return true;
+        return true;
+      })
+      .sort((a, b) => getOrderTimestamp(b) - getOrderTimestamp(a));
+  }, [normalizedOrders, dateRange, statusFilter, metodoFilter]);
+
+  const displayedHistoryOrders = useMemo(() => {
+    const q = historySearchTerm.trim().toLowerCase();
+    if (!q) return filteredOrders;
+    return filteredOrders.filter((o) => {
+      const senha = (o.senha || '').toLowerCase();
+      const loc = getOrderCodigoLocalizador(o).toLowerCase();
+      const cli = (o.cliente || '').toLowerCase();
+      const tel = (o.whatsapp || '').toLowerCase();
+      const pag = `${o.metodoPagamento || ''} ${o.formaPagamentoDetalhe || ''}`.toLowerCase();
+      const itensStr = (o.itens || []).map((i) => i.nomeProduto).join(' ').toLowerCase();
+      return (
+        senha.includes(q) ||
+        loc.includes(q) ||
+        cli.includes(q) ||
+        tel.includes(q) ||
+        pag.includes(q) ||
+        itensStr.includes(q)
+      );
     });
-  }, [orders, dateRange, statusFilter, metodoFilter]);
+  }, [filteredOrders, historySearchTerm]);
 
   // 2. Computed real metrics from orders
   const stats = useMemo(() => {
@@ -250,15 +315,23 @@ export const PerformanceView: React.FC = () => {
       if (o.status === 'Cancelado') return;
       const total = Number(o.total || 0);
       const method = o.metodoPagamento || 'Outros';
-      const mLower = method.toLowerCase();
+      const mLower = `${method} ${o.formaPagamentoDetalhe || ''}`.toLowerCase();
 
-      if (method === 'PIX') {
+      if (method === 'PIX' || mLower.includes('pix')) {
         map.PIX.count++;
         map.PIX.total += total;
-      } else if (method === 'Caixa' || mLower.includes('dinheiro')) {
+      } else if (method === 'Caixa' || method === 'Dinheiro' || mLower.includes('dinheiro') || mLower.includes('espécie')) {
         map.Caixa.count++;
         map.Caixa.total += total;
-      } else if (mLower.includes('cart') || mLower.includes('débito') || mLower.includes('crédito')) {
+      } else if (
+        method === 'Credito' ||
+        method === 'Debito' ||
+        mLower.includes('cart') ||
+        mLower.includes('débito') ||
+        mLower.includes('debito') ||
+        mLower.includes('crédito') ||
+        mLower.includes('credito')
+      ) {
         map.Cartao.count++;
         map.Cartao.total += total;
       } else {
@@ -1018,10 +1091,34 @@ export const PerformanceView: React.FC = () => {
           </div>
 
           <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-2xs space-y-4">
-            <h3 className="text-base font-bold text-stone-900">Histórico de Pedidos Cancelados</h3>
-            {stats.canceledCount === 0 ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base font-bold text-stone-900">Histórico de Pedidos</h3>
+                  <span className="px-2 py-0.5 rounded-full bg-stone-100 border border-stone-200 text-stone-700 text-[11px] font-bold">
+                    {displayedHistoryOrders.length} {displayedHistoryOrders.length === 1 ? 'pedido' : 'pedidos'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-stone-500 mt-0.5">
+                  Exibindo todos os pedidos dentro do período e filtros selecionados (incluindo pedidos arquivados após 48h).
+                </p>
+              </div>
+
+              <div className="relative w-full sm:w-72">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+                <input
+                  type="text"
+                  value={historySearchTerm}
+                  onChange={(e) => setHistorySearchTerm(e.target.value)}
+                  placeholder="Buscar por nº, cliente, telefone ou item..."
+                  className="w-full pl-9 pr-3 py-1.5 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-800 focus:outline-none focus:border-stone-900 focus:bg-white transition-all"
+                />
+              </div>
+            </div>
+
+            {displayedHistoryOrders.length === 0 ? (
               <div className="py-8 text-center text-stone-400 text-xs font-medium">
-                Nenhum pedido cancelado no período selecionado.
+                Nenhum pedido encontrado para os filtros selecionados.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1029,24 +1126,188 @@ export const PerformanceView: React.FC = () => {
                   <thead>
                     <tr className="border-b border-stone-200 bg-stone-50 text-stone-500 font-semibold uppercase">
                       <th className="py-2.5 px-3">Nº Pedido</th>
+                      <th className="py-2.5 px-3">Data / Hora</th>
                       <th className="py-2.5 px-3">Cliente</th>
-                      <th className="py-2.5 px-3">Data</th>
+                      <th className="py-2.5 px-3">Tipo</th>
+                      <th className="py-2.5 px-3">Itens</th>
+                      <th className="py-2.5 px-3">Forma de Pagamento</th>
+                      <th className="py-2.5 px-3">Status</th>
                       <th className="py-2.5 px-3 text-right">Valor</th>
+                      <th className="py-2.5 px-3 text-center">Detalhes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
-                    {filteredOrders
-                      .filter((o) => o.status === 'Cancelado')
-                      .map((o) => (
-                        <tr key={o.id}>
-                          <td className="py-2.5 px-3 font-bold text-rose-600">{o.senha}</td>
-                          <td className="py-2.5 px-3 font-medium text-stone-800">{o.cliente}</td>
-                          <td className="py-2.5 px-3 text-stone-500">{o.dataCriacao}</td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold text-stone-900">
-                            R$ {o.total.toFixed(2).replace('.', ',')}
-                          </td>
-                        </tr>
-                      ))}
+                    {displayedHistoryOrders.map((o) => {
+                      const isExpanded = expandedOrderId === o.id;
+                      const isArchived48h = isOrderOlderThan48Hours(o);
+                      const isCanceled = o.status === 'Cancelado';
+                      const isCompleted = o.status === 'Entregue' || o.status === 'Pago' || o.status === 'Pronto';
+                      const locCode = getOrderCodigoLocalizador(o);
+                      const displayNum = formatOrderNumber(o.senha || o.id.slice(-3));
+                      const paymentLabel = o.formaPagamentoDetalhe || o.metodoPagamento || 'Não informado';
+                      const channelLabel =
+                        o.tipoPedido === 'delivery'
+                          ? 'Delivery'
+                          : o.tipoPedido === 'retirada'
+                          ? 'Retirada'
+                          : 'Balcão / Totem';
+
+                      return (
+                        <React.Fragment key={o.id}>
+                          <tr
+                            onClick={() => setExpandedOrderId(isExpanded ? null : o.id)}
+                            className={`hover:bg-stone-50/90 transition-colors cursor-pointer ${
+                              isExpanded ? 'bg-stone-50' : ''
+                            }`}
+                          >
+                            <td className="py-2.5 px-3">
+                              <div className="font-bold text-stone-900">{displayNum}</div>
+                              <div className="text-[10px] font-mono text-stone-400">Loc: {locCode}</div>
+                            </td>
+                            <td className="py-2.5 px-3 text-stone-600 whitespace-nowrap">
+                              <div>{o.dataCriacao}</div>
+                              {isArchived48h && (
+                                <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-stone-500 bg-stone-100 border border-stone-200 px-1.5 py-0.2 rounded mt-0.5">
+                                  <Archive size={9} /> +48h (Arquivo)
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-semibold text-stone-800">{o.cliente}</div>
+                              {o.whatsapp && (
+                                <div className="text-[10px] text-stone-400">{o.whatsapp}</div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-700 font-semibold text-[10px] uppercase">
+                                {channelLabel}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-stone-600 max-w-[220px] truncate">
+                              {(o.itens || []).map((i) => `${i.quantidade}x ${i.nomeProduto}`).join(', ')}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-semibold text-stone-800 flex items-center gap-1">
+                                <CreditCard size={12} className="text-stone-400 shrink-0" />
+                                <span>{paymentLabel}</span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                  isCanceled
+                                    ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                                    : o.status === 'Entregue'
+                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                    : isCompleted
+                                    ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                                    : 'bg-amber-100 text-amber-800 border border-amber-200'
+                                }`}
+                              >
+                                {o.status === 'Entregue' ? 'Concluído' : o.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-stone-900 whitespace-nowrap">
+                              R$ {Number(o.total || 0).toFixed(2).replace('.', ',')}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setExpandedOrderId(isExpanded ? null : o.id);
+                                }}
+                                className="p-1 rounded hover:bg-stone-200 text-stone-500 hover:text-stone-900 transition-colors cursor-pointer"
+                                title="Ver detalhes do pedido"
+                              >
+                                {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                              </button>
+                            </td>
+                          </tr>
+
+                          {isExpanded && (
+                            <tr className="bg-stone-50/80 border-b border-stone-200">
+                              <td colSpan={9} className="p-4">
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                                  <div className="bg-white p-3.5 rounded-xl border border-stone-200 space-y-2">
+                                    <div className="font-bold text-stone-800 uppercase text-[10px] tracking-wider border-b border-stone-100 pb-1.5">
+                                      Itens do Pedido ({displayNum})
+                                    </div>
+                                    <div className="space-y-1.5">
+                                      {(o.itens || []).map((item) => (
+                                        <div key={item.id} className="flex justify-between items-start gap-2">
+                                          <div>
+                                            <span className="font-bold text-stone-900">
+                                              {item.quantidade}x {item.nomeProduto}
+                                            </span>
+                                            {item.complementosSelecionados && item.complementosSelecionados.length > 0 && (
+                                              <div className="text-[11px] text-stone-500 pl-2">
+                                                + {item.complementosSelecionados.map((c) => c.ingredienteNome).join(', ')}
+                                              </div>
+                                            )}
+                                            {item.ingredientesRemovidos && item.ingredientesRemovidos.length > 0 && (
+                                              <div className="text-[11px] text-rose-600 pl-2">
+                                                Sem: {item.ingredientesRemovidos.join(', ')}
+                                              </div>
+                                            )}
+                                            {item.observacao && (
+                                              <div className="text-[11px] text-amber-700 pl-2">
+                                                Obs: {item.observacao}
+                                              </div>
+                                            )}
+                                          </div>
+                                          <span className="font-mono font-semibold text-stone-700 shrink-0">
+                                            R$ {(item.precoUnitario * item.quantidade).toFixed(2).replace('.', ',')}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  <div className="bg-white p-3.5 rounded-xl border border-stone-200 space-y-2">
+                                    <div className="font-bold text-stone-800 uppercase text-[10px] tracking-wider border-b border-stone-100 pb-1.5">
+                                      Dados de Atendimento & Pagamento
+                                    </div>
+                                    <div className="space-y-1 text-stone-600">
+                                      <div>
+                                        <strong className="text-stone-800">Cliente:</strong> {o.cliente}
+                                      </div>
+                                      {o.whatsapp && (
+                                        <div className="flex items-center gap-1">
+                                          <Phone size={11} className="text-stone-400" />
+                                          <strong className="text-stone-800">WhatsApp:</strong> {o.whatsapp}
+                                        </div>
+                                      )}
+                                      <div>
+                                        <strong className="text-stone-800">Pagamento Escolhido:</strong> {paymentLabel}
+                                      </div>
+                                      {o.trocoPara && (
+                                        <div>
+                                          <strong className="text-stone-800">Troco para:</strong> R$ {o.trocoPara}
+                                        </div>
+                                      )}
+                                      {o.enderecoEntrega && (
+                                        <div className="pt-1 flex items-start gap-1 text-stone-700">
+                                          <MapPin size={12} className="text-amber-600 shrink-0 mt-0.5" />
+                                          <span>
+                                            <strong>Endereço:</strong> {o.enderecoEntrega.rua}, {o.enderecoEntrega.numero} -{' '}
+                                            {o.enderecoEntrega.bairro}
+                                            {o.enderecoEntrega.complemento ? ` (${o.enderecoEntrega.complemento})` : ''}
+                                            {o.enderecoEntrega.taxaEntrega !== undefined
+                                              ? ` • Taxa: R$ ${Number(o.enderecoEntrega.taxaEntrega).toFixed(2).replace('.', ',')}`
+                                              : ''}
+                                          </span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
