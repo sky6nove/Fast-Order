@@ -92,7 +92,9 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
     { id: 'raios', label: 'Aros & Raios', icon: <Compass size={18} /> },
     { id: 'settings', label: 'Configurações', icon: <Settings size={18} /> },
     { id: 'users', label: 'Usuários', icon: <Users size={18} /> },
-    { id: 'multitenant', label: 'Multi-Empresas', icon: <Building2 size={18} /> },
+    ...(store.isSuperAdmin
+      ? [{ id: 'multitenant' as SystemPermission, label: 'Multi-Empresas', icon: <Building2 size={18} /> }]
+      : []),
     { id: 'manual', label: 'Manual', icon: <BookOpen size={18} /> },
   ];
 
@@ -160,18 +162,8 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
             </h1>
             <div className="flex items-center gap-1.5 mt-0.5">
               <p className="text-[10px] text-stone-400 font-semibold tracking-wider uppercase truncate">
-                {store.activeTenantSlug === 'default' ? 'Matriz Principal' : `Loja: ${store.activeTenantSlug}`}
+                {store.isSuperAdmin ? 'Super Admin • Matriz' : 'Painel Administrativo'}
               </p>
-              {store.activeTenantSlug !== 'default' && (
-                <button
-                  type="button"
-                  onClick={() => store.switchTenant('default')}
-                  className="text-[9px] px-1.5 py-0.5 rounded bg-[#D94B2B]/20 text-[#f57c62] hover:bg-[#D94B2B] hover:text-white font-bold transition-colors cursor-pointer shrink-0"
-                  title="Voltar para a Loja Matriz Principal"
-                >
-                  Matriz
-                </button>
-              )}
             </div>
           </div>
         ) : (
@@ -477,7 +469,7 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
                   <div className="flex items-center gap-1">
                     {currentUser.role === 'admin' ? (
                       <span className="text-[10px] text-purple-400 font-semibold flex items-center gap-0.5">
-                        <Shield size={10} /> Admin
+                        <Shield size={10} /> {store.isSuperAdmin ? 'Super Admin' : 'Admin'}
                       </span>
                     ) : (
                       <span className="text-[10px] text-stone-400 font-semibold flex items-center gap-0.5">

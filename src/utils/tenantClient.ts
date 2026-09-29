@@ -22,9 +22,24 @@ function syncTenantCookie(slug: string): void {
   } catch {}
 }
 
+const RESERVED_ROOT_SEGMENTS = new Set([
+  'default',
+  'api',
+  'src',
+  'assets',
+  'acompanhar',
+  'index.html',
+  'favicon.ico',
+  'loja',
+  'empresa',
+  'tenant',
+]);
+
 /**
- * Resolves the active tenant slug from URL query params (?empresa=, ?loja=, ?tenant=),
- * hash query params, pathname (/loja/:slug), or sessionStorage.
+ * Resolves the active tenant slug from:
+ * 1. Direct URL path /:slug (e.g. /horadolanche)
+ * 2. /loja/:slug or /empresa/:slug
+ * 3. URL query params (?empresa=, ?loja=, ?tenant=) or hash query params
  */
 export function getActiveTenantSlug(): string {
   if (typeof window === 'undefined') return 'default';
@@ -66,9 +81,9 @@ export function getActiveTenantSlug(): string {
     }
 
     // Check pathname /loja/:slug or /empresa/:slug
-    const pathMatch = window.location.pathname.match(/^\/(?:loja|empresa|tenant)\/([a-zA-Z0-9-_]+)/i);
-    if (pathMatch && pathMatch[1]) {
-      const slug = sanitizeTenantSlug(pathMatch[1]);
+    const prefixedMatch = window.location.pathname.match(/^\/(?:loja|empresa|tenant)\/([a-zA-Z0-9-_]+)/i);
+    if (prefixedMatch && prefixedMatch[1]) {
+      const slug = sanitizeTenantSlug(prefixedMatch[1]);
       try {
         sessionStorage.setItem(TENANT_SESSION_KEY, slug);
       } catch {}
@@ -76,13 +91,24 @@ export function getActiveTenantSlug(): string {
       return slug;
     }
 
-    // Fallback to sessionStorage for this browser tab
-    const saved = sessionStorage.getItem(TENANT_SESSION_KEY);
-    if (saved) {
-      const slug = sanitizeTenantSlug(saved);
-      syncTenantCookie(slug);
-      return slug;
+    // Check direct pathname /:slug (e.g. https://fastorder.vendabella.uk/horadolanche)
+    const directMatch = window.location.pathname.match(/^\/([a-zA-Z0-9-_]+)(?:\/|$)/);
+    if (directMatch && directMatch[1]) {
+      const candidate = directMatch[1].toLowerCase();
+      if (!RESERVED_ROOT_SEGMENTS.has(candidate) && !candidate.includes('.')) {
+        const slug = sanitizeTenantSlug(candidate);
+        try {
+          sessionStorage.setItem(TENANT_SESSION_KEY, slug);
+        } catch {}
+        syncTenantCookie(slug);
+        return slug;
+      }
     }
+
+    // No tenant in URL search, hash, or pathname -> Root URL is strictly the 'default' (Matriz) store
+    try {
+      sessionStorage.setItem(TENANT_SESSION_KEY, 'default');
+    } catch {}
   } catch (e) {
     // ignore URL parse errors
   }
@@ -103,24 +129,8 @@ export function setActiveTenantSlug(slug: string, reload = true): void {
   syncTenantCookie(clean);
 
   if (reload) {
-    const url = new URL(window.location.href);
-    // Clear operational view params when switching store from admin
-    url.searchParams.delete('view');
-    url.searchParams.delete('modulo');
-    url.searchParams.delete('token');
-    url.searchParams.delete('totem');
-    url.searchParams.delete('cozinha');
-    url.searchParams.delete('painel');
-    url.searchParams.delete('delivery');
-    url.searchParams.delete('entregador');
-    url.searchParams.delete('loja');
-    url.searchParams.delete('tenant');
-
-    if (clean === 'default') {
-      url.searchParams.delete('empresa');
-    } else {
-      url.searchParams.set('empresa', clean);
-    }
+    const pathPrefix = clean === 'default' ? '/' : `/${encodeURIComponent(clean)}`;
+    const url = new URL(window.location.origin + pathPrefix);
     url.hash = '#dashboard';
     window.location.href = url.toString();
   }
@@ -137,7 +147,7 @@ export function getTenantStorageKey(baseKey: string, explicitSlug?: string): str
 }
 
 /**
- * Builds a full URL for a specific tenant.
+ * Builds a clean full URL for a specific tenant using direct /:slug format.
  */
 export function buildTenantUrl(
   slug: string,
@@ -146,10 +156,8 @@ export function buildTenantUrl(
 ): string {
   if (typeof window === 'undefined') return '/';
   const clean = sanitizeTenantSlug(slug);
-  const url = new URL(window.location.origin + window.location.pathname);
-  if (clean !== 'default') {
-    url.searchParams.set('empresa', clean);
-  }
+  const pathPrefix = clean === 'default' ? '/' : `/${encodeURIComponent(clean)}`;
+  const url = new URL(window.location.origin + pathPrefix);
   if (extraParams) {
     for (const [k, v] of Object.entries(extraParams)) {
       if (v !== undefined && v !== null && v !== '') {

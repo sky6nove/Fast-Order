@@ -133,16 +133,15 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
 }
 
 /**
- * Builds the full external complex access URL for an operational module.
+ * Builds the full external complex access URL for an operational module using clean /:slug path.
  */
 export function getOperationalUrl(module: OperationalModule, token: string, explicitTenantSlug?: string): string {
   const tenantSlug = explicitTenantSlug ? sanitizeTenantSlug(explicitTenantSlug) : getActiveTenantSlug();
-  const tenantQuery = tenantSlug !== 'default' ? `empresa=${encodeURIComponent(tenantSlug)}&` : '';
+  const pathPrefix = tenantSlug === 'default' ? '/' : `/${encodeURIComponent(tenantSlug)}`;
 
   if (typeof window === 'undefined') {
-    return `/?${tenantQuery}view=${module}&token=${token}`;
+    return `${pathPrefix}?view=${module}&token=${token}`;
   }
 
-  const base = `${window.location.origin}${window.location.pathname}`;
-  return `${base}?${tenantQuery}view=${module}&token=${encodeURIComponent(token)}`;
+  return `${window.location.origin}${pathPrefix}?view=${module}&token=${encodeURIComponent(token)}`;
 }

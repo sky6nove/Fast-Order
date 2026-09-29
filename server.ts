@@ -52,9 +52,22 @@ async function startServer() {
   };
 
   // ==========================================
-  // MULTI-TENANT SAAS MANAGEMENT ENDPOINTS
+  // MULTI-TENANT SAAS MANAGEMENT ENDPOINTS (SUPER ADMIN / DEFAULT TENANT ONLY)
   // ==========================================
+  const requireSuperAdminTenant = (req: express.Request, res: express.Response): boolean => {
+    const reqSlug = resolveRequestTenantSlug(req);
+    if (reqSlug !== 'default') {
+      res.status(403).json({
+        success: false,
+        error: 'Acesso negado: A Central Multi-Empresas é restrita ao Super Admin (Matriz).',
+      });
+      return false;
+    }
+    return true;
+  };
+
   app.get('/api/tenants', (req, res) => {
+    if (!requireSuperAdminTenant(req, res)) return;
     try {
       const data = getAllTenantsWithStats();
       res.json({
@@ -66,26 +79,8 @@ async function startServer() {
     }
   });
 
-  app.get('/api/tenants/public-list', (req, res) => {
-    try {
-      const registry = loadTenantsRegistry();
-      const publicList = registry.map((t) => {
-        const ctx = getTenantContext(t.slug);
-        loadTenantStateFromDisk(ctx);
-        return {
-          slug: t.slug,
-          nome: ctx.storeState?.settings?.nomeLoja || t.nome,
-          ativo: t.ativo,
-          isDefault: Boolean(t.isDefault || t.slug === 'default'),
-        };
-      });
-      res.json({ success: true, tenants: publicList });
-    } catch (err: any) {
-      res.status(500).json({ success: false, error: 'Erro ao consultar lojas.' });
-    }
-  });
-
   app.post('/api/tenants', async (req, res) => {
+    if (!requireSuperAdminTenant(req, res)) return;
     try {
       const result = await createNewTenantStore(req.body || {});
       if (!result.success) {
@@ -103,6 +98,7 @@ async function startServer() {
   });
 
   app.put('/api/tenants/:slug', async (req, res) => {
+    if (!requireSuperAdminTenant(req, res)) return;
     try {
       const targetSlug = sanitizeTenantSlug(req.params.slug);
       const updates = req.body || {};
@@ -152,6 +148,7 @@ async function startServer() {
   });
 
   app.post('/api/tenants/:slug/toggle-status', (req, res) => {
+    if (!requireSuperAdminTenant(req, res)) return;
     try {
       const targetSlug = sanitizeTenantSlug(req.params.slug);
       if (targetSlug === 'default') {
@@ -179,6 +176,7 @@ async function startServer() {
   });
 
   app.delete('/api/tenants/:slug', async (req, res) => {
+    if (!requireSuperAdminTenant(req, res)) return;
     try {
       const targetSlug = sanitizeTenantSlug(req.params.slug);
       if (targetSlug === 'default') {

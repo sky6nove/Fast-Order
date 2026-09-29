@@ -96,7 +96,7 @@ const InvalidOperationalTokenView: React.FC<{
 };
 
 const MainAppContent: React.FC = () => {
-  const { currentUser, activeTab, setActiveTab, hasPermission, settings, tenantBlocked, tenantInfo, switchTenant } = useStore();
+  const { currentUser, activeTab, setActiveTab, hasPermission, settings, tenantBlocked, tenantInfo, isSuperAdmin } = useStore();
   const [forceAdminLoginMode, setForceAdminLoginMode] = useState(false);
 
   if (tenantBlocked) {
@@ -109,15 +109,8 @@ const MainAppContent: React.FC = () => {
           Loja Temporariamente Indisponível
         </h2>
         <p className="text-sm text-stone-400 max-w-md mb-6 leading-relaxed">
-          O acesso ao sistema da empresa <strong className="text-stone-200">{tenantInfo?.nome || settings.nomeLoja}</strong> encontra-se temporariamente suspenso pelo administrador da plataforma.
+          O acesso ao sistema da empresa <strong className="text-stone-200">{tenantInfo?.nome || settings.nomeLoja}</strong> encontra-se temporariamente suspenso. Entre em contato com o suporte administrativo da plataforma para regularização.
         </p>
-        <button
-          onClick={() => switchTenant('default')}
-          className="inline-flex items-center gap-2 bg-[#D94B2B] hover:bg-[#b83b1e] text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-colors cursor-pointer"
-        >
-          <ArrowLeft size={16} />
-          <span>Voltar para a Loja Matriz Principal</span>
-        </button>
       </div>
     );
   }
@@ -241,6 +234,7 @@ const MainAppContent: React.FC = () => {
     if (['raios', 'raios-entrega'].includes(tab)) return hasPermission('raios') || hasPermission('settings') || hasPermission('delivery');
     if (['settings', 'configuracoes'].includes(tab)) return hasPermission('settings');
     if (['users', 'usuarios'].includes(tab)) return hasPermission('users');
+    if (['multitenant', 'empresas'].includes(tab)) return isSuperAdmin;
     if (tab === 'manual') return hasPermission('manual');
     return true;
   };
@@ -280,7 +274,7 @@ const MainAppContent: React.FC = () => {
             {(activeTab === 'raios' || activeTab === 'raios-entrega') && <DeliveryRaiosView />}
             {(activeTab === 'settings' || activeTab === 'configuracoes') && <SettingsView />}
             {(activeTab === 'users' || activeTab === 'usuarios') && <UsersView />}
-            {(activeTab === 'multitenant' || activeTab === 'empresas') && <MultiTenantAdminView />}
+            {(activeTab === 'multitenant' || activeTab === 'empresas') && isSuperAdmin && <MultiTenantAdminView />}
             {activeTab === 'manual' && <ManualView />}
           </>
         )}

@@ -179,6 +179,7 @@ interface StoreContextType {
 
   // Multi-Tenant (SaaS)
   activeTenantSlug: string;
+  isSuperAdmin: boolean;
   tenantBlocked: boolean;
   tenantInfo: TenantCompany | null;
   switchTenant: (slug: string) => void;
@@ -307,12 +308,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
 
   const [activeTab, setActiveTabState] = useState<string>(() => {
-    return getTabFromHash();
+    const initial = getTabFromHash();
+    if (ACTIVE_TENANT_SLUG !== 'default' && (initial === 'multitenant' || initial === 'empresas')) {
+      return 'dashboard';
+    }
+    return initial;
   });
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [activeTenantSlug] = useState<string>(() => ACTIVE_TENANT_SLUG);
   const [tenantBlocked, setTenantBlocked] = useState<boolean>(false);
   const [tenantInfo, setTenantInfo] = useState<TenantCompany | null>(null);
+
+  const isSuperAdmin = Boolean(
+    activeTenantSlug === 'default' && currentUser && currentUser.role === 'admin'
+  );
 
   const switchTenant = useCallback((slug: string) => {
     setActiveTenantSlug(slug, true);
@@ -320,15 +329,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Sync activeTab with browser URL hash and History navigation (Back / Forward)
   const setActiveTab = useCallback((tab: string) => {
-    setActiveTabState(tab);
+    const safeTab =
+      ACTIVE_TENANT_SLUG !== 'default' && (tab === 'multitenant' || tab === 'empresas')
+        ? 'dashboard'
+        : tab;
+    setActiveTabState(safeTab);
     if (typeof window !== 'undefined') {
       try {
         const currentHash = decodeURIComponent(window.location.hash.replace(/^#\/?/, '').trim()).toLowerCase();
-        if (currentHash !== tab.toLowerCase()) {
-          window.history.pushState({ tab }, '', `#${tab}`);
+        if (currentHash !== safeTab.toLowerCase()) {
+          window.history.pushState({ tab: safeTab }, '', `#${safeTab}`);
         }
       } catch (e) {
-        window.history.pushState({ tab }, '', `#${tab}`);
+        window.history.pushState({ tab: safeTab }, '', `#${safeTab}`);
       }
     }
   }, []);
@@ -2002,6 +2015,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const hasPermission = (permission: SystemPermission): boolean => {
     if (!currentUser) return false;
+    if (permission === 'multitenant') {
+      return activeTenantSlug === 'default' && currentUser.role === 'admin';
+    }
     if (currentUser.role === 'admin') return true;
     return currentUser.permissoes.includes(permission);
   };
@@ -2347,6 +2363,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         markOrderChatMessagesAsRead,
         markAllOrdersChatMessagesAsRead,
         activeTenantSlug,
+        isSuperAdmin,
         tenantBlocked,
         tenantInfo,
         switchTenant,

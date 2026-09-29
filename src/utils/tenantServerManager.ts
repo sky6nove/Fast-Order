@@ -74,6 +74,19 @@ export function sanitizeTenantSlug(raw: string | null | undefined): string {
   return cleaned || 'default';
 }
 
+const RESERVED_ROOT_SEGMENTS = new Set([
+  'default',
+  'api',
+  'src',
+  'assets',
+  'acompanhar',
+  'index.html',
+  'favicon.ico',
+  'loja',
+  'empresa',
+  'tenant',
+]);
+
 export function resolveRequestTenantSlug(req: any): string {
   const fromHeader = req.headers?.['x-tenant-id'];
   const fromQuery = req.query?.empresa || req.query?.loja || req.query?.tenant;
@@ -89,9 +102,17 @@ export function resolveRequestTenantSlug(req: any): string {
         refUrl.searchParams.get('loja') ||
         refUrl.searchParams.get('tenant');
       if (!fromReferer) {
-        const pathMatch = refUrl.pathname.match(/^\/(?:loja|empresa|tenant)\/([a-zA-Z0-9-_]+)/i);
-        if (pathMatch && pathMatch[1]) {
-          fromReferer = pathMatch[1];
+        const prefixedMatch = refUrl.pathname.match(/^\/(?:loja|empresa|tenant)\/([a-zA-Z0-9-_]+)/i);
+        if (prefixedMatch && prefixedMatch[1]) {
+          fromReferer = prefixedMatch[1];
+        } else {
+          const directMatch = refUrl.pathname.match(/^\/([a-zA-Z0-9-_]+)(?:\/|$)/);
+          if (directMatch && directMatch[1]) {
+            const candidate = directMatch[1].toLowerCase();
+            if (!RESERVED_ROOT_SEGMENTS.has(candidate) && !candidate.includes('.')) {
+              fromReferer = candidate;
+            }
+          }
         }
       }
     } catch {}
@@ -482,8 +503,8 @@ export async function createNewTenantStore(params: {
   adminPassword?: string;
 }): Promise<{ success: boolean; tenant?: TenantRegistryItem; error?: string }> {
   const cleanSlug = sanitizeTenantSlug(params.slug || params.nome);
-  if (!cleanSlug || cleanSlug === 'default') {
-    return { success: false, error: 'Identificador (slug) inválido ou reservado.' };
+  if (!cleanSlug || RESERVED_ROOT_SEGMENTS.has(cleanSlug)) {
+    return { success: false, error: 'Identificador (slug) inválido ou reservado pelo sistema.' };
   }
 
   const registry = loadTenantsRegistry();

@@ -36,7 +36,7 @@ import {
 } from 'lucide-react';
 
 export const MultiTenantAdminView: React.FC = () => {
-  const { activeTenantSlug, switchTenant } = useStore();
+  const { activeTenantSlug, isSuperAdmin, setActiveTab } = useStore();
   const [tenants, setTenants] = useState<TenantCompany[]>([]);
   const [performance, setPerformance] = useState<ServerPerformanceStats | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -77,6 +77,10 @@ export const MultiTenantAdminView: React.FC = () => {
   };
 
   const fetchTenantsData = useCallback(async (quiet = false) => {
+    if (!isSuperAdmin || activeTenantSlug !== 'default') {
+      setLoading(false);
+      return;
+    }
     if (!quiet) setLoading(true);
     try {
       const res = await fetch('/api/tenants');
@@ -270,9 +274,6 @@ export const MultiTenantAdminView: React.FC = () => {
         setTenants(data.tenants || []);
         if (data.performance) setPerformance(data.performance);
         showToast('success', `Empresa "${target.nome}" excluída permanentemente.`);
-        if (activeTenantSlug === target.slug) {
-          switchTenant('default');
-        }
       } else {
         showToast('error', data.error || 'Erro ao excluir empresa.');
       }
@@ -306,6 +307,26 @@ export const MultiTenantAdminView: React.FC = () => {
   const totalMonthlyRevenue = tenants
     .filter((t) => t.ativo && !t.isDefault)
     .reduce((acc, t) => acc + (Number(t.valorMensalidade) || 0), 0);
+
+  if (!isSuperAdmin || activeTenantSlug !== 'default') {
+    return (
+      <div className="p-12 text-center max-w-md mx-auto mt-16">
+        <div className="w-14 h-14 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center mx-auto mb-4">
+          <AlertCircle size={28} />
+        </div>
+        <h3 className="text-xl font-serif font-bold text-stone-900 mb-1">Acesso Exclusivo do Super Admin</h3>
+        <p className="text-xs text-stone-500 mb-6">
+          A Central Multi-Empresas é restrita exclusivamente ao Super Administrador da Loja Matriz Principal.
+        </p>
+        <button
+          onClick={() => setActiveTab('dashboard')}
+          className="px-4 py-2 bg-stone-900 text-white rounded-xl text-xs font-bold hover:bg-stone-800 transition-colors cursor-pointer"
+        >
+          Voltar ao Dashboard
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto space-y-6">
@@ -599,7 +620,7 @@ export const MultiTenantAdminView: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-500 mt-1">
                     <span className="inline-flex items-center gap-1 font-mono bg-stone-100 px-2 py-0.5 rounded text-stone-700">
                       <Globe size={12} className="text-[#D94B2B]" />
-                      {tenant.slug === 'default' ? 'URL Raiz (Padrão)' : `?empresa=${tenant.slug}`}
+                      {tenant.slug === 'default' ? 'URL Raiz (/)' : `/${tenant.slug}`}
                     </span>
                     {tenant.responsavel && (
                       <span>
@@ -741,21 +762,22 @@ export const MultiTenantAdminView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Switch Active Store Button */}
+              {/* Open Store Panel Action */}
               <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2">
-                {isCurrent ? (
+                {tenant.isDefault ? (
                   <div className="w-full py-2.5 px-4 rounded-xl bg-stone-100 text-stone-700 text-xs font-bold text-center">
-                    ✓ Você está gerenciando esta loja no momento
+                    ✓ Matriz Principal (Super Admin)
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => switchTenant(tenant.slug)}
+                  <a
+                    href={adminUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="w-full py-2.5 px-4 rounded-xl bg-stone-900 hover:bg-[#D94B2B] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <ArrowRightLeft size={15} />
-                    <span>Alternar Painel para "{tenant.nome}"</span>
-                  </button>
+                    <ExternalLink size={15} />
+                    <span>Abrir Painel de "{tenant.nome}" em Nova Aba</span>
+                  </a>
                 )}
               </div>
             </div>
@@ -820,7 +842,7 @@ export const MultiTenantAdminView: React.FC = () => {
                     className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-mono outline-none focus:border-[#D94B2B] disabled:bg-stone-100 disabled:text-stone-500"
                   />
                   <p className="text-[11px] text-stone-400 mt-1">
-                    Link de acesso: <code className="text-stone-600">?empresa={slug || 'nome-da-loja'}</code>
+                    Link direto da empresa: <code className="text-stone-600">/{slug || 'nome-da-loja'}</code>
                   </p>
                 </div>
               </div>
