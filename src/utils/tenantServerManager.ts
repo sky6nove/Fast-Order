@@ -26,6 +26,7 @@ const useMultiFileAuthState =
 export const DATA_DIR = path.join(process.cwd(), 'data');
 export const TENANTS_DIR = path.join(DATA_DIR, 'tenants');
 export const TENANTS_REGISTRY_PATH = path.join(DATA_DIR, 'tenants_registry.json');
+export const SAAS_CONFIG_PATH = path.join(DATA_DIR, 'saas_config.json');
 
 export interface TenantRegistryItem {
   id: string;
@@ -37,11 +38,70 @@ export interface TenantRegistryItem {
   plano?: 'mensal' | 'trimestral' | 'anual' | 'vitalicio' | 'teste';
   valorMensalidade?: number;
   vencimento?: string;
+  diaVencimento?: number;
+  proximoVencimento?: string; // YYYY-MM-DD
+  statusFinanceiro?: 'em_dia' | 'pendente' | 'atrasado' | 'isento';
+  diasAtraso?: number;
+  ultimoPagamentoEm?: string;
+  ultimoValorPago?: number;
+  motivoBloqueio?: string;
   ativo: boolean;
   criadoEm: string;
   observacoes?: string;
   isDefault?: boolean;
 }
+
+export interface SaasInvoiceItem {
+  id: string;
+  tenantSlug: string;
+  tenantNome: string;
+  referencia: string;
+  valor: number;
+  vencimento: string;
+  status: 'pendente' | 'pago' | 'cancelado';
+  metodoPagamento?: 'pix_mercadopago' | 'pix_manual' | 'dinheiro' | 'transferencia' | 'cartao';
+  criadoEm: string;
+  pagoEm?: string;
+  mpPaymentId?: string;
+  pixQrCode?: string;
+  pixQrCodeBase64?: string;
+  observacao?: string;
+}
+
+export interface SaasSettingsConfig {
+  nomePlataforma: string;
+  whatsappSuporte: string;
+  mercadoPagoAccessToken: string;
+  mercadoPagoPublicKey?: string;
+  pixChave?: string;
+  pixFavorecido?: string;
+  pixBanco?: string;
+  valorMensalidadePadrao: number;
+  diaVencimentoPadrao: number;
+  bloqueioAutomaticoInadimplencia: boolean;
+  diasToleranciaAtraso: number;
+  desbloqueioAutomaticoAposPagamento: boolean;
+  permitirPagamentoNaTelaDeBloqueio: boolean;
+  mensagemCobrancaWhatsapp: string;
+}
+
+export const DEFAULT_SAAS_SETTINGS: SaasSettingsConfig = {
+  nomePlataforma: 'Central SaaS Multi-Empresas',
+  whatsappSuporte: '',
+  mercadoPagoAccessToken: '',
+  mercadoPagoPublicKey: '',
+  pixChave: '',
+  pixFavorecido: '',
+  pixBanco: '',
+  valorMensalidadePadrao: 149.9,
+  diaVencimentoPadrao: 10,
+  bloqueioAutomaticoInadimplencia: false,
+  diasToleranciaAtraso: 5,
+  desbloqueioAutomaticoAposPagamento: true,
+  permitirPagamentoNaTelaDeBloqueio: true,
+  mensagemCobrancaWhatsapp:
+    'Olá *{responsavel}*! Tudo bem?\n\nSegue a fatura da mensalidade do sistema *{plataforma}* referente à empresa *{empresa}*:\n💰 *Valor:* R$ {valor}\n📅 *Vencimento:* {vencimento}\n\nPara pagamento instantâneo via PIX (liberação automática), utilize o código Copia e Cola abaixo:\n\n{pix_copia_cola}',
+};
 
 export interface TenantRuntimeContext {
   slug: string;
@@ -485,6 +545,202 @@ export async function disconnectTenantWhatsAppSession(ctx: TenantRuntimeContext)
 }
 
 // ==========================================
+// SAAS CENTRAL SETTINGS & INVOICES MANAGEMENT
+// ==========================================
+export function loadSaasConfig(): { settings: SaasSettingsConfig; invoices: SaasInvoiceItem[] } {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (fs.existsSync(SAAS_CONFIG_PATH)) {
+      const raw = fs.readFileSync(SAAS_CONFIG_PATH, 'utf-8');
+      const parsed = tryParseJson(raw);
+      if (parsed && typeof parsed === 'object') {
+        return {
+          settings: { ...DEFAULT_SAAS_SETTINGS, ...(parsed.settings || {}) },
+          invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Aviso ao ler saas_config.json:', err);
+  }
+  const initial = { settings: { ...DEFAULT_SAAS_SETTINGS }, invoices: [] as SaasInvoiceItem[] };
+  saveSaasConfig(initial);
+  return initial;
+}
+
+export function saveSaasConfig(data: { settings: SaasSettingsConfig; invoices: SaasInvoiceItem[] }): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(SAAS_CONFIG_PATH, JSON.stringify(data, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Erro ao salvar saas_config.json:', err);
+  }
+}
+
+export function extractDueDay(vencimentoStr?: string, diaVencimento?: number): number {
+  if (diaVencimento && diaVencimento >= 1 && diaVencimento <= 31) {
+    return diaVencimento;
+  }
+  if (vencimentoStr) {
+    const m = String(vencimentoStr).match(/\b([1-9]|[12][0-9]|3[01])\b/);
+    if (m && m[1]) {
+      const n = parseInt(m[1], 10);
+      if (n >= 1 && n <= 31) return n;
+    }
+  }
+  return 10;
+}
+
+export function deriveInitialDueDate(dia: number): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth(); // 0-indexed
+  const safeDay = Math.min(Math.max(dia || 10, 1), 28);
+  let target = new Date(y, m, safeDay);
+  if (target.getTime() < new Date(y, m, now.getDate()).getTime()) {
+    target = new Date(y, m + 1, safeDay);
+  }
+  const yyyy = target.getFullYear();
+  const mm = String(target.getMonth() + 1).padStart(2, '0');
+  const dd = String(target.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function advanceNextDueDate(
+  currentIsoDate?: string,
+  plano?: string,
+  diaVencimento?: number
+): string {
+  const now = new Date();
+  let baseYear = now.getFullYear();
+  let baseMonth = now.getMonth();
+  let baseDay = diaVencimento || 10;
+
+  if (currentIsoDate && /^\d{4}-\d{2}-\d{2}$/.test(currentIsoDate)) {
+    const [y, m, d] = currentIsoDate.split('-').map(Number);
+    baseYear = y;
+    baseMonth = m - 1;
+    baseDay = diaVencimento || d;
+  }
+
+  const monthsToAdd =
+    plano === 'trimestral' ? 3 : plano === 'anual' ? 12 : 1;
+
+  const nextDate = new Date(baseYear, baseMonth + monthsToAdd, Math.min(baseDay, 28));
+  // If advancing from an old overdue date still lands in the past, advance from current month
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (nextDate.getTime() < todayMidnight.getTime()) {
+    const fromToday = new Date(now.getFullYear(), now.getMonth() + monthsToAdd, Math.min(baseDay, 28));
+    const y2 = fromToday.getFullYear();
+    const m2 = String(fromToday.getMonth() + 1).padStart(2, '0');
+    const d2 = String(fromToday.getDate()).padStart(2, '0');
+    return `${y2}-${m2}-${d2}`;
+  }
+
+  const yyyy = nextDate.getFullYear();
+  const mm = String(nextDate.getMonth() + 1).padStart(2, '0');
+  const dd = String(nextDate.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function registerTenantSubscriptionPayment(params: {
+  slug: string;
+  valor?: number;
+  referencia?: string;
+  metodoPagamento?: 'pix_mercadopago' | 'pix_manual' | 'dinheiro' | 'transferencia' | 'cartao';
+  mpPaymentId?: string;
+  proximoVencimentoCustom?: string;
+  desbloquearEmpresa?: boolean;
+  observacao?: string;
+}): { success: boolean; tenant?: TenantRegistryItem; invoice?: SaasInvoiceItem; error?: string } {
+  const cleanSlug = sanitizeTenantSlug(params.slug);
+  const registry = loadTenantsRegistry();
+  const idx = registry.findIndex((t) => t.slug === cleanSlug);
+  if (idx < 0) {
+    return { success: false, error: 'Empresa não encontrada.' };
+  }
+
+  const saasConfig = loadSaasConfig();
+  const tenant = registry[idx];
+  const paidAmount =
+    params.valor !== undefined ? Number(params.valor) : Number(tenant.valorMensalidade || 0);
+  const nowBr = new Date().toLocaleString('pt-BR');
+  const todayBr = new Date().toLocaleDateString('pt-BR');
+
+  const dueDay = extractDueDay(tenant.vencimento, tenant.diaVencimento);
+  const nextDue =
+    params.proximoVencimentoCustom && /^\d{4}-\d{2}-\d{2}$/.test(params.proximoVencimentoCustom)
+      ? params.proximoVencimentoCustom
+      : advanceNextDueDate(tenant.proximoVencimento, tenant.plano, dueDay);
+
+  // Check if there is an existing pending invoice for this tenant (or matching mpPaymentId)
+  let invoice = saasConfig.invoices.find(
+    (inv) =>
+      inv.status === 'pendente' &&
+      inv.tenantSlug === cleanSlug &&
+      (!params.mpPaymentId || inv.mpPaymentId === String(params.mpPaymentId))
+  );
+
+  if (invoice) {
+    invoice.status = 'pago';
+    invoice.valor = paidAmount;
+    invoice.pagoEm = nowBr;
+    invoice.metodoPagamento = params.metodoPagamento || invoice.metodoPagamento || 'pix_manual';
+    if (params.mpPaymentId) invoice.mpPaymentId = String(params.mpPaymentId);
+    if (params.observacao) invoice.observacao = params.observacao;
+  } else {
+    const monthNames = [
+      'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+    ];
+    const now = new Date();
+    const defaultRef = `Mensalidade ${monthNames[now.getMonth()]}/${now.getFullYear()}`;
+    invoice = {
+      id: `inv-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      tenantSlug: cleanSlug,
+      tenantNome: tenant.nome,
+      referencia: params.referencia || defaultRef,
+      valor: paidAmount,
+      vencimento: tenant.proximoVencimento || nextDue,
+      status: 'pago',
+      metodoPagamento: params.metodoPagamento || 'pix_manual',
+      criadoEm: nowBr,
+      pagoEm: nowBr,
+      mpPaymentId: params.mpPaymentId ? String(params.mpPaymentId) : undefined,
+      observacao: params.observacao,
+    };
+    saasConfig.invoices.unshift(invoice);
+  }
+
+  const shouldUnblock =
+    params.desbloquearEmpresa !== undefined
+      ? params.desbloquearEmpresa
+      : saasConfig.settings.desbloqueioAutomaticoAposPagamento !== false;
+
+  const updatedTenant: TenantRegistryItem = {
+    ...tenant,
+    diaVencimento: dueDay,
+    proximoVencimento: nextDue,
+    statusFinanceiro: 'em_dia',
+    diasAtraso: 0,
+    ultimoPagamentoEm: todayBr,
+    ultimoValorPago: paidAmount,
+    ativo: shouldUnblock ? true : tenant.ativo,
+    motivoBloqueio: shouldUnblock ? '' : tenant.motivoBloqueio,
+  };
+
+  registry[idx] = updatedTenant;
+  saveTenantsRegistry(registry);
+  saveSaasConfig(saasConfig);
+
+  return { success: true, tenant: updatedTenant, invoice };
+}
+
+// ==========================================
 // INITIALIZE NEW TENANT STORE DATA
 // ==========================================
 export async function createNewTenantStore(params: {
@@ -496,6 +752,8 @@ export async function createNewTenantStore(params: {
   plano?: 'mensal' | 'trimestral' | 'anual' | 'vitalicio' | 'teste';
   valorMensalidade?: number;
   vencimento?: string;
+  diaVencimento?: number;
+  proximoVencimento?: string;
   observacoes?: string;
   templateMode?: 'blank' | 'demo' | 'clone';
   cloneFromSlug?: string;
@@ -597,6 +855,12 @@ export async function createNewTenantStore(params: {
   ctx.lastUpdated = Date.now();
   await saveTenantStateToDisk(ctx);
 
+  const dueDay = extractDueDay(params.vencimento, params.diaVencimento);
+  const initialDue =
+    params.proximoVencimento && /^\d{4}-\d{2}-\d{2}$/.test(params.proximoVencimento)
+      ? params.proximoVencimento
+      : deriveInitialDueDate(dueDay);
+
   const newTenantItem: TenantRegistryItem = {
     id: `tenant-${Date.now()}`,
     slug: cleanSlug,
@@ -606,7 +870,14 @@ export async function createNewTenantStore(params: {
     documento: params.documento?.trim() || '',
     plano: params.plano || 'mensal',
     valorMensalidade: Number(params.valorMensalidade) || 0,
-    vencimento: params.vencimento?.trim() || '',
+    vencimento: params.vencimento?.trim() || `Todo dia ${dueDay}`,
+    diaVencimento: dueDay,
+    proximoVencimento: initialDue,
+    statusFinanceiro:
+      params.plano === 'vitalicio' || (Number(params.valorMensalidade) || 0) <= 0
+        ? 'isento'
+        : 'pendente',
+    diasAtraso: 0,
     ativo: true,
     criadoEm: new Date().toLocaleDateString('pt-BR'),
     observacoes: params.observacoes?.trim() || '',
@@ -621,11 +892,16 @@ export async function createNewTenantStore(params: {
 
 export function getAllTenantsWithStats() {
   const registry = loadTenantsRegistry();
+  const saasConfig = loadSaasConfig();
   const todayPrefix = new Date().toLocaleDateString('pt-BR'); // DD/MM/YYYY
+
+  const now = new Date();
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  let registryModified = false;
 
   let connectedWhatsappCount = 0;
 
-  const enriched = registry.map((item) => {
+  const enriched = registry.map((item, idx) => {
     const ctx = getTenantContext(item.slug);
     loadTenantStateFromDisk(ctx);
     const s = ctx.storeState || {};
@@ -641,9 +917,61 @@ export function getAllTenantsWithStats() {
 
     const settings = s.settings || {};
 
+    // Evaluate financial status & due date
+    const isExempt =
+      Boolean(item.isDefault) ||
+      item.plano === 'vitalicio' ||
+      Number(item.valorMensalidade || 0) <= 0;
+
+    const dueDay = extractDueDay(item.vencimento, item.diaVencimento);
+    let proximoVencimento = item.proximoVencimento;
+    if (!isExempt && (!proximoVencimento || !/^\d{4}-\d{2}-\d{2}$/.test(proximoVencimento))) {
+      proximoVencimento = deriveInitialDueDate(dueDay);
+      registry[idx].proximoVencimento = proximoVencimento;
+      registry[idx].diaVencimento = dueDay;
+      registryModified = true;
+    }
+
+    let statusFinanceiro: 'em_dia' | 'pendente' | 'atrasado' | 'isento' = isExempt
+      ? 'isento'
+      : item.statusFinanceiro || 'pendente';
+    let diasAtraso = 0;
+
+    if (!isExempt && proximoVencimento && /^\d{4}-\d{2}-\d{2}$/.test(proximoVencimento)) {
+      const [y, m, d] = proximoVencimento.split('-').map(Number);
+      const dueTime = new Date(y, m - 1, d).getTime();
+      const diffDays = Math.floor((todayMidnight - dueTime) / (1000 * 60 * 60 * 24));
+      if (diffDays > 0) {
+        diasAtraso = diffDays;
+        statusFinanceiro = 'atrasado';
+      } else if (diffDays >= -7 && statusFinanceiro !== 'em_dia') {
+        statusFinanceiro = 'pendente';
+      } else if (diffDays < -7 && !item.statusFinanceiro) {
+        statusFinanceiro = 'em_dia';
+      }
+
+      // Automatic blocking on delinquency if configured
+      if (
+        saasConfig.settings.bloqueioAutomaticoInadimplencia &&
+        !item.isDefault &&
+        item.ativo &&
+        diasAtraso > (Number(saasConfig.settings.diasToleranciaAtraso) || 0)
+      ) {
+        item.ativo = false;
+        item.motivoBloqueio = `Bloqueio automático: Mensalidade vencida há ${diasAtraso} dia(s)`;
+        registry[idx].ativo = false;
+        registry[idx].motivoBloqueio = item.motivoBloqueio;
+        registryModified = true;
+      }
+    }
+
     return {
       ...item,
       nome: settings.nomeLoja || item.nome,
+      diaVencimento: dueDay,
+      proximoVencimento,
+      statusFinanceiro,
+      diasAtraso,
       stats: {
         totalProducts: products.length,
         totalOrders: orders.length,
@@ -660,6 +988,10 @@ export function getAllTenantsWithStats() {
     };
   });
 
+  if (registryModified) {
+    saveTenantsRegistry(registry);
+  }
+
   const mem = process.memoryUsage();
   const performance = {
     memoryRssMb: Math.round((mem.rss / 1024 / 1024) * 10) / 10,
@@ -673,5 +1005,10 @@ export function getAllTenantsWithStats() {
     platform: `${process.platform} (${process.arch})`,
   };
 
-  return { tenants: enriched, performance };
+  return {
+    tenants: enriched,
+    performance,
+    saasSettings: saasConfig.settings,
+    saasInvoices: saasConfig.invoices,
+  };
 }

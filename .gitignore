@@ -9,6 +9,7 @@ coverage/
 # Runtime data & session files (prevent losing database, tenants, and WhatsApp auth on git pull)
 data/store_state.json
 data/tenants_registry.json
+data/saas_config.json
 data/tenants/
 data/*.sqlite
 data/*.sqlite-wal

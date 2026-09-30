@@ -29,7 +29,13 @@ import {
   disconnectTenantWhatsAppSession,
   createNewTenantStore,
   getAllTenantsWithStats,
+  loadSaasConfig,
+  saveSaasConfig,
+  extractDueDay,
+  registerTenantSubscriptionPayment,
+  SaasInvoiceItem,
 } from './src/utils/tenantServerManager';
+import qrcodeLib from 'qrcode';
 
 // Load default tenant on startup
 getTenantContext('default');
@@ -97,6 +103,428 @@ async function startServer() {
     }
   });
 
+  // ==========================================
+  // SAAS CENTRAL SETTINGS & FINANCIAL CONTROL ENDPOINTS
+  // ==========================================
+  app.put('/api/tenants/saas-settings', (req, res) => {
+    if (!requireSuperAdminTenant(req, res)) return;
+    try {
+      const incoming = req.body || {};
+      const saasConfig = loadSaasConfig();
+
+      const currentToken = saasConfig.settings.mercadoPagoAccessToken || '';
+      const nextToken =
+        incoming.mercadoPagoAccessToken !== undefined &&
+        !String(incoming.mercadoPagoAccessToken).includes('•••')
+          ? String(incoming.mercadoPagoAccessToken).trim()
+          : currentToken;
+
+      saasConfig.settings = {
+        ...saasConfig.settings,
+        nomePlataforma:
+          incoming.nomePlataforma !== undefined
+            ? String(incoming.nomePlataforma).trim()
+            : saasConfig.settings.nomePlataforma,
+        whatsappSuporte:
+          incoming.whatsappSuporte !== undefined
+            ? String(incoming.whatsappSuporte).trim()
+            : saasConfig.settings.whatsappSuporte,
+        mercadoPagoAccessToken: nextToken,
+        mercadoPagoPublicKey:
+          incoming.mercadoPagoPublicKey !== undefined
+            ? String(incoming.mercadoPagoPublicKey).trim()
+            : saasConfig.settings.mercadoPagoPublicKey,
+        pixChave:
+          incoming.pixChave !== undefined
+            ? String(incoming.pixChave).trim()
+            : saasConfig.settings.pixChave,
+        pixFavorecido:
+          incoming.pixFavorecido !== undefined
+            ? String(incoming.pixFavorecido).trim()
+            : saasConfig.settings.pixFavorecido,
+        pixBanco:
+          incoming.pixBanco !== undefined
+            ? String(incoming.pixBanco).trim()
+            : saasConfig.settings.pixBanco,
+        valorMensalidadePadrao:
+          incoming.valorMensalidadePadrao !== undefined
+            ? Number(incoming.valorMensalidadePadrao) || 0
+            : saasConfig.settings.valorMensalidadePadrao,
+        diaVencimentoPadrao:
+          incoming.diaVencimentoPadrao !== undefined
+            ? Math.min(Math.max(Number(incoming.diaVencimentoPadrao) || 10, 1), 28)
+            : saasConfig.settings.diaVencimentoPadrao,
+        bloqueioAutomaticoInadimplencia:
+          incoming.bloqueioAutomaticoInadimplencia !== undefined
+            ? Boolean(incoming.bloqueioAutomaticoInadimplencia)
+            : saasConfig.settings.bloqueioAutomaticoInadimplencia,
+        diasToleranciaAtraso:
+          incoming.diasToleranciaAtraso !== undefined
+            ? Math.max(Number(incoming.diasToleranciaAtraso) || 0, 0)
+            : saasConfig.settings.diasToleranciaAtraso,
+        desbloqueioAutomaticoAposPagamento:
+          incoming.desbloqueioAutomaticoAposPagamento !== undefined
+            ? Boolean(incoming.desbloqueioAutomaticoAposPagamento)
+            : saasConfig.settings.desbloqueioAutomaticoAposPagamento,
+        permitirPagamentoNaTelaDeBloqueio:
+          incoming.permitirPagamentoNaTelaDeBloqueio !== undefined
+            ? Boolean(incoming.permitirPagamentoNaTelaDeBloqueio)
+            : saasConfig.settings.permitirPagamentoNaTelaDeBloqueio,
+        mensagemCobrancaWhatsapp:
+          incoming.mensagemCobrancaWhatsapp !== undefined
+            ? String(incoming.mensagemCobrancaWhatsapp)
+            : saasConfig.settings.mensagemCobrancaWhatsapp,
+      };
+
+      saveSaasConfig(saasConfig);
+      const data = getAllTenantsWithStats();
+      return res.json({
+        success: true,
+        ...data,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Erro ao salvar configurações da Central SaaS.',
+      });
+    }
+  });
+
+  app.post('/api/tenants/saas-mp/test', async (req, res) => {
+    if (!requireSuperAdminTenant(req, res)) return;
+    try {
+      const saasConfig = loadSaasConfig();
+      const rawToken = req.body?.mercadoPagoAccessToken;
+      const activeToken =
+        rawToken && !String(rawToken).includes('•••')
+          ? String(rawToken).trim()
+          : (saasConfig.settings.mercadoPagoAccessToken || '').trim();
+
+      if (!activeToken || activeToken.length < 10) {
+        return res.status(400).json({
+          success: false,
+          error: 'Informe um Access Token válido do Mercado Pago (ex: APP_USR-...).',
+        });
+      }
+
+      const mpRes = await fetch('https://api.mercadopago.com/users/me', {
+        headers: {
+          Authorization: `Bearer ${activeToken}`,
+        },
+      });
+
+      const mpData = await mpRes.json().catch(() => ({}));
+      if (!mpRes.ok) {
+        return res.status(400).json({
+          success: false,
+          error:
+            mpData?.message ||
+            'Token recusado pelo Mercado Pago. Verifique se copiou o Access Token de Produção corretamente.',
+        });
+      }
+
+      return res.json({
+        success: true,
+        accountId: mpData.id,
+        accountName:
+          [mpData.first_name, mpData.last_name].filter(Boolean).join(' ') ||
+          mpData.nickname ||
+          'Conta Mercado Pago',
+        email: mpData.email || '',
+        nickname: mpData.nickname || '',
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Erro ao testar conexão com Mercado Pago.',
+      });
+    }
+  });
+
+  app.delete('/api/tenants/invoices/:invoiceId', (req, res) => {
+    if (!requireSuperAdminTenant(req, res)) return;
+    try {
+      const { invoiceId } = req.params;
+      const saasConfig = loadSaasConfig();
+      saasConfig.invoices = saasConfig.invoices.filter((inv) => inv.id !== invoiceId);
+      saveSaasConfig(saasConfig);
+      const data = getAllTenantsWithStats();
+      return res.json({
+        success: true,
+        ...data,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Erro ao remover registro financeiro.',
+      });
+    }
+  });
+
+  // Generate PIX charge for a tenant's SaaS monthly subscription using Dedicated SaaS Mercado Pago API
+  app.post('/api/tenants/:slug/generate-pix', async (req, res) => {
+    try {
+      const targetSlug = sanitizeTenantSlug(req.params.slug);
+      const reqSlug = resolveRequestTenantSlug(req);
+      const saasConfig = loadSaasConfig();
+
+      // Allow Super Admin ('default') OR the tenant itself when self-service unblock is enabled
+      if (reqSlug !== 'default' && (reqSlug !== targetSlug || !saasConfig.settings.permitirPagamentoNaTelaDeBloqueio)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Sem permissão para gerar cobrança desta empresa.',
+        });
+      }
+
+      const registry = loadTenantsRegistry();
+      const tenant = registry.find((t) => t.slug === targetSlug);
+      if (!tenant) {
+        return res.status(404).json({ success: false, error: 'Empresa não encontrada.' });
+      }
+
+      const customAmount = req.body?.valor !== undefined ? Number(req.body.valor) : undefined;
+      const amount = Number(
+        (customAmount !== undefined && customAmount > 0
+          ? customAmount
+          : Number(tenant.valorMensalidade) || saasConfig.settings.valorMensalidadePadrao || 149.9
+        ).toFixed(2)
+      );
+
+      const monthNames = [
+        'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+        'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+      ];
+      const now = new Date();
+      const referencia =
+        req.body?.referencia ||
+        `Mensalidade ${monthNames[now.getMonth()]}/${now.getFullYear()} - ${tenant.nome}`;
+
+      const dedicatedToken = (saasConfig.settings.mercadoPagoAccessToken || '').trim();
+      let qrCode = '';
+      let qrCodeBase64 = '';
+      let mpPaymentId = '';
+      let provider: 'mercadopago' | 'manual' = 'manual';
+
+      if (dedicatedToken && dedicatedToken.length > 10 && !dedicatedToken.includes('•••')) {
+        try {
+          const mpResponse = await fetch('https://api.mercadopago.com/v1/payments', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${dedicatedToken}`,
+              'Content-Type': 'application/json',
+              'X-Idempotency-Key': `saas-${targetSlug}-${Date.now()}`,
+            },
+            body: JSON.stringify({
+              transaction_amount: amount,
+              description: `${saasConfig.settings.nomePlataforma || 'SaaS'} - ${referencia}`,
+              payment_method_id: 'pix',
+              payer: {
+                email: `${targetSlug}@fastordersaas.com`,
+                first_name: String(tenant.responsavel || tenant.nome || 'Cliente').substring(0, 30),
+              },
+            }),
+          });
+
+          const mpData = await mpResponse.json().catch(() => ({}));
+          if (mpResponse.ok && mpData) {
+            qrCode = mpData.point_of_interaction?.transaction_data?.qr_code || '';
+            const rawBase64 = mpData.point_of_interaction?.transaction_data?.qr_code_base64 || '';
+            qrCodeBase64 = rawBase64
+              ? rawBase64.startsWith('data:')
+                ? rawBase64
+                : `data:image/png;base64,${rawBase64}`
+              : '';
+            mpPaymentId = mpData.id ? String(mpData.id) : '';
+            if (qrCode || qrCodeBase64) {
+              provider = 'mercadopago';
+            }
+          } else {
+            console.warn('[SaaS Mercado Pago] Resposta não-OK:', mpData);
+          }
+        } catch (mpErr) {
+          console.warn('[SaaS Mercado Pago] Falha ao chamar API, usando fallback PIX:', mpErr);
+        }
+      }
+
+      if (!qrCode) {
+        const pixKey = (saasConfig.settings.pixChave || 'financeiro@fastorder.com').trim();
+        const merchantName = (saasConfig.settings.pixFavorecido || saasConfig.settings.nomePlataforma || 'FASTORDER SAAS')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .substring(0, 25)
+          .toUpperCase();
+        qrCode = `00020126580014BR.GOV.BCB.PIX01${String(pixKey.length).padStart(2, '0')}${pixKey}52040000530398654${String(amount.toFixed(2).length).padStart(2, '0')}${amount.toFixed(2)}5802BR59${String(merchantName.length).padStart(2, '0')}${merchantName}6009SAO PAULO62070503***6304`;
+        try {
+          qrCodeBase64 = await qrcodeLib.toDataURL(qrCode);
+        } catch {}
+        mpPaymentId = `saas-pix-${Date.now()}`;
+      }
+
+      // Create or update pending invoice
+      let pendingInv = saasConfig.invoices.find(
+        (inv) => inv.tenantSlug === targetSlug && inv.status === 'pendente'
+      );
+
+      if (pendingInv) {
+        pendingInv.valor = amount;
+        pendingInv.referencia = referencia;
+        pendingInv.mpPaymentId = mpPaymentId;
+        pendingInv.pixQrCode = qrCode;
+        pendingInv.pixQrCodeBase64 = qrCodeBase64;
+        pendingInv.metodoPagamento = provider === 'mercadopago' ? 'pix_mercadopago' : 'pix_manual';
+      } else {
+        pendingInv = {
+          id: `inv-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          tenantSlug: targetSlug,
+          tenantNome: tenant.nome,
+          referencia,
+          valor: amount,
+          vencimento: tenant.proximoVencimento || new Date().toISOString().split('T')[0],
+          status: 'pendente',
+          metodoPagamento: provider === 'mercadopago' ? 'pix_mercadopago' : 'pix_manual',
+          criadoEm: new Date().toLocaleString('pt-BR'),
+          mpPaymentId,
+          pixQrCode: qrCode,
+          pixQrCodeBase64: qrCodeBase64,
+        };
+        saasConfig.invoices.unshift(pendingInv);
+      }
+
+      saveSaasConfig(saasConfig);
+
+      return res.json({
+        success: true,
+        provider,
+        paymentId: mpPaymentId,
+        qrCode,
+        copyPaste: qrCode,
+        qrCodeBase64,
+        valor: amount,
+        referencia,
+        invoice: pendingInv,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Erro ao gerar cobrança PIX da mensalidade.',
+      });
+    }
+  });
+
+  // Check Mercado Pago status for a tenant's SaaS subscription PIX and auto-unblock on approval
+  app.post('/api/tenants/:slug/check-pix-status', async (req, res) => {
+    try {
+      const targetSlug = sanitizeTenantSlug(req.params.slug);
+      const { paymentId } = req.body || {};
+      const saasConfig = loadSaasConfig();
+      const dedicatedToken = (saasConfig.settings.mercadoPagoAccessToken || '').trim();
+
+      if (!paymentId || String(paymentId).startsWith('saas-pix-')) {
+        return res.json({
+          success: true,
+          status: 'pending',
+          approved: false,
+          message: 'Aguardando confirmação manual ou chave Mercado Pago de produção.',
+        });
+      }
+
+      if (!dedicatedToken) {
+        return res.status(400).json({
+          success: false,
+          error: 'Token do Mercado Pago da Central SaaS não configurado.',
+        });
+      }
+
+      const mpResponse = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(String(paymentId))}`, {
+        headers: {
+          Authorization: `Bearer ${dedicatedToken}`,
+        },
+      });
+
+      if (!mpResponse.ok) {
+        return res.json({ success: true, status: 'pending', approved: false });
+      }
+
+      const mpData = await mpResponse.json();
+      const isApproved = mpData.status === 'approved';
+
+      if (isApproved) {
+        const result = registerTenantSubscriptionPayment({
+          slug: targetSlug,
+          valor: Number(mpData.transaction_amount) || undefined,
+          metodoPagamento: 'pix_mercadopago',
+          mpPaymentId: String(paymentId),
+          desbloquearEmpresa: true,
+          observacao: 'Baixa automática via API Mercado Pago SaaS',
+        });
+
+        const fullData = getAllTenantsWithStats();
+        return res.json({
+          success: true,
+          status: 'approved',
+          approved: true,
+          tenant: result.tenant,
+          invoice: result.invoice,
+          ...fullData,
+        });
+      }
+
+      return res.json({
+        success: true,
+        status: mpData.status || 'pending',
+        approved: false,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Erro ao consultar status no Mercado Pago.',
+      });
+    }
+  });
+
+  // Manual or Super Admin confirmation of subscription payment ("Dar Baixa / Receber Mensalidade")
+  app.post('/api/tenants/:slug/confirm-payment', (req, res) => {
+    if (!requireSuperAdminTenant(req, res)) return;
+    try {
+      const targetSlug = sanitizeTenantSlug(req.params.slug);
+      const {
+        valor,
+        referencia,
+        metodoPagamento,
+        proximoVencimentoCustom,
+        desbloquearEmpresa,
+        observacao,
+      } = req.body || {};
+
+      const result = registerTenantSubscriptionPayment({
+        slug: targetSlug,
+        valor: valor !== undefined ? Number(valor) : undefined,
+        referencia,
+        metodoPagamento: metodoPagamento || 'pix_manual',
+        proximoVencimentoCustom,
+        desbloquearEmpresa: desbloquearEmpresa !== undefined ? Boolean(desbloquearEmpresa) : true,
+        observacao,
+      });
+
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+
+      const data = getAllTenantsWithStats();
+      return res.json({
+        success: true,
+        tenant: result.tenant,
+        invoice: result.invoice,
+        ...data,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Erro ao registrar pagamento da mensalidade.',
+      });
+    }
+  });
+
   app.put('/api/tenants/:slug', async (req, res) => {
     if (!requireSuperAdminTenant(req, res)) return;
     try {
@@ -109,6 +537,13 @@ async function startServer() {
       }
 
       const current = registry[idx];
+      const nextVencimentoStr =
+        updates.vencimento !== undefined ? String(updates.vencimento).trim() : current.vencimento;
+      const nextDiaVencimento =
+        updates.diaVencimento !== undefined
+          ? Number(updates.diaVencimento)
+          : extractDueDay(nextVencimentoStr, current.diaVencimento);
+
       const updatedItem = {
         ...current,
         nome: updates.nome !== undefined ? String(updates.nome).trim() : current.nome,
@@ -117,7 +552,20 @@ async function startServer() {
         documento: updates.documento !== undefined ? String(updates.documento).trim() : current.documento,
         plano: updates.plano !== undefined ? updates.plano : current.plano,
         valorMensalidade: updates.valorMensalidade !== undefined ? Number(updates.valorMensalidade) || 0 : current.valorMensalidade,
-        vencimento: updates.vencimento !== undefined ? String(updates.vencimento).trim() : current.vencimento,
+        vencimento: nextVencimentoStr,
+        diaVencimento: nextDiaVencimento,
+        proximoVencimento:
+          updates.proximoVencimento !== undefined
+            ? String(updates.proximoVencimento).trim()
+            : current.proximoVencimento,
+        statusFinanceiro:
+          updates.statusFinanceiro !== undefined
+            ? updates.statusFinanceiro
+            : current.statusFinanceiro,
+        motivoBloqueio:
+          updates.motivoBloqueio !== undefined
+            ? String(updates.motivoBloqueio).trim()
+            : current.motivoBloqueio,
         ativo: targetSlug === 'default' ? true : (updates.ativo !== undefined ? Boolean(updates.ativo) : current.ativo),
         observacoes: updates.observacoes !== undefined ? String(updates.observacoes).trim() : current.observacoes,
       };
@@ -162,6 +610,11 @@ async function startServer() {
 
       const nextStatus = req.body?.ativo !== undefined ? Boolean(req.body.ativo) : !registry[idx].ativo;
       registry[idx].ativo = nextStatus;
+      if (req.body?.motivoBloqueio !== undefined) {
+        registry[idx].motivoBloqueio = String(req.body.motivoBloqueio).trim();
+      } else if (nextStatus) {
+        registry[idx].motivoBloqueio = '';
+      }
       saveTenantsRegistry(registry);
 
       const data = getAllTenantsWithStats();
@@ -1610,6 +2063,14 @@ async function startServer() {
         error: error?.message || 'Erro ao calcular distância de entrega.',
       });
     }
+  });
+
+  // Prevent any unmatched /api/* route from falling through to the HTML SPA fallback
+  app.all('/api/*', (req, res) => {
+    res.status(404).json({
+      success: false,
+      error: `Rota de API não encontrada: ${req.method} ${req.originalUrl}`,
+    });
   });
 
   // Vite middleware for development

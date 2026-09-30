@@ -43,6 +43,9 @@ import {
   Compass,
   XCircle,
   Building2,
+  RefreshCw,
+  AlertTriangle,
+  RotateCcw,
 } from 'lucide-react';
 
 interface DeliveryViewProps {
@@ -59,15 +62,37 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     createOrder,
     orders,
     confirmPayment,
+    updateOrderPaymentMethod,
+    cancelOrderByCustomerDirectly,
+    sendOrderChatMessage,
     playCallSound,
     syncOrderDirectly,
   } = useStore();
+
+  const ACTIVE_ORDER_STORAGE_KEY = useMemo(
+    () => getTenantStorageKey('fastorder_delivery_active_order_v1'),
+    []
+  );
+  const CART_STORAGE_KEY = useMemo(
+    () => getTenantStorageKey('fastorder_delivery_cart_v1'),
+    []
+  );
+  const CART_COMPLEMENTS_STORAGE_KEY = useMemo(
+    () => getTenantStorageKey('fastorder_delivery_cart_complements_v1'),
+    []
+  );
+  const CUSTOMER_DRAFT_STORAGE_KEY = useMemo(
+    () => getTenantStorageKey('fastorder_delivery_customer_draft_v1'),
+    []
+  );
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [cart, setCart] = useState<OrderItem[]>(() => {
     try {
-      const saved = localStorage.getItem(getTenantStorageKey('fastorder_delivery_cart_v1'));
+      const saved =
+        localStorage.getItem(getTenantStorageKey('fastorder_delivery_cart_v1')) ||
+        localStorage.getItem('fastorder_delivery_cart_v1');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
@@ -81,11 +106,11 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   // Persist cart in localStorage so customer never loses items on refresh or accidental navigation
   useEffect(() => {
     try {
-      localStorage.setItem(getTenantStorageKey('fastorder_delivery_cart_v1'), JSON.stringify(cart));
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
     } catch (e) {
       console.warn('Erro ao salvar carrinho no localStorage:', e);
     }
-  }, [cart]);
+  }, [cart, CART_STORAGE_KEY]);
 
   // Customization Modal State
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
@@ -104,16 +129,51 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   const [checkoutStep, setCheckoutStep] = useState<'cart' | 'details' | 'payment' | 'review' | 'success' | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
+  // Back-button guard & inline recovery states when customer is on the PIX QR Code screen
+  const [showBackExitPrompt, setShowBackExitPrompt] = useState(false);
+  const [showInlineChangePayment, setShowInlineChangePayment] = useState(false);
+  const [inlineNewPayment, setInlineNewPayment] = useState<'Dinheiro' | 'Credito' | 'Debito' | 'PixTransferencia'>('Credito');
+  const [inlineNewTroco, setInlineNewTroco] = useState('');
+  const [duplicateOrderConfirmMode, setDuplicateOrderConfirmMode] = useState(false);
+
   // Load saved customer draft from localStorage
   const savedCustomerDraft = useMemo(() => {
     try {
-      const raw = localStorage.getItem('fastorder_delivery_customer_draft_v1');
+      const raw =
+        localStorage.getItem(CUSTOMER_DRAFT_STORAGE_KEY) ||
+        localStorage.getItem('fastorder_delivery_customer_draft_v1');
       if (raw) return JSON.parse(raw);
     } catch (e) {
       console.warn('Erro ao carregar rascunho do cliente:', e);
     }
     return null;
-  }, []);
+  }, [CUSTOMER_DRAFT_STORAGE_KEY]);
+
+  // Load saved active order session (so refreshing or pressing Back never loses the created order or PIX QR Code)
+  const savedActiveOrderSession = useMemo(() => {
+    try {
+      const raw = localStorage.getItem(ACTIVE_ORDER_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.order || !parsed.order.id) return null;
+      const savedAt = Number(parsed.savedAt || 0);
+      // Valid for 12 hours
+      if (savedAt && Date.now() - savedAt > 12 * 60 * 60 * 1000) {
+        localStorage.removeItem(ACTIVE_ORDER_STORAGE_KEY);
+        return null;
+      }
+      return parsed as {
+        order: Order;
+        paymentMethod: 'PIX' | 'PixTransferencia' | 'Dinheiro' | 'Credito' | 'Debito' | '';
+        pixCopyPaste?: string;
+        pixQrCodeBase64?: string;
+        pixPaymentId?: string | null;
+        savedAt: number;
+      };
+    } catch {
+      return null;
+    }
+  }, [ACTIVE_ORDER_STORAGE_KEY]);
 
   // Customer & Delivery Address Details
   const [customerName, setCustomerName] = useState<string>(savedCustomerDraft?.customerName || '');
@@ -147,26 +207,26 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   // Persist customer draft in localStorage
   useEffect(() => {
     try {
-      localStorage.setItem(
-        'fastorder_delivery_customer_draft_v1',
-        JSON.stringify({
-          customerName,
-          customerWhatsapp,
-          fullAddress,
-          orderType,
-          addressRua,
-          addressNumero,
-          addressBairro,
-          addressCidade,
-          addressCep,
-          addressComplemento,
-          noComplemento,
-        })
-      );
+      const payload = JSON.stringify({
+        customerName,
+        customerWhatsapp,
+        fullAddress,
+        orderType,
+        addressRua,
+        addressNumero,
+        addressBairro,
+        addressCidade,
+        addressCep,
+        addressComplemento,
+        noComplemento,
+      });
+      localStorage.setItem(CUSTOMER_DRAFT_STORAGE_KEY, payload);
+      localStorage.setItem('fastorder_delivery_customer_draft_v1', payload);
     } catch (e) {
       console.warn('Erro ao salvar rascunho do cliente:', e);
     }
   }, [
+    CUSTOMER_DRAFT_STORAGE_KEY,
     customerName,
     customerWhatsapp,
     fullAddress,
@@ -180,6 +240,132 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     noComplemento,
   ]);
 
+  // Payment Details
+  const [paymentMethod, setPaymentMethod] = useState<'PIX' | 'PixTransferencia' | 'Dinheiro' | 'Credito' | 'Debito' | ''>(
+    () => savedActiveOrderSession?.paymentMethod || ''
+  );
+  const [trocoPara, setTrocoPara] = useState('');
+  const [copiedPixTransferChave, setCopiedPixTransferChave] = useState<boolean>(false);
+
+  // Generated Order & PIX State (initialized from savedActiveOrderSession so reload or Back never loses the order)
+  const [createdOrder, setCreatedOrder] = useState<Order | null>(() => savedActiveOrderSession?.order || null);
+  const [pixCopyPaste, setPixCopyPaste] = useState<string>(() => savedActiveOrderSession?.pixCopyPaste || savedActiveOrderSession?.order?.pixCopiaECola || '');
+  const [pixQrCodeBase64, setPixQrCodeBase64] = useState<string>(() => savedActiveOrderSession?.pixQrCodeBase64 || savedActiveOrderSession?.order?.pixQrCodeBase64 || '');
+  const [pixLoading, setPixLoading] = useState<boolean>(false);
+  const [copiedPix, setCopiedPix] = useState<boolean>(false);
+  const [pixPaymentId, setPixPaymentId] = useState<string | null>(() => savedActiveOrderSession?.pixPaymentId || savedActiveOrderSession?.order?.pixPaymentId || null);
+  const [pixStatus, setPixStatus] = useState<'pending' | 'approved' | 'rejected'>('pending');
+
+  // Computed: check if the created order is paid in StoreContext or via Mercado Pago
+  const currentOrderInStore = useMemo(() => {
+    if (!createdOrder) return null;
+    return orders.find((o) => o.id === createdOrder.id) || null;
+  }, [createdOrder, orders]);
+
+  // Also detect any recent active order for this customer's WhatsApp (or currentOrderInStore)
+  const activeCustomerOrder = useMemo(() => {
+    if (currentOrderInStore) return currentOrderInStore;
+    if (createdOrder) return createdOrder;
+    const cleanWa = customerWhatsapp.replace(/\D/g, '');
+    if (cleanWa.length >= 10) {
+      const recentMatches = (orders || [])
+        .filter((o) => {
+          if (!o.whatsapp) return false;
+          if (o.status === 'Cancelado' || o.status === 'Entregue') return false;
+          const cleanO = o.whatsapp.replace(/\D/g, '');
+          const phoneMatch = cleanO === cleanWa || (cleanO.length >= 10 && cleanWa.endsWith(cleanO.slice(-10)));
+          if (!phoneMatch) return false;
+          const createdMs = Number(o.criadoEmTimestamp || 0);
+          if (createdMs && Date.now() - createdMs > 12 * 60 * 60 * 1000) return false;
+          return true;
+        })
+        .sort((a, b) => Number(b.criadoEmTimestamp || 0) - Number(a.criadoEmTimestamp || 0));
+      if (recentMatches.length > 0) {
+        return recentMatches[0];
+      }
+    }
+    return null;
+  }, [currentOrderInStore, createdOrder, customerWhatsapp, orders]);
+
+  const isOrderPaid = useMemo(() => {
+    if (pixStatus === 'approved') return true;
+    const target = currentOrderInStore || createdOrder;
+    if (target) {
+      return target.status === 'Pago' && !target.pagamentoPendente;
+    }
+    return false;
+  }, [pixStatus, currentOrderInStore, createdOrder]);
+
+  const isOrderCancelled = useMemo(() => {
+    const target = currentOrderInStore || createdOrder;
+    if (target) {
+      return (
+        target.status === 'Cancelado' ||
+        target.solicitacaoCancelamento?.status === 'aceito' ||
+        target.cancellationRequest?.status === 'aprovado'
+      );
+    }
+    return false;
+  }, [currentOrderInStore, createdOrder]);
+
+  const isCurrentOrderAwaitingPix = useMemo(() => {
+    const target = currentOrderInStore || createdOrder;
+    if (!target || isOrderPaid || isOrderCancelled) return false;
+    return (
+      target.status === 'Aguardando Pagamento' ||
+      paymentMethod === 'PIX' ||
+      paymentMethod === 'PixTransferencia' ||
+      target.metodoPagamento === 'PIX'
+    );
+  }, [currentOrderInStore, createdOrder, isOrderPaid, isOrderCancelled, paymentMethod]);
+
+  // Persist active order & PIX QR code in localStorage so page reload or app switching to Bank App never loses state
+  useEffect(() => {
+    try {
+      const target = currentOrderInStore || createdOrder;
+      if (!target || target.status === 'Cancelado' || target.status === 'Entregue') {
+        localStorage.removeItem(ACTIVE_ORDER_STORAGE_KEY);
+        return;
+      }
+      localStorage.setItem(
+        ACTIVE_ORDER_STORAGE_KEY,
+        JSON.stringify({
+          order: target,
+          paymentMethod,
+          pixCopyPaste: pixCopyPaste || target.pixCopiaECola || '',
+          pixQrCodeBase64: pixQrCodeBase64 || target.pixQrCodeBase64 || '',
+          pixPaymentId: pixPaymentId || target.pixPaymentId || null,
+          savedAt: Date.now(),
+        })
+      );
+    } catch (e) {
+      console.warn('Erro ao salvar pedido ativo no localStorage:', e);
+    }
+  }, [
+    ACTIVE_ORDER_STORAGE_KEY,
+    currentOrderInStore,
+    createdOrder,
+    paymentMethod,
+    pixCopyPaste,
+    pixQrCodeBase64,
+    pixPaymentId,
+  ]);
+
+  // Sync PIX fields if currentOrderInStore gets updated with pixCopiaECola
+  useEffect(() => {
+    const target = currentOrderInStore || createdOrder;
+    if (!target) return;
+    if (!pixCopyPaste && target.pixCopiaECola) {
+      setPixCopyPaste(target.pixCopiaECola);
+    }
+    if (!pixQrCodeBase64 && target.pixQrCodeBase64) {
+      setPixQrCodeBase64(target.pixQrCodeBase64);
+    }
+    if (!pixPaymentId && target.pixPaymentId) {
+      setPixPaymentId(target.pixPaymentId);
+    }
+  }, [currentOrderInStore, createdOrder, pixCopyPaste, pixQrCodeBase64, pixPaymentId]);
+
   // Mobile Back Button (popstate) Protection & Modal Navigation
   const overlayStateRef = React.useRef({
     customizingProduct,
@@ -189,6 +375,9 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     checkoutStep,
     selectedCategoryId,
     searchTerm,
+    isCurrentOrderAwaitingPix,
+    showBackExitPrompt,
+    showInlineChangePayment,
   });
 
   useEffect(() => {
@@ -200,6 +389,9 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       checkoutStep,
       selectedCategoryId,
       searchTerm,
+      isCurrentOrderAwaitingPix,
+      showBackExitPrompt,
+      showInlineChangePayment,
     };
   }, [
     customizingProduct,
@@ -209,6 +401,9 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     checkoutStep,
     selectedCategoryId,
     searchTerm,
+    isCurrentOrderAwaitingPix,
+    showBackExitPrompt,
+    showInlineChangePayment,
   ]);
 
   useEffect(() => {
@@ -271,8 +466,30 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         return;
       }
 
-      // 4. Cart / Checkout modal open -> step back or close cart
+      // 4. Cart / Checkout modal open -> step back or guard pending PIX order
       if (current.isCartOpen) {
+        if (current.checkoutStep === 'success') {
+          if (current.showInlineChangePayment) {
+            setShowInlineChangePayment(false);
+            window.history.pushState({ deliveryOverlay: true }, '', window.location.href);
+            return;
+          }
+          // CRITICAL: If order is awaiting PIX payment, DO NOT silently close and lose the screen!
+          // Show the interactive recovery/options prompt inside the modal so the customer knows the order is already created
+          if (current.isCurrentOrderAwaitingPix && !current.showBackExitPrompt) {
+            setShowBackExitPrompt(true);
+            window.history.pushState({ deliveryOverlay: true }, '', window.location.href);
+            setTimeout(() => {
+              const el = document.getElementById('pix-back-exit-guard-box');
+              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 60);
+            return;
+          }
+          setShowBackExitPrompt(false);
+          setIsCartOpen(false);
+          window.history.pushState({ deliveryGuard: true }, '', window.location.href);
+          return;
+        }
         if (current.checkoutStep === 'review') {
           setCheckoutStep('payment');
           window.history.pushState({ deliveryOverlay: true }, '', window.location.href);
@@ -546,45 +763,6 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       }
     }
   };
-
-  // Payment Details
-  const [paymentMethod, setPaymentMethod] = useState<'PIX' | 'PixTransferencia' | 'Dinheiro' | 'Credito' | 'Debito' | ''>('');
-  const [trocoPara, setTrocoPara] = useState('');
-  const [copiedPixTransferChave, setCopiedPixTransferChave] = useState<boolean>(false);
-
-  // Generated Order & PIX State
-  const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
-  const [pixCopyPaste, setPixCopyPaste] = useState<string>('');
-  const [pixQrCodeBase64, setPixQrCodeBase64] = useState<string>('');
-  const [pixLoading, setPixLoading] = useState<boolean>(false);
-  const [copiedPix, setCopiedPix] = useState<boolean>(false);
-  const [pixPaymentId, setPixPaymentId] = useState<string | null>(null);
-  const [pixStatus, setPixStatus] = useState<'pending' | 'approved' | 'rejected'>('pending');
-
-  // Computed: check if the created order is paid in StoreContext or via Mercado Pago
-  const currentOrderInStore = useMemo(() => {
-    if (!createdOrder) return null;
-    return orders.find((o) => o.id === createdOrder.id) || null;
-  }, [createdOrder, orders]);
-
-  const isOrderPaid = useMemo(() => {
-    if (pixStatus === 'approved') return true;
-    if (currentOrderInStore) {
-      return currentOrderInStore.status === 'Pago' && !currentOrderInStore.pagamentoPendente;
-    }
-    return false;
-  }, [pixStatus, currentOrderInStore]);
-
-  const isOrderCancelled = useMemo(() => {
-    if (currentOrderInStore) {
-      return (
-        currentOrderInStore.status === 'Cancelado' ||
-        currentOrderInStore.solicitacaoCancelamento?.status === 'aceito' ||
-        currentOrderInStore.cancellationRequest?.status === 'aprovado'
-      );
-    }
-    return createdOrder?.status === 'Cancelado';
-  }, [currentOrderInStore, createdOrder]);
 
   // Scheduling state
   const [isAgendado, setIsAgendado] = useState<boolean>(false);
@@ -1231,14 +1409,202 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     return () => clearInterval(interval);
   }, [checkoutStep, paymentMethod, createdOrder, orders, pixPaymentId, pixStatus, settings.mercadoPagoToken, confirmPayment, playCallSound]);
 
+  // Resume an active / pending order (e.g. after pressing Back on mobile or refreshing the page)
+  const handleResumeActiveOrder = (targetOrder?: Order, openChangePayment = false) => {
+    const ord = targetOrder || activeCustomerOrder || createdOrder;
+    if (!ord) return;
+
+    setCreatedOrder(ord);
+    const detail = (ord.formaPagamentoDetalhe || '').toLowerCase();
+    let detectedMethod: 'PIX' | 'PixTransferencia' | 'Dinheiro' | 'Credito' | 'Debito' = 'PIX';
+    if (detail.includes('transferência') || detail.includes('transferencia') || ord.pixTransferenciaInfo) {
+      detectedMethod = 'PixTransferencia';
+    } else if (ord.metodoPagamento === 'PIX' || detail.includes('pix')) {
+      detectedMethod = 'PIX';
+    } else if (detail.includes('dinheiro')) {
+      detectedMethod = 'Dinheiro';
+    } else if (detail.includes('débito') || detail.includes('debito')) {
+      detectedMethod = 'Debito';
+    } else {
+      detectedMethod = 'Credito';
+    }
+    setPaymentMethod(detectedMethod);
+
+    if (ord.pixCopiaECola) {
+      setPixCopyPaste(ord.pixCopiaECola);
+    }
+    if (ord.pixQrCodeBase64) {
+      setPixQrCodeBase64(ord.pixQrCodeBase64);
+    }
+    if (ord.pixPaymentId) {
+      setPixPaymentId(ord.pixPaymentId);
+    }
+
+    if (
+      detectedMethod === 'PIX' &&
+      ord.status === 'Aguardando Pagamento' &&
+      !ord.pixCopiaECola &&
+      !pixCopyPaste
+    ) {
+      generatePixPayment(ord.total, ord.senha, ord.id);
+    }
+
+    setShowBackExitPrompt(false);
+    setShowInlineChangePayment(openChangePayment);
+    setDuplicateOrderConfirmMode(false);
+    setCheckoutError(null);
+    setCheckoutStep('success');
+    setIsCartOpen(true);
+  };
+
+  // Cancel unpaid PIX order in PDV and restore its items back to the shopping bag so customer can edit without duplicating
+  const handleCancelAndRestoreToCart = (targetOrder?: Order) => {
+    const ord = targetOrder || currentOrderInStore || createdOrder || activeCustomerOrder;
+    if (!ord) return;
+
+    const restoredItems: OrderItem[] = Array.isArray(ord.itens) ? [...ord.itens] : [];
+    const restoredComplements: SelectedComplement[] = Array.isArray(ord.complementosPedido)
+      ? [...ord.complementosPedido]
+      : [];
+
+    if (cancelOrderByCustomerDirectly) {
+      cancelOrderByCustomerDirectly(
+        ord.id,
+        'Cliente retornou os itens para a sacola para editar o pedido antes de finalizar o pagamento PIX'
+      );
+    }
+
+    setCreatedOrder(null);
+    setPixCopyPaste('');
+    setPixQrCodeBase64('');
+    setPixPaymentId(null);
+    setPixStatus('pending');
+    setShowBackExitPrompt(false);
+    setShowInlineChangePayment(false);
+    setDuplicateOrderConfirmMode(false);
+    try {
+      localStorage.removeItem(ACTIVE_ORDER_STORAGE_KEY);
+    } catch {}
+
+    if (restoredItems.length > 0) {
+      setCart(restoredItems);
+    }
+    if (restoredComplements.length > 0) {
+      setCartComplements(restoredComplements);
+    }
+
+    setCheckoutError(null);
+    setCheckoutStep('cart');
+    setIsCartOpen(true);
+  };
+
+  // Switch payment method of the already-created order in place (updates PDV without creating a 2nd order)
+  const handleInlineSwitchPayment = () => {
+    const ord = currentOrderInStore || createdOrder || activeCustomerOrder;
+    if (!ord) return;
+
+    let novaFormaDetalhe = '';
+    let novoMetodo: PaymentMethod = 'Caixa';
+    let novoStatus: OrderStatus = 'Pago';
+    let novoTroco: string | undefined = undefined;
+
+    if (inlineNewPayment === 'PixTransferencia') {
+      novoMetodo = 'PIX';
+      novaFormaDetalhe = 'Pagamento PIX Transferência';
+      novoStatus = 'Aguardando Pagamento';
+    } else if (inlineNewPayment === 'Dinheiro') {
+      novoMetodo = 'Caixa';
+      novoTroco = inlineNewTroco.trim() || undefined;
+      novaFormaDetalhe = novoTroco
+        ? `Dinheiro (Troco para R$ ${novoTroco})`
+        : 'Dinheiro na Entrega';
+      novoStatus = 'Pago';
+    } else if (inlineNewPayment === 'Credito') {
+      novoMetodo = 'Caixa';
+      novaFormaDetalhe = 'Cartão de Crédito na Entrega';
+      novoStatus = 'Pago';
+    } else if (inlineNewPayment === 'Debito') {
+      novoMetodo = 'Caixa';
+      novaFormaDetalhe = 'Cartão de Débito na Entrega';
+      novoStatus = 'Pago';
+    }
+
+    const trocaInfo = {
+      formaAntiga: ord.formaPagamentoDetalhe || ord.metodoPagamento,
+      novaForma: novaFormaDetalhe,
+      novoTroco,
+      dataHora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+      visualizado: false,
+    };
+
+    updateOrderPaymentMethod(
+      ord.id,
+      novoMetodo,
+      novaFormaDetalhe,
+      novoTroco,
+      novoStatus,
+      true,
+      undefined,
+      trocaInfo
+    );
+
+    sendOrderChatMessage(
+      ord.id,
+      `🔄 SOLICITAÇÃO: Cliente alterou a forma de pagamento de "${trocaInfo.formaAntiga}" para "${novaFormaDetalhe}". ⚠️ ATENÇÃO: PAGAMENTO PENDENTE A COBRAR (R$ ${ord.total.toFixed(2).replace('.', ',')})!`,
+      'cliente',
+      ord.cliente
+    );
+
+    setPaymentMethod(inlineNewPayment);
+    setCreatedOrder((prev) =>
+      prev
+        ? {
+            ...prev,
+            metodoPagamento: novoMetodo,
+            formaPagamentoDetalhe: novaFormaDetalhe,
+            trocoPara: novoTroco,
+            status: novoStatus,
+            pagamentoPendente: true,
+          }
+        : prev
+    );
+    setShowInlineChangePayment(false);
+    setShowBackExitPrompt(false);
+  };
+
   // Finalize Order Execution
-  const handleFinalizeOrder = async () => {
+  const handleFinalizeOrder = async (options?: { replacePendingOrder?: boolean; forceSeparateOrder?: boolean }) => {
     setCheckoutError(null);
 
     if (cart.length === 0) {
       setCheckoutError('Sua sacola está vazia.');
       return;
     }
+
+    // Anti-Duplicate Order Guard: check if customer already has an unpaid PIX order waiting in PDV
+    const existingUnpaidOrder =
+      activeCustomerOrder &&
+      activeCustomerOrder.status === 'Aguardando Pagamento' &&
+      !isOrderCancelled
+        ? activeCustomerOrder
+        : null;
+
+    if (
+      existingUnpaidOrder &&
+      !options?.replacePendingOrder &&
+      !options?.forceSeparateOrder
+    ) {
+      setDuplicateOrderConfirmMode(true);
+      return;
+    }
+
+    if (existingUnpaidOrder && options?.replacePendingOrder && cancelOrderByCustomerDirectly) {
+      cancelOrderByCustomerDirectly(
+        existingUnpaidOrder.id,
+        'Cancelado automaticamente pois o cliente substituiu por um novo pedido na loja'
+      );
+    }
+    setDuplicateOrderConfirmMode(false);
 
     if (!paymentMethod) {
       setCheckoutError('Por favor, selecione uma forma de pagamento para continuar.');
@@ -1400,6 +1766,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       );
 
       setCreatedOrder(newOrder);
+      setShowBackExitPrompt(false);
+      setShowInlineChangePayment(false);
 
       if (paymentMethod === 'PIX') {
         generatePixPayment(cartTotal, newOrder.senha, newOrder.id);
@@ -1409,6 +1777,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       setCart([]);
       setCartComplements([]);
       try {
+        localStorage.removeItem(CART_STORAGE_KEY);
+        localStorage.removeItem(CART_COMPLEMENTS_STORAGE_KEY);
         localStorage.removeItem('fastorder_delivery_cart_v1');
         localStorage.removeItem('fastorder_delivery_cart_complements_v1');
       } catch (e) {}
@@ -1674,6 +2044,120 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
       {/* Main Container */}
       <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 flex-1 w-full space-y-6">
+        {/* Banner de Pedido Ativo / PIX Pendente (Evita que o cliente perca a referência ao apertar Voltar ou atualizar a página) */}
+        {activeCustomerOrder &&
+          activeCustomerOrder.status !== 'Cancelado' &&
+          activeCustomerOrder.status !== 'Entregue' &&
+          !isCartOpen && (
+            <div
+              className={`p-4 sm:p-5 rounded-2xl shadow-lg border-2 transition-all ${
+                activeCustomerOrder.status === 'Aguardando Pagamento'
+                  ? 'bg-amber-50 border-amber-400 text-stone-900'
+                  : 'bg-emerald-50 border-emerald-400 text-stone-900'
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3.5">
+                  <div
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-sm ${
+                      activeCustomerOrder.status === 'Aguardando Pagamento'
+                        ? 'bg-amber-500 text-stone-950 animate-pulse'
+                        : 'bg-emerald-600 text-white'
+                    }`}
+                  >
+                    {activeCustomerOrder.status === 'Aguardando Pagamento' ? (
+                      <QrCode size={24} />
+                    ) : (
+                      <CheckCircle2 size={24} />
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
+                          activeCustomerOrder.status === 'Aguardando Pagamento'
+                            ? 'bg-amber-200 text-amber-950 border-amber-400'
+                            : 'bg-emerald-200 text-emerald-950 border-emerald-400'
+                        }`}
+                      >
+                        {activeCustomerOrder.status === 'Aguardando Pagamento'
+                          ? '⏳ Aguardando Pagamento PIX'
+                          : `✅ Pedido em Andamento (${activeCustomerOrder.status})`}
+                      </span>
+                      <span className="text-sm font-serif font-extrabold text-stone-900">
+                        Pedido {formatOrderNumber(activeCustomerOrder.senha)} • R${' '}
+                        {activeCustomerOrder.total.toFixed(2).replace('.', ',')}
+                      </span>
+                    </div>
+                    {activeCustomerOrder.status === 'Aguardando Pagamento' ? (
+                      <p className="text-xs text-stone-700 leading-relaxed">
+                        <strong>Atenção:</strong> Seu pedido <strong>já foi registrado na loja</strong>, mas aguarda a conclusão do pagamento PIX.{' '}
+                        <span className="underline font-semibold text-amber-900">
+                          Não é necessário fazer um novo pedido!
+                        </span>{' '}
+                        Retome o QR Code abaixo, troque a forma de pagamento ou altere os itens.
+                      </p>
+                    ) : (
+                      <p className="text-xs text-stone-700 leading-relaxed">
+                        Seu pedido <strong>{formatOrderNumber(activeCustomerOrder.senha)}</strong> já foi recebido pela loja! Acompanhe o status em tempo real abaixo.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {activeCustomerOrder.status === 'Aguardando Pagamento' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleResumeActiveOrder(activeCustomerOrder, false)}
+                        className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                      >
+                        <QrCode size={15} />
+                        <span>Retomar Pagamento PIX (QR Code)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResumeActiveOrder(activeCustomerOrder, true)}
+                        className="px-3.5 py-2.5 rounded-xl bg-stone-900 hover:bg-black text-white font-bold text-xs shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                      >
+                        <RefreshCw size={14} />
+                        <span>Trocar Pagamento</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCancelAndRestoreToCart(activeCustomerOrder)}
+                        className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+                        title="Cancela este pedido pendente no caixa e devolve os itens para você editar na sacola"
+                      >
+                        <RotateCcw size={14} className="text-amber-700" />
+                        <span>Alterar Itens na Sacola</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleResumeActiveOrder(activeCustomerOrder, false)}
+                        className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <FileText size={14} />
+                        <span>Ver Resumo</span>
+                      </button>
+                      <a
+                        href={`#acompanhar/${activeCustomerOrder.trackingToken || activeCustomerOrder.id}`}
+                        className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Compass size={15} />
+                        <span>Acompanhar em Tempo Real</span>
+                      </a>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
         {/* Banner de Status de Turno / Loja Fechada & Agendamento */}
         {!shiftStatus.isShiftActive ? (
           <div className="bg-stone-900 text-white p-4 rounded-2xl shadow-md border border-stone-800 space-y-2">
@@ -1925,37 +2409,70 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         </div>
       </main>
 
-      {/* Floating Cart Button (when items in cart) */}
-      {cart.length > 0 && !isCartOpen && (
-        <div className="fixed bottom-4 left-0 right-0 z-30 px-4">
-          <div className="max-w-xl mx-auto">
-            <button
-              onClick={() => {
-                setIsCartOpen(true);
-                setCheckoutStep('cart');
-              }}
-              className="w-full py-3.5 px-5 bg-stone-900 hover:bg-black text-white rounded-2xl shadow-xl flex items-center justify-between border border-amber-500/30 cursor-pointer animate-bounce-short"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-amber-500 text-stone-950 font-extrabold text-xs flex items-center justify-center shadow-2xs">
-                  {cart.reduce((a, b) => a + b.quantidade, 0)}
-                </div>
-                <div className="text-left">
-                  <span className="block text-xs font-bold text-stone-200">Ver Sacola de Pedidos</span>
-                  <span className="block text-[11px] text-stone-400">
-                    Subtotal: R$ {cartSubtotal.toFixed(2).replace('.', ',')}
-                  </span>
-                </div>
-              </div>
+      {/* Floating Bottom Bar: Pending PIX Order & Shopping Bag */}
+      {!isCartOpen &&
+        (cart.length > 0 ||
+          (activeCustomerOrder &&
+            activeCustomerOrder.status !== 'Cancelado' &&
+            activeCustomerOrder.status !== 'Entregue')) && (
+          <div className="fixed bottom-4 left-0 right-0 z-30 px-4 pointer-events-none">
+            <div className="max-w-xl mx-auto space-y-2 pointer-events-auto">
+              {activeCustomerOrder &&
+                activeCustomerOrder.status === 'Aguardando Pagamento' && (
+                  <button
+                    type="button"
+                    onClick={() => handleResumeActiveOrder(activeCustomerOrder, false)}
+                    className="w-full py-3 px-4 bg-amber-500 hover:bg-amber-400 text-stone-950 rounded-2xl shadow-xl flex items-center justify-between border-2 border-stone-900 cursor-pointer transition-all active:scale-[0.99]"
+                  >
+                    <div className="flex items-center gap-3 text-left">
+                      <div className="w-9 h-9 rounded-xl bg-stone-900 text-amber-400 flex items-center justify-center shrink-0 shadow-xs animate-pulse">
+                        <QrCode size={18} />
+                      </div>
+                      <div>
+                        <span className="block text-xs font-extrabold text-stone-950 uppercase tracking-wide">
+                          ⏳ Pedido {formatOrderNumber(activeCustomerOrder.senha)} Aguardando PIX
+                        </span>
+                        <span className="block text-[11px] font-bold text-stone-800">
+                          Toque aqui para abrir o QR Code ou trocar pagamento
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 font-serif font-extrabold text-sm text-stone-950 bg-white/80 px-3 py-1.5 rounded-xl border border-stone-900/20 shrink-0">
+                      <span>R$ {activeCustomerOrder.total.toFixed(2).replace('.', ',')}</span>
+                      <ChevronRight size={16} />
+                    </div>
+                  </button>
+                )}
 
-              <div className="flex items-center gap-2 text-amber-400 font-serif font-bold text-base">
-                <span>R$ {(isFeeCalculated || orderType === 'retirada' ? cartTotal : cartSubtotal).toFixed(2).replace('.', ',')}</span>
-                <ChevronRight size={18} />
-              </div>
-            </button>
+              {cart.length > 0 && (
+                <button
+                  onClick={() => {
+                    setIsCartOpen(true);
+                    setCheckoutStep('cart');
+                  }}
+                  className="w-full py-3.5 px-5 bg-stone-900 hover:bg-black text-white rounded-2xl shadow-xl flex items-center justify-between border border-amber-500/30 cursor-pointer animate-bounce-short"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-xl bg-amber-500 text-stone-950 font-extrabold text-xs flex items-center justify-center shadow-2xs">
+                      {cart.reduce((a, b) => a + b.quantidade, 0)}
+                    </div>
+                    <div className="text-left">
+                      <span className="block text-xs font-bold text-stone-200">Ver Sacola de Pedidos</span>
+                      <span className="block text-[11px] text-stone-400">
+                        Subtotal: R$ {cartSubtotal.toFixed(2).replace('.', ',')}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-amber-400 font-serif font-bold text-base">
+                    <span>R$ {(isFeeCalculated || orderType === 'retirada' ? cartTotal : cartSubtotal).toFixed(2).replace('.', ',')}</span>
+                    <ChevronRight size={18} />
+                  </div>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
       {/* Modal: Customize Product */}
       {customizingProduct && (
@@ -2420,7 +2937,17 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       {/* Cart & Checkout Modal Flow */}
       {isCartOpen && (
         <div
-          onClick={() => setIsCartOpen(false)}
+          onClick={() => {
+            if (checkoutStep === 'success' && isCurrentOrderAwaitingPix) {
+              setShowBackExitPrompt(true);
+              setTimeout(() => {
+                const el = document.getElementById('pix-back-exit-guard-box');
+                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }, 50);
+              return;
+            }
+            setIsCartOpen(false);
+          }}
           className="fixed inset-0 z-50 bg-stone-950/70 backdrop-blur-xs flex items-center justify-center p-4 cursor-pointer"
         >
           <div
@@ -2436,11 +2963,25 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                   {checkoutStep === 'details' && 'Dados de Entrega & Identificação'}
                   {checkoutStep === 'payment' && 'Forma de Pagamento'}
                   {checkoutStep === 'review' && 'Resumo do Pedido'}
-                  {checkoutStep === 'success' && 'Pedido Concluído!'}
+                  {checkoutStep === 'success' &&
+                    (isCurrentOrderAwaitingPix
+                      ? `Finalize o PIX • Pedido ${createdOrder ? formatOrderNumber(createdOrder.senha) : ''}`
+                      : 'Pedido Concluído!')}
                 </h3>
               </div>
               <button
-                onClick={() => setIsCartOpen(false)}
+                onClick={() => {
+                  if (checkoutStep === 'success' && isCurrentOrderAwaitingPix && !showBackExitPrompt) {
+                    setShowBackExitPrompt(true);
+                    setTimeout(() => {
+                      const el = document.getElementById('pix-back-exit-guard-box');
+                      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 50);
+                    return;
+                  }
+                  setShowBackExitPrompt(false);
+                  setIsCartOpen(false);
+                }}
                 className="p-1 rounded-lg text-stone-400 hover:text-white hover:bg-stone-800"
               >
                 <X size={18} />
@@ -2464,6 +3005,45 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                   </button>
                 </div>
               )}
+
+              {/* Anti-Duplicate Warning if customer opened Cart while an unpaid PIX order is already waiting in PDV */}
+              {checkoutStep !== 'success' &&
+                activeCustomerOrder &&
+                activeCustomerOrder.status === 'Aguardando Pagamento' && (
+                  <div className="p-3.5 bg-amber-50 border-2 border-amber-400 rounded-2xl text-xs text-stone-900 space-y-2.5 shadow-xs">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-extrabold text-amber-950">
+                          Você já possui o Pedido {formatOrderNumber(activeCustomerOrder.senha)} (R${' '}
+                          {activeCustomerOrder.total.toFixed(2).replace('.', ',')}) aguardando pagamento PIX!
+                        </p>
+                        <p className="text-[11px] text-stone-700 mt-0.5 leading-relaxed">
+                          Se você saiu da tela do QR Code sem querer, não precisa pedir de novo. Retome o pagamento do pedido anterior abaixo:
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleResumeActiveOrder(activeCustomerOrder, false)}
+                        className="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                      >
+                        <QrCode size={14} />
+                        <span>Abrir QR Code do Pedido {formatOrderNumber(activeCustomerOrder.senha)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResumeActiveOrder(activeCustomerOrder, true)}
+                        className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-black text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw size={13} />
+                        <span>Trocar Forma de Pagamento do {formatOrderNumber(activeCustomerOrder.senha)}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
               {/* Step 1: Cart Items */}
               {checkoutStep === 'cart' && (
                 <div className="space-y-4">
@@ -3706,6 +4286,56 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                         <span>R$ {(isFeeCalculated || orderType === 'retirada' ? cartTotal : cartSubtotal).toFixed(2).replace('.', ',')}</span>
                       </div>
                     </div>
+
+                    {/* Anti-Duplicate Order Confirmation Prompt */}
+                    {duplicateOrderConfirmMode &&
+                      activeCustomerOrder &&
+                      activeCustomerOrder.status === 'Aguardando Pagamento' && (
+                        <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-500 text-stone-900 space-y-3 shadow-md">
+                          <div className="flex items-start gap-2.5">
+                            <AlertTriangle size={20} className="text-amber-600 shrink-0 mt-0.5" />
+                            <div className="text-xs space-y-1">
+                              <h4 className="font-extrabold text-amber-950 text-sm">
+                                Evite Pedido Duplicado!
+                              </h4>
+                              <p className="text-stone-700 leading-relaxed">
+                                Você já enviou o <strong>Pedido {formatOrderNumber(activeCustomerOrder.senha)}</strong> (R${' '}
+                                {activeCustomerOrder.total.toFixed(2).replace('.', ',')}) que está aguardando pagamento PIX no caixa da loja. Como deseja prosseguir?
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleResumeActiveOrder(activeCustomerOrder, false)}
+                              className="w-full py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                            >
+                              <QrCode size={15} />
+                              <span>Retomar e Pagar o Pedido {formatOrderNumber(activeCustomerOrder.senha)}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleFinalizeOrder({ replacePendingOrder: true })}
+                              className="w-full py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                            >
+                              <RefreshCw size={14} />
+                              <span>
+                                Substituir o Pedido {formatOrderNumber(activeCustomerOrder.senha)} por este novo (Cancela o anterior)
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleFinalizeOrder({ forceSeparateOrder: true })}
+                              className="w-full py-2 px-3 rounded-xl bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <span>Quero realmente fazer um 2º pedido separado</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                   </div>
                 </div>
               )}
@@ -3713,6 +4343,71 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
               {/* Step 5: Success / Confirmation */}
               {checkoutStep === 'success' && createdOrder && (
                 <div className="text-center py-4 space-y-5">
+                  {/* Back Button / Exit Guard Prompt when PIX is still pending */}
+                  {showBackExitPrompt && isCurrentOrderAwaitingPix && (
+                    <div
+                      id="pix-back-exit-guard-box"
+                      className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-500 text-left space-y-3 shadow-md animate-bounce-short"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-amber-500 text-stone-950 flex items-center justify-center shrink-0 mt-0.5 font-bold">
+                          <AlertTriangle size={20} />
+                        </div>
+                        <div className="space-y-1 text-xs">
+                          <h4 className="font-extrabold text-stone-900 text-sm">
+                            Seu Pedido {formatOrderNumber(createdOrder.senha)} já foi enviado para a loja!
+                          </h4>
+                          <p className="text-stone-700 leading-relaxed">
+                            O pagamento PIX ainda não foi finalizado. <strong>Não faça o pedido novamente</strong> para não duplicar no caixa. Escolha o que deseja fazer:
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setShowBackExitPrompt(false)}
+                          className="w-full py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                        >
+                          <QrCode size={15} />
+                          <span>Continuar na Tela do QR Code PIX</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowBackExitPrompt(false);
+                            setShowInlineChangePayment(true);
+                          }}
+                          className="w-full py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-black text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <CreditCard size={15} />
+                          <span>Trocar Forma de Pagamento (Pagar na Entrega)</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleCancelAndRestoreToCart(createdOrder)}
+                          className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <RotateCcw size={14} className="text-amber-700" />
+                          <span>Esqueci algo / Alterar Itens (Devolver p/ Sacola)</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowBackExitPrompt(false);
+                            setIsCartOpen(false);
+                          }}
+                          className="w-full py-2 px-3 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <span>Minimizar tela (o pedido continuará salvo no topo do cardápio)</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Top Status Icon & Header */}
                   {isOrderCancelled ? (
                     <>
@@ -4010,6 +4705,137 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             </div>
                           )}
                         </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Opções de Recuperação / Troca de Pagamento / Alteração de Itens quando o PIX está pendente */}
+                  {isCurrentOrderAwaitingPix && (
+                    <div className="space-y-3 text-left">
+                      {showInlineChangePayment ? (
+                        <div className="p-4 rounded-2xl bg-stone-100 border-2 border-stone-300 space-y-3 shadow-xs">
+                          <div className="flex items-center justify-between border-b border-stone-200 pb-2">
+                            <h4 className="text-xs font-extrabold text-stone-900 uppercase tracking-wider flex items-center gap-1.5">
+                              <RefreshCw size={14} className="text-amber-700" />
+                              <span>Trocar Forma de Pagamento ({formatOrderNumber(createdOrder.senha)})</span>
+                            </h4>
+                            <button
+                              type="button"
+                              onClick={() => setShowInlineChangePayment(false)}
+                              className="text-stone-500 hover:text-stone-900 text-xs font-bold cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+
+                          <p className="text-[11px] text-stone-600 leading-relaxed">
+                            Escolha a nova forma de pagamento abaixo. O seu <strong>Pedido {formatOrderNumber(createdOrder.senha)}</strong> será atualizado na loja sem precisar criar outro pedido:
+                          </p>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setInlineNewPayment('Credito')}
+                              className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 cursor-pointer transition-all ${
+                                inlineNewPayment === 'Credito'
+                                  ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                                  : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50'
+                              }`}
+                            >
+                              <CreditCard size={15} />
+                              <span>Cartão de Crédito</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setInlineNewPayment('Debito')}
+                              className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 cursor-pointer transition-all ${
+                                inlineNewPayment === 'Debito'
+                                  ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                                  : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50'
+                              }`}
+                            >
+                              <CreditCard size={15} />
+                              <span>Cartão de Débito</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setInlineNewPayment('Dinheiro')}
+                              className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 cursor-pointer transition-all ${
+                                inlineNewPayment === 'Dinheiro'
+                                  ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                                  : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50'
+                              }`}
+                            >
+                              <Banknote size={15} />
+                              <span>Dinheiro na Entrega</span>
+                            </button>
+
+                            {settings.pixTransferenciaAtivo && (
+                              <button
+                                type="button"
+                                onClick={() => setInlineNewPayment('PixTransferencia')}
+                                className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 cursor-pointer transition-all ${
+                                  inlineNewPayment === 'PixTransferencia'
+                                    ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs'
+                                    : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50'
+                                }`}
+                              >
+                                <Building2 size={15} />
+                                <span>PIX Chave Manual</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {inlineNewPayment === 'Dinheiro' && (
+                            <div className="pt-1">
+                              <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                                Precisa de troco para quanto? (deixe em branco se não precisar)
+                              </label>
+                              <input
+                                type="text"
+                                value={inlineNewTroco}
+                                onChange={(e) => setInlineNewTroco(e.target.value)}
+                                placeholder="Ex: 100,00"
+                                className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-stone-900"
+                              />
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={handleInlineSwitchPayment}
+                            className="w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                          >
+                            <Check size={15} />
+                            <span>Confirmar Troca de Pagamento no Pedido {formatOrderNumber(createdOrder.senha)}</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="p-3.5 rounded-2xl bg-stone-100 border border-stone-200/90 space-y-2">
+                          <span className="block text-[11px] font-bold text-stone-600 uppercase tracking-wider text-center">
+                            Precisa alterar algo neste pedido sem duplicar?
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowInlineChangePayment(true)}
+                              className="py-2.5 px-3 rounded-xl bg-white hover:bg-stone-50 text-stone-900 border border-stone-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                            >
+                              <RefreshCw size={14} className="text-amber-700 shrink-0" />
+                              <span>Trocar Forma de Pagamento</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCancelAndRestoreToCart(createdOrder)}
+                              className="py-2.5 px-3 rounded-xl bg-white hover:bg-stone-50 text-stone-900 border border-stone-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                            >
+                              <RotateCcw size={14} className="text-amber-700 shrink-0" />
+                              <span>Alterar Itens na Sacola</span>
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
                   )}
@@ -4341,7 +5167,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                 {checkoutStep === 'review' && (
                   <button
                     type="button"
-                    onClick={handleFinalizeOrder}
+                    onClick={() => handleFinalizeOrder()}
                     className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition-colors uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
                   >
                     <Check size={16} />

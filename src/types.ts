@@ -308,6 +308,13 @@ export interface TenantCompany {
   plano?: 'mensal' | 'trimestral' | 'anual' | 'vitalicio' | 'teste';
   valorMensalidade?: number;
   vencimento?: string;
+  diaVencimento?: number;
+  proximoVencimento?: string; // YYYY-MM-DD
+  statusFinanceiro?: 'em_dia' | 'pendente' | 'atrasado' | 'isento';
+  diasAtraso?: number;
+  ultimoPagamentoEm?: string;
+  ultimoValorPago?: number;
+  motivoBloqueio?: string;
   ativo: boolean;
   criadoEm: string;
   observacoes?: string;
@@ -325,6 +332,40 @@ export interface TenantCompany {
     painelToken?: string;
     entregadoresToken?: string;
   };
+}
+
+export interface SaasInvoiceRecord {
+  id: string;
+  tenantSlug: string;
+  tenantNome: string;
+  referencia: string;
+  valor: number;
+  vencimento: string;
+  status: 'pendente' | 'pago' | 'cancelado';
+  metodoPagamento?: 'pix_mercadopago' | 'pix_manual' | 'dinheiro' | 'transferencia' | 'cartao';
+  criadoEm: string;
+  pagoEm?: string;
+  mpPaymentId?: string;
+  pixQrCode?: string;
+  pixQrCodeBase64?: string;
+  observacao?: string;
+}
+
+export interface SaasCentralSettings {
+  nomePlataforma: string;
+  whatsappSuporte: string;
+  mercadoPagoAccessToken: string;
+  mercadoPagoPublicKey?: string;
+  pixChave?: string;
+  pixFavorecido?: string;
+  pixBanco?: string;
+  valorMensalidadePadrao: number;
+  diaVencimentoPadrao: number;
+  bloqueioAutomaticoInadimplencia: boolean;
+  diasToleranciaAtraso: number;
+  desbloqueioAutomaticoAposPagamento: boolean;
+  permitirPagamentoNaTelaDeBloqueio: boolean;
+  mensagemCobrancaWhatsapp: string;
 }
 
 export interface ServerPerformanceStats {

@@ -96,10 +96,73 @@ const InvalidOperationalTokenView: React.FC<{
 };
 
 const MainAppContent: React.FC = () => {
-  const { currentUser, activeTab, setActiveTab, hasPermission, settings, tenantBlocked, tenantInfo, isSuperAdmin } = useStore();
+  const { currentUser, activeTab, setActiveTab, hasPermission, settings, tenantBlocked, tenantInfo, isSuperAdmin, activeTenantSlug } = useStore();
   const [forceAdminLoginMode, setForceAdminLoginMode] = useState(false);
+  const [blockedPixData, setBlockedPixData] = useState<{
+    qrCode: string;
+    qrCodeBase64: string;
+    paymentId: string;
+    valor: number;
+    referencia: string;
+  } | null>(null);
+  const [loadingBlockedPix, setLoadingBlockedPix] = useState(false);
+  const [checkingBlockedPix, setCheckingBlockedPix] = useState(false);
+  const [copiedBlockedPix, setCopiedBlockedPix] = useState(false);
+  const [blockedFeedback, setBlockedFeedback] = useState<string | null>(null);
 
   if (tenantBlocked) {
+    const handleGenerateSelfPix = async () => {
+      setLoadingBlockedPix(true);
+      setBlockedFeedback(null);
+      try {
+        const res = await fetch(`/api/tenants/${encodeURIComponent(activeTenantSlug)}/generate-pix`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        });
+        const text = await res.text();
+        const data = text.trim().startsWith('{') ? JSON.parse(text) : null;
+        if (res.ok && data?.success) {
+          setBlockedPixData({
+            qrCode: data.qrCode,
+            qrCodeBase64: data.qrCodeBase64,
+            paymentId: data.paymentId,
+            valor: data.valor,
+            referencia: data.referencia,
+          });
+        } else {
+          setBlockedFeedback(data?.error || 'Entre em contato com o suporte para regularização.');
+        }
+      } catch {
+        setBlockedFeedback('Erro ao gerar PIX. Contate o suporte da plataforma.');
+      } finally {
+        setLoadingBlockedPix(false);
+      }
+    };
+
+    const handleCheckSelfPix = async () => {
+      if (!blockedPixData) return;
+      setCheckingBlockedPix(true);
+      setBlockedFeedback(null);
+      try {
+        const res = await fetch(`/api/tenants/${encodeURIComponent(activeTenantSlug)}/check-pix-status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ paymentId: blockedPixData.paymentId }),
+        });
+        const text = await res.text();
+        const data = text.trim().startsWith('{') ? JSON.parse(text) : null;
+        if (res.ok && data?.approved) {
+          window.location.reload();
+        } else {
+          setBlockedFeedback('Pagamento ainda consta como pendente no Mercado Pago. Tente novamente em instantes após pagar.');
+        }
+      } catch {
+        setBlockedFeedback('Erro ao consultar pagamento.');
+      } finally {
+        setCheckingBlockedPix(false);
+      }
+    };
+
     return (
       <div className="min-h-screen w-full bg-[#18181B] flex flex-col items-center justify-center p-6 text-center select-none">
         <div className="w-16 h-16 rounded-2xl bg-red-900/40 border border-red-700/60 text-red-400 flex items-center justify-center mb-4 shadow-lg">
@@ -108,9 +171,74 @@ const MainAppContent: React.FC = () => {
         <h2 className="text-2xl font-serif font-bold text-white mb-2">
           Loja Temporariamente Indisponível
         </h2>
-        <p className="text-sm text-stone-400 max-w-md mb-6 leading-relaxed">
-          O acesso ao sistema da empresa <strong className="text-stone-200">{tenantInfo?.nome || settings.nomeLoja}</strong> encontra-se temporariamente suspenso. Entre em contato com o suporte administrativo da plataforma para regularização.
+        <p className="text-sm text-stone-400 max-w-md mb-4 leading-relaxed">
+          O acesso ao sistema da empresa <strong className="text-stone-200">{tenantInfo?.nome || settings.nomeLoja}</strong> encontra-se temporariamente suspenso.
+          {tenantInfo?.motivoBloqueio ? ` (${tenantInfo.motivoBloqueio})` : ''}
         </p>
+
+        {blockedFeedback && (
+          <div className="max-w-md mb-4 px-4 py-2.5 rounded-xl bg-amber-950/70 border border-amber-700/70 text-amber-200 text-xs font-semibold">
+            {blockedFeedback}
+          </div>
+        )}
+
+        {!blockedPixData ? (
+          <button
+            type="button"
+            onClick={handleGenerateSelfPix}
+            disabled={loadingBlockedPix}
+            className="px-5 py-3 rounded-xl bg-[#D94B2B] hover:bg-[#c23e20] text-white text-xs font-bold shadow-lg transition-all cursor-pointer disabled:opacity-50"
+          >
+            {loadingBlockedPix ? 'Gerando QR Code PIX...' : 'Regularizar Mensalidade via PIX (Desbloqueio Automático)'}
+          </button>
+        ) : (
+          <div className="bg-stone-900 border border-stone-700 rounded-2xl p-5 max-w-sm w-full space-y-4 text-left">
+            <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+              <span className="text-xs font-bold text-stone-300">{blockedPixData.referencia}</span>
+              <span className="text-base font-extrabold text-emerald-400">
+                R$ {Number(blockedPixData.valor || 0).toFixed(2).replace('.', ',')}
+              </span>
+            </div>
+
+            {blockedPixData.qrCodeBase64 && (
+              <div className="bg-white p-3 rounded-xl flex justify-center">
+                <img src={blockedPixData.qrCodeBase64} alt="PIX QR Code" className="w-44 h-44 object-contain" />
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold uppercase text-stone-400">PIX Copia e Cola</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={blockedPixData.qrCode}
+                  className="flex-1 px-2.5 py-2 rounded-lg bg-stone-950 border border-stone-700 text-stone-300 text-xs font-mono outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(blockedPixData.qrCode);
+                    setCopiedBlockedPix(true);
+                    setTimeout(() => setCopiedBlockedPix(false), 2000);
+                  }}
+                  className="px-3 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  {copiedBlockedPix ? 'Copiado!' : 'Copiar'}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCheckSelfPix}
+              disabled={checkingBlockedPix}
+              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 text-center"
+            >
+              {checkingBlockedPix ? 'Verificando no Mercado Pago...' : 'Já Paguei • Liberar Acesso Agora'}
+            </button>
+          </div>
+        )}
       </div>
     );
   }
