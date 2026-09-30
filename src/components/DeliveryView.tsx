@@ -954,13 +954,28 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   const deliveryFee = orderType === 'delivery' && !radiusInfo.isOutOfZone ? radiusInfo.fee : 0;
   
   const cartItemsSubtotal = cart.reduce((acc, item) => {
-    const complementSum = item.complementosSelecionados.reduce((sum, c) => sum + c.preco, 0);
-    return acc + (item.precoUnitario + complementSum) * item.quantidade;
+    const complementSum = (item.complementosSelecionados || []).reduce(
+      (sum, c) => sum + Number(c?.preco || 0),
+      0
+    );
+    return acc + (Number(item.precoUnitario || 0) + complementSum) * Number(item.quantidade || 1);
   }, 0);
 
-  const cartComplementsTotal = cartComplements.reduce((sum, c) => sum + c.preco, 0);
+  const cartComplementsTotal = (cartComplements || []).reduce(
+    (sum, c) => sum + Number(c?.preco || 0),
+    0
+  );
   const cartSubtotal = cartItemsSubtotal + cartComplementsTotal;
   const cartTotal = cartSubtotal + deliveryFee;
+
+  const handleOpenCart = () => {
+    setCheckoutError(null);
+    setShowBackExitPrompt(false);
+    setShowInlineChangePayment(false);
+    setDuplicateOrderConfirmMode(false);
+    setCheckoutStep('cart');
+    setIsCartOpen(true);
+  };
 
   const handleToggleCartComplement = (group: ComplementGroup, ing: Ingredient) => {
     setCartComplementsError(null);
@@ -2029,6 +2044,21 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       : 'Sem Pedido Mínimo'}
                   </span>
                 </div>
+
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleOpenCart}
+                    className="inline-flex items-center gap-1.5 text-xs font-extrabold text-stone-950 bg-amber-400 hover:bg-amber-300 px-3.5 py-1.5 rounded-xl border border-amber-300 transition-all cursor-pointer shadow-md active:scale-95"
+                  >
+                    <ShoppingBag size={13} className="text-stone-950 shrink-0" />
+                    <span>
+                      Ver Sacola ({cart.reduce((a, b) => a + Number(b.quantidade || 1), 0)}) • R${' '}
+                      {cartSubtotal.toFixed(2).replace('.', ',')}
+                    </span>
+                    <ChevronRight size={13} />
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -2415,8 +2445,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
           (activeCustomerOrder &&
             activeCustomerOrder.status !== 'Cancelado' &&
             activeCustomerOrder.status !== 'Entregue')) && (
-          <div className="fixed bottom-4 left-0 right-0 z-30 px-4 pointer-events-none">
-            <div className="max-w-xl mx-auto space-y-2 pointer-events-auto">
+          <div className="fixed bottom-4 left-0 right-0 z-40 px-4">
+            <div className="max-w-xl mx-auto space-y-2">
               {activeCustomerOrder &&
                 activeCustomerOrder.status === 'Aguardando Pagamento' && (
                   <button
@@ -2438,7 +2468,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 font-serif font-extrabold text-sm text-stone-950 bg-white/80 px-3 py-1.5 rounded-xl border border-stone-900/20 shrink-0">
-                      <span>R$ {activeCustomerOrder.total.toFixed(2).replace('.', ',')}</span>
+                      <span>R$ {Number(activeCustomerOrder.total || 0).toFixed(2).replace('.', ',')}</span>
                       <ChevronRight size={16} />
                     </div>
                   </button>
@@ -2446,15 +2476,13 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
               {cart.length > 0 && (
                 <button
-                  onClick={() => {
-                    setIsCartOpen(true);
-                    setCheckoutStep('cart');
-                  }}
-                  className="w-full py-3.5 px-5 bg-stone-900 hover:bg-black text-white rounded-2xl shadow-xl flex items-center justify-between border border-amber-500/30 cursor-pointer animate-bounce-short"
+                  type="button"
+                  onClick={handleOpenCart}
+                  className="w-full py-3.5 px-5 bg-stone-900 hover:bg-black text-white rounded-2xl shadow-xl flex items-center justify-between border border-amber-500/30 cursor-pointer transition-all active:scale-[0.99]"
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-xl bg-amber-500 text-stone-950 font-extrabold text-xs flex items-center justify-center shadow-2xs">
-                      {cart.reduce((a, b) => a + b.quantidade, 0)}
+                      {cart.reduce((a, b) => a + Number(b.quantidade || 1), 0)}
                     </div>
                     <div className="text-left">
                       <span className="block text-xs font-bold text-stone-200">Ver Sacola de Pedidos</span>
@@ -3049,14 +3077,20 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                 <div className="space-y-4">
                   <div className="divide-y divide-stone-100">
                     {cart.map((item, idx) => {
-                      const complementSum = item.complementosSelecionados.reduce(
-                        (sum, c) => sum + c.preco,
+                      const itemComplements = Array.isArray(item.complementosSelecionados)
+                        ? item.complementosSelecionados
+                        : [];
+                      const itemRemovedIngs = Array.isArray(item.ingredientesRemovidos)
+                        ? item.ingredientesRemovidos
+                        : [];
+                      const complementSum = itemComplements.reduce(
+                        (sum, c) => sum + Number(c?.preco || 0),
                         0
                       );
-                      const unitTotal = item.precoUnitario + complementSum;
+                      const unitTotal = Number(item.precoUnitario || 0) + complementSum;
 
                       return (
-                        <div key={item.id} className="py-3 flex items-start justify-between gap-3">
+                        <div key={item.id || idx} className="py-3 flex items-start justify-between gap-3">
                           <div className="flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <h4 className="text-xs font-bold text-stone-900">
@@ -3071,11 +3105,11 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
                             {item.isMeiaMeia && item.meia1 && item.meia2 && (
                               <div className="text-[11px] text-stone-600 bg-amber-50/70 p-2 rounded-lg border border-amber-200/80 my-1 space-y-0.5">
-                                <div>• <strong>½ {item.meia1.nome}</strong> (R$ {item.meia1.precoOriginal.toFixed(2).replace('.', ',')})</div>
+                                <div>• <strong>½ {item.meia1.nome}</strong> (R$ {Number(item.meia1.precoOriginal || 0).toFixed(2).replace('.', ',')})</div>
                                 {item.meia1.ingredientesRemovidos && item.meia1.ingredientesRemovidos.length > 0 && (
                                   <div className="text-rose-600 text-[10px] pl-2">Sem: {item.meia1.ingredientesRemovidos.join(', ')}</div>
                                 )}
-                                <div>• <strong>½ {item.meia2.nome}</strong> (R$ {item.meia2.precoOriginal.toFixed(2).replace('.', ',')})</div>
+                                <div>• <strong>½ {item.meia2.nome}</strong> (R$ {Number(item.meia2.precoOriginal || 0).toFixed(2).replace('.', ',')})</div>
                                 {item.meia2.ingredientesRemovidos && item.meia2.ingredientesRemovidos.length > 0 && (
                                   <div className="text-rose-600 text-[10px] pl-2">Sem: {item.meia2.ingredientesRemovidos.join(', ')}</div>
                                 )}
@@ -3085,15 +3119,15 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                               </div>
                             )}
 
-                            {!item.isMeiaMeia && item.ingredientesRemovidos.length > 0 && (
+                            {!item.isMeiaMeia && itemRemovedIngs.length > 0 && (
                               <p className="text-[11px] text-rose-600 mt-0.5">
-                                Sem: {item.ingredientesRemovidos.join(', ')}
+                                Sem: {itemRemovedIngs.join(', ')}
                               </p>
                             )}
 
-                            {item.complementosSelecionados.length > 0 && (
+                            {itemComplements.length > 0 && (
                               <p className="text-[11px] text-stone-500 mt-0.5">
-                                + {item.complementosSelecionados.map((c) => c.ingredienteNome).join(', ')}
+                                + {itemComplements.map((c) => c.ingredienteNome).join(', ')}
                               </p>
                             )}
 
@@ -3104,7 +3138,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             )}
 
                             <div className="text-xs font-serif font-bold text-amber-800 mt-1">
-                              R$ {(unitTotal * item.quantidade).toFixed(2).replace('.', ',')}
+                              R$ {(unitTotal * Number(item.quantidade || 1)).toFixed(2).replace('.', ',')}
                             </div>
                           </div>
 
@@ -4211,22 +4245,28 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       </span>
                       <div className="space-y-2 max-h-40 overflow-y-auto pr-1 divide-y divide-stone-100">
                         {cart.map((item, idx) => {
-                          const compSum = item.complementosSelecionados.reduce((s, c) => s + c.preco, 0);
-                          const itemTotal = (item.precoUnitario + compSum) * item.quantidade;
+                          const itemComplements = Array.isArray(item.complementosSelecionados)
+                            ? item.complementosSelecionados
+                            : [];
+                          const itemRemovedIngs = Array.isArray(item.ingredientesRemovidos)
+                            ? item.ingredientesRemovidos
+                            : [];
+                          const compSum = itemComplements.reduce((s, c) => s + Number(c?.preco || 0), 0);
+                          const itemTotal = (Number(item.precoUnitario || 0) + compSum) * Number(item.quantidade || 1);
                           return (
                             <div key={idx} className="pt-1.5 first:pt-0 flex justify-between items-start text-xs gap-2">
                               <div className="space-y-0.5">
                                 <span className="font-bold text-stone-900">
                                   {item.quantidade}x {item.nomeProduto}
                                 </span>
-                                {item.complementosSelecionados.length > 0 && (
+                                {itemComplements.length > 0 && (
                                   <p className="text-[10px] text-stone-500">
-                                    + {item.complementosSelecionados.map((c) => c.ingredienteNome).join(', ')}
+                                    + {itemComplements.map((c) => c.ingredienteNome).join(', ')}
                                   </p>
                                 )}
-                                {item.ingredientesRemovidos.length > 0 && (
+                                {itemRemovedIngs.length > 0 && (
                                   <p className="text-[10px] text-red-600 font-medium">
-                                    Sem: {item.ingredientesRemovidos.join(', ')}
+                                    Sem: {itemRemovedIngs.join(', ')}
                                   </p>
                                 )}
                                 {item.observacao && (
