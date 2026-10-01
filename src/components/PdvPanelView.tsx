@@ -1347,6 +1347,18 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     return () => clearInterval(soundInterval);
   }, [soundAlertEnabled, pixSoundAlertEnabled, newOrders, playCallSound, playPixAlertSound]);
 
+  // Auto-switch to 'ativo' on initial mount if there are no new orders waiting but active orders exist
+  const hasAutoSelectedInitialTabRef = React.useRef<boolean>(false);
+  useEffect(() => {
+    if (!hasAutoSelectedInitialTabRef.current) {
+      hasAutoSelectedInitialTabRef.current = true;
+      if (newOrders.length === 0 && sortedActiveOrders.length > 0) {
+        setActiveTab('ativo');
+        setSelectedOrderId(sortedActiveOrders[0].id);
+      }
+    }
+  }, [newOrders.length, sortedActiveOrders]);
+
   // Set default selected order when tab changes
   useEffect(() => {
     if (activeTab === 'novo') {
@@ -1388,10 +1400,9 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
   // Handler for accepting order
   const handleAcceptOrder = (orderId: string) => {
-    // Solicitado: se estiver somente um pedido novo para ser aceito, ao aceitar permanecer o foco seguindo esse pedido para ativo com ele aberto
-    const isOnlyOneNewToAccept =
-      newOrders.length === 1 ||
-      (newOrders.length > 0 && newOrders.filter((o) => o.id !== orderId).length === 0);
+    // Se não restarem outros pedidos na aba "Novos", seguir o pedido aceito para a aba "Ativos"
+    const remainingNewCount = newOrders.filter((o) => o.id !== orderId).length;
+    const shouldFollowToAtivo = remainingNewCount === 0;
 
     updateOrderStatus(orderId, 'Preparando');
     const ordToPrint = orders.find((o) => o.id === orderId);
@@ -1409,7 +1420,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     }
 
     // Seguir o pedido para a aba 'ativo' com ele aberto
-    if (isOnlyOneNewToAccept) {
+    if (shouldFollowToAtivo) {
       followingOrderIdRef.current = orderId;
       setActiveTab('ativo');
       setSelectedOrderId(orderId);

@@ -1247,11 +1247,11 @@ export const OrdersView: React.FC = () => {
                                     </button>
                                   )}
 
-                                  {ord.status === 'Pronto' && (
+                                  {(ord.status === 'Pronto' || ord.status === 'Saiu para Entrega') && (
                                     <div className="space-y-1">
                                       {ord.tipoPedido === 'delivery' ? (
                                         <>
-                                          {!ord.saiuParaEntrega ? (
+                                          {!ord.saiuParaEntrega && ord.status !== 'Saiu para Entrega' ? (
                                             <button
                                               onClick={() => markOutForDelivery(ord.id)}
                                               className="w-full py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg shadow-2xs transition-all flex items-center justify-center gap-1.5 uppercase tracking-wider cursor-pointer"
@@ -1267,7 +1267,7 @@ export const OrdersView: React.FC = () => {
                                             </button>
                                           )}
 
-                                          {!ord.saiuParaEntrega && (
+                                          {!ord.saiuParaEntrega && ord.status !== 'Saiu para Entrega' && (
                                             <button
                                               onClick={() => openDeliveryFinishModal(ord)}
                                               className="w-full py-1 bg-stone-800 hover:bg-stone-900 text-stone-200 hover:text-white font-semibold text-[10px] rounded-lg transition-all flex items-center justify-center gap-1 uppercase tracking-wider cursor-pointer"
@@ -1943,12 +1943,13 @@ export const OrdersView: React.FC = () => {
                 Mudar Status Rapidamente
               </p>
               <div className="grid grid-cols-2 gap-2">
-                {(['Pago', 'Preparando', 'Pronto', 'Entregue', 'Cancelado'] as OrderStatus[]).map((st) => (
+                {(['Pago', 'Preparando', 'Pronto', 'Saiu para Entrega', 'Entregue', 'Cancelado'] as OrderStatus[]).map((st) => (
                   <button
                     key={st}
                     onClick={() => {
-                      updateOrderStatus(selectedOrder.id, st);
-                      setSelectedOrder({ ...selectedOrder, status: st });
+                      const extra = st === 'Saiu para Entrega' || st === 'Entregue' ? { saiuParaEntrega: true } : undefined;
+                      updateOrderStatus(selectedOrder.id, st, extra);
+                      setSelectedOrder({ ...selectedOrder, status: st, ...(extra || {}) });
                     }}
                     disabled={selectedOrder.status === st}
                     className={`py-2 px-3 rounded-lg font-semibold text-xs transition-colors border ${

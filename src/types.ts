@@ -188,6 +188,7 @@ export interface Order {
   complementoFilhoSenha?: string;
   dataCriacao: string;
   dataAtualizacao: string;
+  updatedAtMs?: number;
 }
 
 export interface OrderChatMessage {

@@ -111,13 +111,31 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
     }
   });
 
-  // Salva no localStorage para não perder a rota em caso de reload no celular
+  // Carrega os pedidos concluídos da rota sempre que o entregador selecionado mudar
   useEffect(() => {
-    if (typeof window === 'undefined' || selectedDriverId === 'all') return;
+    if (typeof window === 'undefined') return;
     try {
-      localStorage.setItem(`driver_route_completed_${selectedDriverId}`, JSON.stringify(routeCompletedOrderIds));
-    } catch {}
-  }, [routeCompletedOrderIds, selectedDriverId]);
+      const saved = localStorage.getItem(`driver_route_completed_${selectedDriverId}`);
+      setRouteCompletedOrderIds(saved ? JSON.parse(saved) : []);
+    } catch {
+      setRouteCompletedOrderIds([]);
+    }
+  }, [selectedDriverId]);
+
+  const saveRouteCompletedIds = useCallback(
+    (updater: (prev: string[]) => string[]) => {
+      setRouteCompletedOrderIds((prev) => {
+        const next = updater(prev);
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(`driver_route_completed_${selectedDriverId}`, JSON.stringify(next));
+          } catch {}
+        }
+        return next;
+      });
+    },
+    [selectedDriverId]
+  );
 
   // Controle de colapso/expansão de detalhes de cada pedido
   const [expandedOrderIds, setExpandedOrderIds] = useState<Set<string>>(new Set());
@@ -156,12 +174,16 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
         if (found) {
           setSelectedDriverId(found.id);
           setIsLockedByToken(true);
+          return;
         }
+      }
+      if (!dToken && drivers.length === 1 && selectedDriverId === 'all') {
+        setSelectedDriverId(drivers[0].id);
       }
     } catch (e) {
       console.warn('Erro ao detectar driverToken:', e);
     }
-  }, [drivers]);
+  }, [drivers, selectedDriverId]);
 
   const activeDriver = drivers.find((d) => d.id === selectedDriverId);
 
@@ -218,17 +240,13 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
       // Regra rígida: só visualiza se o entregador tiver permissão de ver prontos
       if (!activeDriver?.permissaoVerProntos) return false;
       if (ord.status !== 'Pronto' && !ord.saiuParaEntrega) return false;
-    } else {
-      // Quando selectedDriverId === 'all':
-      // Se o entregador ativo não tem permissão para ver pedidos prontos, nunca exibe pedidos não atribuídos
-      if (!activeDriver?.permissaoVerProntos && !ord.deliveryDriverId) return false;
     }
     return true;
   });
 
   // Pedidos pendentes do entregador selecionado (em sua rota de entrega)
   const myPendingOrders = filteredActiveOrders
-    .filter((ord) => selectedDriverId !== 'all' && ord.deliveryDriverId === selectedDriverId)
+    .filter((ord) => (selectedDriverId !== 'all' ? ord.deliveryDriverId === selectedDriverId : true))
     .sort((a, b) => {
       const rA = a.deliveryRouteOrder ?? 999;
       const rB = b.deliveryRouteOrder ?? 999;
@@ -325,7 +343,8 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
     if (ord.status !== 'Entregue') return false;
     // Filtrar por entregador ativo
     if (selectedDriverId !== 'all' && ord.deliveryDriverId !== selectedDriverId) return false;
-    // Filtrar pelo turno ativo atual
+    // Mantém entregas ainda não pagas ao entregador ou concluídas na rota atual ou do turno ativo
+    if (!ord.deliveryPaidToDriver || routeCompletedOrderIds.includes(ord.id)) return true;
     if (!isOrderInCurrentShift(ord.dataCriacao, settings)) return false;
     return true;
   });
@@ -346,15 +365,19 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
 
   // Marca o pedido como saiu para entrega
   const handleMarkOutForDelivery = (orderId: string) => {
-    markOutForDelivery(orderId);
-    playBeepSound();
     const ord = allDeliveryOrders.find((o) => o.id === orderId);
+    const extra: Partial<Order> = { saiuParaEntrega: true };
+    if (selectedDriverId !== 'all' && (!ord?.deliveryDriverId || ord.deliveryDriverId !== selectedDriverId)) {
+      extra.deliveryDriverId = selectedDriverId;
+    }
+    updateOrderStatus(orderId, 'Saiu para Entrega' as OrderStatus, extra);
+    playBeepSound();
     if (ord?.origem === 'ifood') {
       dispatchIfoodOrderAction(orderId);
     }
     setFeedbackMessage({
       type: 'info',
-      text: `🛵 Pedido #${ord?.senha || ''} marcado como "Saiu para Entrega"! Você já pode iniciar o trajeto.`,
+      text: `🛵 Pedido ${formatOrderNumber(ord?.senha || '')} marcado como "Saiu para Entrega"! Você já pode iniciar o trajeto.`,
     });
   };
 
@@ -362,7 +385,11 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
   const handleMarkAllOutForDelivery = () => {
     myPendingOrders.forEach((o) => {
       if (o.status !== 'Saiu para Entrega' && !o.saiuParaEntrega) {
-        markOutForDelivery(o.id);
+        const extra: Partial<Order> = { saiuParaEntrega: true };
+        if (selectedDriverId !== 'all' && !o.deliveryDriverId) {
+          extra.deliveryDriverId = selectedDriverId;
+        }
+        updateOrderStatus(o.id, 'Saiu para Entrega' as OrderStatus, extra);
         if (o.origem === 'ifood') {
           dispatchIfoodOrderAction(o.id);
         }
@@ -380,8 +407,12 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
   const handleConfirmDelivery = (orderId: string) => {
     const justCompleted = allDeliveryOrders.find((o) => o.id === orderId);
     // Adiciona o pedido à lista de concluídos da rota para que ele vá para o ÚLTIMO da lista no itinerário
-    setRouteCompletedOrderIds((prev) => (prev.includes(orderId) ? prev : [...prev, orderId]));
-    confirmOrderDelivery(orderId);
+    saveRouteCompletedIds((prev) => (prev.includes(orderId) ? prev : [...prev, orderId]));
+    const extra: Partial<Order> = { saiuParaEntrega: true };
+    if (selectedDriverId !== 'all' && (!justCompleted?.deliveryDriverId || justCompleted.deliveryDriverId !== selectedDriverId)) {
+      extra.deliveryDriverId = selectedDriverId;
+    }
+    updateOrderStatus(orderId, 'Entregue', extra);
     playBeepSound();
 
     const remainingPending = myPendingOrders.filter((o) => o.id !== orderId);
@@ -390,7 +421,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
       // Ainda há pedidos na rota! A rota permanece na tela e o pedido vai para o último da lista
       setFeedbackMessage({
         type: 'success',
-        text: `✅ Pedido #${justCompleted?.senha || ''} concluído! Movido para o final da lista da rota. Próximo pedido ativo no topo.`,
+        text: `✅ Pedido ${formatOrderNumber(justCompleted?.senha || '')} concluído! Movido para o final da lista da rota. Próximo pedido ativo no topo.`,
       });
     } else {
       // Concluiu todos os pedidos da rota!
@@ -405,27 +436,31 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
 
   // Executa a agregação definitiva do pedido ao itinerário do entregador ativo
   const executeAggregateOrder = useCallback((targetOrder: Order) => {
-    if (!activeDriver) return;
+    const targetDriverId = activeDriver?.id || (drivers.length === 1 ? drivers[0].id : undefined);
+    if (!targetDriverId) return;
+    if (selectedDriverId === 'all') {
+      setSelectedDriverId(targetDriverId);
+    }
     const locCode = getOrderCodigoLocalizador(targetOrder);
 
     // Se o itinerário anterior estava 100% concluído, inicia uma nova rota limpa
     if (myPendingOrders.length === 0 && routeCompletedOrderIds.length > 0) {
-      setRouteCompletedOrderIds([]);
-    }
-
-    // Agrega o pedido ao portal deste entregador e vincula para ser entregue
-    assignOrderDriver(targetOrder.id, activeDriver.id);
-
-    // Avança o status do pedido para 'Pronto'
-    if (targetOrder.status !== 'Pronto' && targetOrder.status !== 'Saiu para Entrega') {
-      updateOrderStatus(targetOrder.id, 'Pronto', { prontoCozinha: true });
+      saveRouteCompletedIds(() => []);
     }
 
     // Define ordem na rota do entregador
     const myOrders = allDeliveryOrders.filter(
-      (o) => o.deliveryDriverId === activeDriver.id && o.status !== 'Entregue' && o.status !== 'Cancelado'
+      (o) => o.deliveryDriverId === targetDriverId && o.status !== 'Entregue' && o.status !== 'Cancelado' && o.id !== targetOrder.id
     );
-    updateOrderRouteOrder(targetOrder.id, myOrders.length + 1);
+    const nextStatus: OrderStatus =
+      targetOrder.status === 'Saiu para Entrega' ? 'Saiu para Entrega' : 'Pronto';
+
+    // Atualiza status, entregador e ordem na rota de forma atômica em uma única chamada
+    updateOrderStatus(targetOrder.id, nextStatus, {
+      prontoCozinha: true,
+      deliveryDriverId: targetDriverId,
+      deliveryRouteOrder: myOrders.length + 1,
+    });
 
     playBeepSound();
     setActiveTab('itinerario');
@@ -1016,7 +1051,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                 {sortedActiveOrders.map((order, idx) => {
                   const attentionItems = getOrderAttentionItems(order, products);
                   const assignedDriver = drivers.find((d) => d.id === order.deliveryDriverId);
-                  const isMyOrder = order.deliveryDriverId === selectedDriverId;
+                  const isMyOrder = selectedDriverId === 'all' ? Boolean(order.deliveryDriverId || !activeDriver) : order.deliveryDriverId === selectedDriverId;
                   const isUnassigned = !order.deliveryDriverId;
                   const locCode = getOrderCodigoLocalizador(order);
                   const fixedNum = routeFixedNumberMap.get(order.id) || (idx + 1);
@@ -1192,51 +1227,43 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
                             </span>
                           )}
 
-                          {/* Primeiro da rota pendente */}
-                          {isMyOrder && !isDeliveredInRoute && isFirstInRoute && (
+                          {/* Botões de ação da entrega (Sair p/ Entrega e Concluir) */}
+                          {(isMyOrder || selectedDriverId === 'all') && !isDeliveredInRoute && (
                             <>
                               {!order.saiuParaEntrega && order.status !== 'Saiu para Entrega' ? (
-                                <button
-                                  onClick={() => handleMarkOutForDelivery(order.id)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold shadow-xs cursor-pointer animate-pulse"
-                                  title="Marcar que saiu para entrega"
-                                >
-                                  <Bike size={12} />
-                                  <span>Sair p/ Entrega</span>
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleMarkOutForDelivery(order.id)}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold shadow-xs cursor-pointer ${
+                                      isFirstInRoute
+                                        ? 'bg-blue-600 hover:bg-blue-700 text-white animate-pulse'
+                                        : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200'
+                                    }`}
+                                    title="Marcar que saiu para entrega"
+                                  >
+                                    <Bike size={12} />
+                                    <span>Sair p/ Entrega</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleConfirmDelivery(order.id)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold shadow-xs cursor-pointer"
+                                    title="Confirmar entrega ao cliente"
+                                  >
+                                    <CheckCircle2 size={12} />
+                                    <span>Concluir</span>
+                                  </button>
+                                </>
                               ) : (
                                 <button
+                                  type="button"
                                   onClick={() => handleConfirmDelivery(order.id)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold shadow-xs cursor-pointer"
                                   title="Confirmar entrega ao cliente"
                                 >
                                   <CheckCircle2 size={12} />
                                   <span>Concluir</span>
-                                </button>
-                              )}
-                            </>
-                          )}
-
-                          {/* Pedido pendente subsequente (#2, #3...) */}
-                          {isMyOrder && !isDeliveredInRoute && !isFirstInRoute && (
-                            <>
-                              {order.saiuParaEntrega || order.status === 'Saiu para Entrega' ? (
-                                <button
-                                  onClick={() => handleConfirmDelivery(order.id)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold cursor-pointer"
-                                  title="Confirmar entrega"
-                                >
-                                  <CheckCircle2 size={11} />
-                                  <span>Concluir</span>
-                                </button>
-                              ) : (
-                                <button
-                                  onClick={() => handleMarkOutForDelivery(order.id)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 bg-stone-100 hover:bg-blue-50 text-stone-700 hover:text-blue-700 rounded-lg text-[11px] font-bold border border-stone-200 cursor-pointer"
-                                  title="Marcar como saiu para entrega"
-                                >
-                                  <Bike size={11} />
-                                  <span>Sair</span>
                                 </button>
                               )}
                             </>

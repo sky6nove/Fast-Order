@@ -711,8 +711,36 @@ async function startServer() {
         ctx.storeState = {};
       }
 
+      const getOrderStatusRank = (st?: string, saiu?: boolean): number => {
+        if (st === 'Cancelado') return 6;
+        if (st === 'Entregue') return 5;
+        if (st === 'Saiu para Entrega' || saiu) return 4;
+        if (st === 'Pronto') return 3;
+        if (st === 'Preparando') return 2;
+        if (st === 'Pago') return 1;
+        return 0; // 'Aguardando Pagamento'
+      };
+
       if (incomingState.settings) {
-        ctx.storeState.settings = { ...(ctx.storeState.settings || {}), ...incomingState.settings };
+        const prevSettings = ctx.storeState.settings || {};
+        const nextSettings = { ...prevSettings, ...incomingState.settings };
+        // Protect deliveryDrivers from being accidentally wiped by a stale tab state sync
+        if (
+          Array.isArray(prevSettings.deliveryDrivers) &&
+          prevSettings.deliveryDrivers.length > 0 &&
+          Array.isArray(incomingState.settings.deliveryDrivers) &&
+          incomingState.settings.deliveryDrivers.length === 0
+        ) {
+          nextSettings.deliveryDrivers = prevSettings.deliveryDrivers;
+        }
+        if (
+          typeof prevSettings.contadorSenha === 'number' &&
+          typeof nextSettings.contadorSenha === 'number' &&
+          prevSettings.contadorSenha > nextSettings.contadorSenha
+        ) {
+          nextSettings.contadorSenha = prevSettings.contadorSenha;
+        }
+        ctx.storeState.settings = nextSettings;
       }
       if (Array.isArray(incomingState.categories)) {
         ctx.storeState.categories = incomingState.categories;
@@ -728,10 +756,37 @@ async function startServer() {
       }
       if (Array.isArray(incomingState.orders)) {
         const existingOrders = Array.isArray(ctx.storeState.orders) ? ctx.storeState.orders : [];
+        const existingMap = new Map<string, any>(existingOrders.map((o: any) => [o.id, o]));
         const incomingOrders = incomingState.orders;
         const incomingIds = new Set(incomingOrders.map((o: any) => o.id));
 
-        const mergedOrders = [...incomingOrders];
+        const mergedOrders = incomingOrders.map((incOrd: any) => {
+          if (!incOrd || !incOrd.id) return incOrd;
+          const existOrd = existingMap.get(incOrd.id);
+          if (!existOrd) return incOrd;
+
+          const incMs = Number(incOrd.updatedAtMs) || 0;
+          const existMs = Number(existOrd.updatedAtMs) || 0;
+
+          if (existMs > incMs) {
+            return existOrd;
+          }
+          if (incMs > existMs) {
+            return { ...existOrd, ...incOrd, updatedAtMs: incMs };
+          }
+
+          // If timestamps are equal or missing, never regress order status or driver assignment
+          const incRank = getOrderStatusRank(incOrd.status, incOrd.saiuParaEntrega);
+          const existRank = getOrderStatusRank(existOrd.status, existOrd.saiuParaEntrega);
+          if (existRank > incRank) {
+            return existOrd;
+          }
+          if (existOrd.deliveryDriverId && !incOrd.deliveryDriverId && existRank >= incRank) {
+            return { ...incOrd, ...existOrd };
+          }
+          return { ...existOrd, ...incOrd };
+        });
+
         for (const existOrder of existingOrders) {
           if (existOrder && existOrder.id && !incomingIds.has(existOrder.id)) {
             mergedOrders.push(existOrder);
@@ -770,15 +825,34 @@ async function startServer() {
       if (!ctx.storeState) ctx.storeState = {};
       if (!Array.isArray(ctx.storeState.orders)) ctx.storeState.orders = [];
 
+      const nowMs = Date.now();
+      const incomingMs = Number(order.updatedAtMs) || nowMs;
       const existingIndex = ctx.storeState.orders.findIndex((o: any) => o.id === order.id);
+      let savedOrder = order;
+
       if (existingIndex >= 0) {
-        ctx.storeState.orders[existingIndex] = {
-          ...ctx.storeState.orders[existingIndex],
-          ...order,
-          dataAtualizacao: order.dataAtualizacao || new Date().toLocaleString('pt-BR'),
-        };
+        const existingOrd = ctx.storeState.orders[existingIndex];
+        const existingMs = Number(existingOrd.updatedAtMs) || 0;
+        if (existingMs > incomingMs) {
+          savedOrder = {
+            ...order,
+            ...existingOrd,
+          };
+        } else {
+          savedOrder = {
+            ...existingOrd,
+            ...order,
+            updatedAtMs: Math.max(incomingMs, nowMs),
+            dataAtualizacao: order.dataAtualizacao || new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+          };
+        }
+        ctx.storeState.orders[existingIndex] = savedOrder;
       } else {
-        ctx.storeState.orders.unshift(order);
+        savedOrder = {
+          ...order,
+          updatedAtMs: Math.max(incomingMs, nowMs),
+        };
+        ctx.storeState.orders.unshift(savedOrder);
       }
 
       if (order.senha) {

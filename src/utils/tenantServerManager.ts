@@ -334,6 +334,9 @@ export function getTenantContext(rawSlug: string): TenantRuntimeContext {
 }
 
 export function loadTenantStateFromDisk(ctx: TenantRuntimeContext): void {
+  if (ctx.isWritingState || ctx.hasPendingWrite) {
+    return;
+  }
   try {
     if (fs.existsSync(ctx.stateFilePath)) {
       const stats = fs.statSync(ctx.stateFilePath);
@@ -344,6 +347,10 @@ export function loadTenantStateFromDisk(ctx: TenantRuntimeContext): void {
         const raw = fs.readFileSync(ctx.stateFilePath, 'utf-8');
         const parsed = tryParseJson(raw);
         if (parsed && typeof parsed === 'object') {
+          if (ctx.storeState && parsed._updatedAt && ctx.lastUpdated > parsed._updatedAt) {
+            ctx.lastFileMtime = stats.mtimeMs;
+            return;
+          }
           ctx.storeState = parsed;
           ctx.lastFileMtime = stats.mtimeMs;
           if (ctx.storeState?._updatedAt) {
@@ -354,7 +361,7 @@ export function loadTenantStateFromDisk(ctx: TenantRuntimeContext): void {
       }
     }
 
-    if (fs.existsSync(ctx.stateBakPath)) {
+    if (!ctx.storeState && fs.existsSync(ctx.stateBakPath)) {
       const bakStats = fs.statSync(ctx.stateBakPath);
       if (bakStats.size > 2) {
         const bakRaw = fs.readFileSync(ctx.stateBakPath, 'utf-8');
@@ -366,7 +373,8 @@ export function loadTenantStateFromDisk(ctx: TenantRuntimeContext): void {
           }
           try {
             fs.writeFileSync(ctx.stateFilePath, bakRaw, 'utf-8');
-            ctx.lastFileMtime = Date.now();
+            const st = fs.statSync(ctx.stateFilePath);
+            ctx.lastFileMtime = st.mtimeMs;
           } catch {}
           return;
         }
@@ -412,7 +420,12 @@ export async function saveTenantStateToDisk(ctx: TenantRuntimeContext): Promise<
     }
 
     await fs.promises.rename(tmpPath, ctx.stateFilePath);
-    ctx.lastFileMtime = Date.now();
+    try {
+      const finalStats = await fs.promises.stat(ctx.stateFilePath);
+      ctx.lastFileMtime = finalStats.mtimeMs;
+    } catch {
+      ctx.lastFileMtime = Date.now();
+    }
 
     // Sync tenant name in registry if changed in settings
     if (ctx.storeState?.settings?.nomeLoja) {

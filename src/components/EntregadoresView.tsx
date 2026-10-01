@@ -715,17 +715,65 @@ export const EntregadoresView: React.FC = () => {
                                     </button>
                                   </div>
                                 ) : isOut ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-300 animate-pulse">
-                                    <Bike size={12} /> Saiu p/ Entrega
-                                  </span>
-                                ) : ord.status === 'Pronto' ? (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
-                                    <CheckCircle2 size={12} /> Pronto Coleta
-                                  </span>
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-300 animate-pulse">
+                                      <Bike size={12} /> Saiu p/ Entrega
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        confirmOrderDelivery(ord.id);
+                                        showToast('success', `Entrega do Pedido ${formatOrderNumber(ord.senha)} concluída!`);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xs transition-colors cursor-pointer"
+                                      title="Confirmar entrega concluída"
+                                    >
+                                      <CheckCircle2 size={11} />
+                                      <span>Concluir</span>
+                                    </button>
+                                  </div>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                                    <Clock size={12} /> Em Preparo
-                                  </span>
+                                  <div className="inline-flex items-center gap-1.5">
+                                    {ord.status === 'Pronto' ? (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                        <CheckCircle2 size={12} /> Pronto Coleta
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                                        <Clock size={12} /> Em Preparo
+                                      </span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        markOutForDelivery(ord.id);
+                                        if (ord.origem === 'ifood') {
+                                          dispatchIfoodOrderAction(ord.id);
+                                        }
+                                        showToast('info', `Pedido ${formatOrderNumber(ord.senha)} marcado como Saiu para Entrega!`);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-2xs transition-colors cursor-pointer"
+                                      title="Marcar que saiu para entrega"
+                                    >
+                                      <Bike size={11} />
+                                      <span>Saiu p/ Entrega</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        confirmOrderDelivery(ord.id);
+                                        showToast('success', `Entrega do Pedido ${formatOrderNumber(ord.senha)} concluída!`);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xs transition-colors cursor-pointer"
+                                      title="Confirmar entrega concluída"
+                                    >
+                                      <CheckCircle2 size={11} />
+                                      <span>Concluir</span>
+                                    </button>
+                                  </div>
                                 )}
 
                                 {ord.isComplemento && (
@@ -1012,18 +1060,51 @@ export const EntregadoresView: React.FC = () => {
                                 </button>
 
                                 {!isConcluida && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleReleaseOrder(ord);
-                                    }}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
-                                    title="Desvincular e deixar disponível para coleta novamente"
-                                  >
-                                    <Unlock size={13} />
-                                    <span>Liberar p/ Coleta Novamente</span>
-                                  </button>
+                                  <>
+                                    {!isOut && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          markOutForDelivery(ord.id);
+                                          if (ord.origem === 'ifood') {
+                                            dispatchIfoodOrderAction(ord.id);
+                                          }
+                                          showToast('info', `Pedido ${formatOrderNumber(ord.senha)} marcado como Saiu para Entrega!`);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                                        title="Marcar que saiu para entrega"
+                                      >
+                                        <Bike size={13} />
+                                        <span>Saiu p/ Entrega</span>
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        confirmOrderDelivery(ord.id);
+                                        showToast('success', `Entrega do Pedido ${formatOrderNumber(ord.senha)} concluída!`);
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                                      title="Confirmar entrega concluída"
+                                    >
+                                      <CheckCircle2 size={13} />
+                                      <span>Concluir Entrega</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleReleaseOrder(ord);
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                                      title="Desvincular e deixar disponível para coleta novamente"
+                                    >
+                                      <Unlock size={13} />
+                                      <span>Liberar p/ Coleta Novamente</span>
+                                    </button>
+                                  </>
                                 )}
 
                                 <button

@@ -390,6 +390,92 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const debounceTimerRef = useRef<any>(null);
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
 
+  const getOrderStatusRank = useCallback((st?: string, saiu?: boolean): number => {
+    if (st === 'Cancelado') return 6;
+    if (st === 'Entregue') return 5;
+    if (st === 'Saiu para Entrega' || saiu) return 4;
+    if (st === 'Pronto') return 3;
+    if (st === 'Preparando') return 2;
+    if (st === 'Pago') return 1;
+    return 0;
+  }, []);
+
+  const mergeOrderLists = useCallback(
+    (localOrders: Order[], incomingOrders: Order[]): Order[] => {
+      const localMap = new Map<string, Order>(localOrders.map((o) => [o.id, o]));
+      const incomingIds = new Set<string>();
+
+      const merged = incomingOrders.map((incOrd) => {
+        if (!incOrd || !incOrd.id) return incOrd;
+        incomingIds.add(incOrd.id);
+        const locOrd = localMap.get(incOrd.id);
+        if (!locOrd) return incOrd;
+
+        const locMs = Number(locOrd.updatedAtMs) || 0;
+        const incMs = Number(incOrd.updatedAtMs) || 0;
+
+        if (locMs > 0 || incMs > 0) {
+          if (locMs > incMs) return locOrd;
+          if (incMs > locMs) return { ...locOrd, ...incOrd };
+        }
+
+        const locRank = getOrderStatusRank(locOrd.status, locOrd.saiuParaEntrega);
+        const incRank = getOrderStatusRank(incOrd.status, incOrd.saiuParaEntrega);
+        if (locRank > incRank) return locOrd;
+        if (locOrd.deliveryDriverId && !incOrd.deliveryDriverId && locRank >= incRank) {
+          return { ...incOrd, ...locOrd };
+        }
+        return { ...locOrd, ...incOrd };
+      });
+
+      for (const localOrd of localOrders) {
+        if (localOrd && localOrd.id && !incomingIds.has(localOrd.id)) {
+          merged.unshift(localOrd);
+        }
+      }
+      return merged;
+    },
+    [getOrderStatusRank]
+  );
+
+  const persistOrderImmediately = useCallback((orderToSave: Order) => {
+    if (!orderToSave || !orderToSave.id) return;
+    try {
+      const existingStored = safeJsonParse<Order[]>(localStorage.getItem(STORAGE_KEYS.ORDERS), []);
+      const exists = existingStored.some((o) => o.id === orderToSave.id);
+      const updatedStored = exists
+        ? existingStored.map((o) => (o.id === orderToSave.id ? orderToSave : o))
+        : [orderToSave, ...existingStored];
+      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(updatedStored));
+    } catch (e) {}
+
+    try {
+      syncChannelRef.current?.postMessage({
+        type: 'STORE_SYNC',
+        state: { orders: [orderToSave] },
+      });
+    } catch (e) {}
+
+    isLocalSaveInProgressRef.current = true;
+    fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ order: orderToSave }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.updatedAt) {
+          lastSyncTimestampRef.current = Math.max(lastSyncTimestampRef.current, data.updatedAt);
+        }
+      })
+      .catch((err) => console.warn('Falha ao persistir pedido no servidor:', err))
+      .finally(() => {
+        setTimeout(() => {
+          isLocalSaveInProgressRef.current = false;
+        }, 300);
+      });
+  }, []);
+
   // BroadcastChannel for instant zero-latency multi-tab sync in the browser (isolated per tenant)
   useEffect(() => {
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -408,14 +494,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             if (Array.isArray(s.products)) setProducts(s.products);
             if (Array.isArray(s.orders)) {
               setOrders((prevOrders) => {
-                const incomingOrders = s.orders;
-                const incomingMap = new Map(incomingOrders.map((o: Order) => [o.id, o]));
-                const merged = [...incomingOrders];
-                for (const localOrd of prevOrders) {
-                  if (!incomingMap.has(localOrd.id)) {
-                    merged.unshift(localOrd);
-                  }
-                }
+                const merged = mergeOrderLists(prevOrders, s.orders);
+                try {
+                  localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(merged));
+                } catch (e) {}
                 return merged;
               });
             }
@@ -431,7 +513,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         syncChannelRef.current?.close();
       } catch (e) {}
     };
-  }, []);
+  }, [mergeOrderLists]);
 
   // Sync partial or full state to backend server
   const saveToServer = useCallback(
@@ -505,14 +587,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
           if (isInitial || serverUpdated > lastSyncTimestampRef.current) {
             lastSyncTimestampRef.current = serverUpdated;
-            isLocalDirtyRef.current = false;
 
             if (s.settings) {
-              const merged = { ...INITIAL_SETTINGS, ...s.settings };
-              setSettings(merged);
-              try {
-                localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(merged));
-              } catch (e) {}
+              setSettings((prev) => {
+                const preservedDrivers =
+                  Array.isArray(prev.deliveryDrivers) &&
+                  prev.deliveryDrivers.length > 0 &&
+                  (!Array.isArray(s.settings.deliveryDrivers) || s.settings.deliveryDrivers.length === 0)
+                    ? prev.deliveryDrivers
+                    : s.settings.deliveryDrivers ?? prev.deliveryDrivers ?? [];
+                const merged = {
+                  ...INITIAL_SETTINGS,
+                  ...prev,
+                  ...s.settings,
+                  deliveryDrivers: preservedDrivers,
+                };
+                try {
+                  localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(merged));
+                } catch (e) {}
+                return merged;
+              });
             }
             if (Array.isArray(s.categories)) {
               setCategories(s.categories);
@@ -540,15 +634,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             }
             if (Array.isArray(s.orders)) {
               setOrders((prevOrders) => {
-                const serverOrders = s.orders;
-                const serverMap = new Map(serverOrders.map((o: Order) => [o.id, o]));
-                const merged = [...serverOrders];
-                // Keep local orders that server doesn't have yet so they NEVER disappear!
-                for (const localOrd of prevOrders) {
-                  if (!serverMap.has(localOrd.id)) {
-                    merged.unshift(localOrd);
-                  }
-                }
+                const merged = mergeOrderLists(prevOrders, s.orders);
                 const normalized = normalizeAllForgottenOrdersAfter24h(merged);
                 if (normalized.changed) {
                   isLocalDirtyRef.current = true;
@@ -574,7 +660,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isSyncingRef.current = false;
       hasInitializedServerRef.current = true;
     }
-  }, []);
+  }, [mergeOrderLists]);
 
   // Initial load effect
   useEffect(() => {
@@ -1121,8 +1207,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       trocoPara?: string;
     }
   ): Order => {
-    isLocalDirtyRef.current = true;
     const now = new Date();
+    const nowMs = Date.now();
     const formattedDate = `${String(now.getDate()).padStart(2, '0')}/${String(
       now.getMonth() + 1
     ).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(
@@ -1150,7 +1236,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const codigoLocalizador = generateCodigoLocalizador();
 
     const newOrder: Order = {
-      id: 'ord-' + Date.now(),
+      id: 'ord-' + nowMs,
       senha: ticketSenha,
       codigoLocalizador,
       cliente: cliente.trim() || 'Cliente',
@@ -1170,38 +1256,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       status: initialStatus,
       dataCriacao: formattedDate,
       dataAtualizacao: formattedDate,
+      updatedAtMs: nowMs,
     };
 
     setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);
-
-    // Save immediately to localStorage so it is never lost on refresh or tab switch
-    try {
-      const existingStored = safeJsonParse<Order[]>(localStorage.getItem(STORAGE_KEYS.ORDERS), []);
-      const updatedStored = [newOrder, ...existingStored.filter((o) => o.id !== newOrder.id)];
-      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(updatedStored));
-    } catch (e) {}
-
-    // Eagerly persist order to backend server via atomic endpoint
-    fetch('/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order: newOrder }),
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.updatedAt) {
-          lastSyncTimestampRef.current = data.updatedAt;
-        }
-      })
-      .catch((err) => console.warn('Falha ao persistir pedido imediatamente no servidor:', err));
-
-    // Instant multi-tab broadcast
-    try {
-      syncChannelRef.current?.postMessage({
-        type: 'STORE_SYNC',
-        state: { orders: [newOrder, ...orders.filter((o) => o.id !== newOrder.id)] },
-      });
-    } catch (e) {}
+    persistOrderImmediately(newOrder);
 
     // Increment store ticket counter
     setSettings((prev) => {
@@ -1252,6 +1311,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateOrderStatus = (orderId: string, status: OrderStatus, extraProps?: Partial<Order>) => {
     isLocalDirtyRef.current = true;
+    const nowMs = Date.now();
+    const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     let targetOrder: Order | undefined;
     setOrders((prev) =>
       prev.map((ord) => {
@@ -1261,15 +1322,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ? ord.formaPagamentoDetalhe.replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '').replace(/⏳/g, '').trim() || ord.metodoPagamento
             : ord.formaPagamentoDetalhe;
 
-          const updated = {
+          const updated: Order = {
             ...ord,
             ...extraProps,
             status,
             pagamentoPendente: isCancelling ? false : (extraProps?.pagamentoPendente ?? ord.pagamentoPendente),
             formaPagamentoDetalhe: cleanFormaPagamento,
-            dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+            dataAtualizacao: nowTime,
+            updatedAtMs: nowMs,
           };
           targetOrder = updated;
+          persistOrderImmediately(updated);
           return updated;
         }
         return ord;
@@ -1342,14 +1405,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const sendOrderToPanel = (orderId: string) => {
     isLocalDirtyRef.current = true;
     playCallSound();
+    const nowMs = Date.now();
+    const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
-          return {
+          const updated: Order = {
             ...ord,
             noPainel: true,
-            dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+            dataAtualizacao: nowTime,
+            updatedAtMs: nowMs,
           };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
       })
@@ -1358,16 +1426,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const confirmPayment = (orderId: string, formaPagamentoDetalhe: string) => {
     isLocalDirtyRef.current = true;
+    const nowMs = Date.now();
+    const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
-          return {
+          const updated: Order = {
             ...ord,
             status: ord.status === 'Aguardando Pagamento' ? 'Pago' : ord.status,
             pagamentoPendente: false,
             formaPagamentoDetalhe,
-            dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+            dataAtualizacao: nowTime,
+            updatedAtMs: nowMs,
           };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
       })
@@ -1375,16 +1448,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const allowPrepPayOnDelivery = (orderId: string) => {
+    isLocalDirtyRef.current = true;
+    const nowMs = Date.now();
+    const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
-          return {
+          const updated: Order = {
             ...ord,
             status: 'Preparando',
             pagamentoPendente: true,
             formaPagamentoDetalhe: 'Pagar na Coleta',
-            dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+            dataAtualizacao: nowTime,
+            updatedAtMs: nowMs,
           };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
       })
@@ -1397,16 +1476,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const assignOrderDriver = (orderId: string, driverId?: string) => {
     isLocalDirtyRef.current = true;
+    const nowMs = Date.now();
+    const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
           const cleanDriverId = driverId && driverId.trim() !== '' ? driverId.trim() : undefined;
-          return {
+          const updated: Order = {
             ...ord,
             deliveryDriverId: cleanDriverId,
             deliveryRouteOrder: cleanDriverId ? ord.deliveryRouteOrder : undefined,
-            dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+            dataAtualizacao: nowTime,
+            updatedAtMs: nowMs,
           };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
       })
@@ -1415,14 +1499,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateOrderRouteOrder = (orderId: string, routeOrder: number) => {
     isLocalDirtyRef.current = true;
+    const nowMs = Date.now();
+    const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
-          return {
+          const updated: Order = {
             ...ord,
             deliveryRouteOrder: routeOrder,
-            dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+            dataAtualizacao: nowTime,
+            updatedAtMs: nowMs,
           };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
       })
@@ -1435,10 +1524,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const markDriverDeliveriesPaid = (driverId: string) => {
     isLocalDirtyRef.current = true;
+    const nowMs = Date.now();
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.deliveryDriverId === driverId && ord.status === 'Entregue') {
-          return { ...ord, deliveryPaidToDriver: true };
+          const updated: Order = { ...ord, deliveryPaidToDriver: true, updatedAtMs: nowMs };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
       })
@@ -1487,6 +1579,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     if (params.modo === 'reabrir_pedido') {
+      const nowMs = Date.now();
       let updatedOrder: Order | undefined;
       setOrders((prev) =>
         prev.map((ord) => {
@@ -1507,25 +1600,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               deliveryDriverId: params.entregadorId || undefined,
               deliveryPaidToDriver: false,
               dataAtualizacao: formattedDate,
+              updatedAtMs: nowMs,
             };
+            persistOrderImmediately(updatedOrder);
             return updatedOrder;
           }
           return ord;
         })
       );
-
-      if (updatedOrder) {
-        fetch('/api/orders', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ order: updatedOrder }),
-        }).catch(() => {});
-      }
       return updatedOrder;
     }
 
     // Default: 'novo_pedido' (cria rota de complemento mantendo a 1ª entrega intacta)
-    const newOrderId = 'ord-' + Date.now() + '-comp';
+    const nowMs = Date.now();
+    const newOrderId = 'ord-' + nowMs + '-comp';
     const cleanSenha = origOrder.senha.replace(/^#+/, '');
     const newSenha = `#${cleanSenha}-C`;
     const newLocalizador = generateCodigoLocalizador();
@@ -1553,6 +1641,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       deliveryPaidToDriver: false,
       dataCriacao: formattedDate,
       dataAtualizacao: formattedDate,
+      updatedAtMs: nowMs,
     };
 
     const updatedOrigOrder: Order = {
@@ -1561,22 +1650,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       complementoFilhoId: newOrderId,
       complementoFilhoSenha: newSenha,
       dataAtualizacao: formattedDate,
+      updatedAtMs: nowMs,
     };
 
     setOrders((prev) => [compOrder, ...prev.map((o) => (o.id === origOrder.id ? updatedOrigOrder : o))]);
-
-    // Persist both to disk
-    fetch('/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order: updatedOrigOrder }),
-    }).catch(() => {});
-
-    fetch('/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order: compOrder }),
-    }).catch(() => {});
+    persistOrderImmediately(updatedOrigOrder);
+    persistOrderImmediately(compOrder);
 
     return compOrder;
   };
@@ -1592,10 +1671,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     trocaFormaPagamento?: Order['trocaFormaPagamento']
   ) => {
     isLocalDirtyRef.current = true;
+    const nowMs = Date.now();
+    const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
-          return {
+          const updated: Order = {
             ...ord,
             metodoPagamento,
             formaPagamentoDetalhe: formaPagamentoDetalhe !== undefined ? formaPagamentoDetalhe : ord.formaPagamentoDetalhe,
@@ -1604,8 +1685,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             pagamentoPendente: pagamentoPendente !== undefined ? pagamentoPendente : ord.pagamentoPendente,
             saiuParaEntrega: saiuParaEntrega !== undefined ? saiuParaEntrega : (status === 'Entregue' ? true : ord.saiuParaEntrega),
             trocaFormaPagamento: trocaFormaPagamento !== undefined ? trocaFormaPagamento : ord.trocaFormaPagamento,
-            dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+            dataAtualizacao: nowTime,
+            updatedAtMs: nowMs,
           };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
       })
@@ -1614,16 +1698,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const dismissTrocaFormaPagamento = (orderId: string) => {
     isLocalDirtyRef.current = true;
+    const nowMs = Date.now();
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId && ord.trocaFormaPagamento) {
-          return {
+          const updated: Order = {
             ...ord,
             trocaFormaPagamento: {
               ...ord.trocaFormaPagamento,
               visualizado: true,
             },
+            updatedAtMs: nowMs,
           };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
       })
@@ -1634,17 +1722,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     orderId: string,
     enderecoEntrega: NonNullable<Order['enderecoEntrega']>
   ) => {
+    isLocalDirtyRef.current = true;
+    const nowMs = Date.now();
+    const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
-          return {
+          const updated: Order = {
             ...ord,
             enderecoEntrega: {
               ...ord.enderecoEntrega,
               ...enderecoEntrega,
             },
-            dataAtualizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+            dataAtualizacao: nowTime,
+            updatedAtMs: nowMs,
           };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
       })
@@ -1707,15 +1801,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       read: remetente === 'operador',
     };
 
+    const nowMs = Date.now();
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
-          return {
+          const updated: Order = {
             ...ord,
             mensagensChat: [...(ord.mensagensChat || []), novaMensagem],
             chatMessages: [...(ord.chatMessages || []), chatMsgFormat],
             dataAtualizacao: nowStr,
+            updatedAtMs: nowMs,
           };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
       })
@@ -1725,6 +1823,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const requestOrderCancellation = (orderId: string, motivo: string, forceDirect?: boolean) => {
     if (!motivo.trim()) return;
     isLocalDirtyRef.current = true;
+    const nowMs = Date.now();
     const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
     setOrders((prev) =>
@@ -1760,7 +1859,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               ? ord.formaPagamentoDetalhe.replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '').replace(/⏳/g, '').trim() || ord.metodoPagamento
               : ord.metodoPagamento;
 
-            const msgId = 'msg-' + Date.now();
+            const msgId = 'msg-' + nowMs;
             const msgDirect = {
               id: msgId,
               remetente: 'cliente' as const,
@@ -1777,7 +1876,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               read: true,
             };
 
-            return {
+            const updated: Order = {
               ...ord,
               status: 'Cancelado' as OrderStatus,
               pagamentoPendente: false,
@@ -1796,10 +1895,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               mensagensChat: [...(ord.mensagensChat || []), msgDirect],
               chatMessages: [...(ord.chatMessages || []), chatMsgFormat],
               dataAtualizacao: nowStr,
+              updatedAtMs: nowMs,
             };
+            persistOrderImmediately(updated);
+            return updated;
           }
 
-          const msgId = 'msg-' + Date.now();
+          const msgId = 'msg-' + nowMs;
           const msgCancelamento = {
             id: msgId,
             remetente: 'cliente' as const,
@@ -1816,7 +1918,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             read: false,
           };
 
-          return {
+          const updated: Order = {
             ...ord,
             motivoCancelamento: motivo.trim(),
             solicitacaoCancelamento: {
@@ -1832,7 +1934,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             mensagensChat: [...(ord.mensagensChat || []), msgCancelamento],
             chatMessages: [...(ord.chatMessages || []), chatMsgFormat],
             dataAtualizacao: nowStr,
+            updatedAtMs: nowMs,
           };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
       })
@@ -1849,6 +1954,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     motivoCustom?: string
   ) => {
     isLocalDirtyRef.current = true;
+    const nowMs = Date.now();
     const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const isApproved = resposta === true || resposta === 'aceito';
     const statusResp: 'aceito' | 'recusado' = isApproved ? 'aceito' : 'recusado';
@@ -1860,7 +1966,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ? '✅ Sua solicitação de cancelamento foi APROVADA pela loja. O pedido foi cancelado.'
       : '❌ Sua solicitação de cancelamento não pôde ser aceita, pois o pedido já está em andamento avançado.';
 
-    const msgId = 'msg-' + Date.now();
+    const msgId = 'msg-' + nowMs;
     const msgResposta = {
       id: msgId,
       remetente: 'operador' as const,
@@ -1891,7 +1997,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ? ord.formaPagamentoDetalhe.replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '').replace(/⏳/g, '').trim() || ord.metodoPagamento
             : ord.formaPagamentoDetalhe;
 
-          return {
+          const updated: Order = {
             ...ord,
             status: isApproved ? 'Cancelado' : ord.status,
             pagamentoPendente: isApproved ? false : ord.pagamentoPendente,
@@ -1905,7 +2011,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             mensagensChat: [...updatedPt, msgResposta],
             chatMessages: [...updatedEn, chatMsgFormat],
             dataAtualizacao: nowStr,
+            updatedAtMs: nowMs,
           };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
       })
@@ -2074,10 +2183,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
 
       // Immediately push settings update to backend server
+      const payloadSettings: any = { ...newSettings };
+      if (Array.isArray(newSettings.deliveryDrivers) && newSettings.deliveryDrivers.length === 0) {
+        payloadSettings._allowClearDrivers = true;
+      }
       fetch('/api/store/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settings: updated }),
+        body: JSON.stringify({ settings: payloadSettings }),
       })
         .then((r) => r.json())
         .then((d) => {
