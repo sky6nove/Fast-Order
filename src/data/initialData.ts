@@ -447,6 +447,53 @@ export const INITIAL_PRODUCTS: Product[] = [
     destaque: false,
     alertaEsquecimento: true,
     iconeEsquecimento: 'sobremesa',
+  },
+  {
+    id: 'prod-combo-1',
+    nome: 'Super Combo Smash + Fritas + Coca-Cola',
+    descricao: 'Smash Burger duplo artesanal (com complementos à sua escolha), porção de batata frita crocante e refrigerante Coca-Cola gelado.',
+    preco: 44.9,
+    precoBalcao: 44.9,
+    precoDelivery: 47.9,
+    precoMarketplace: 52.9,
+    codigoPdv: '601',
+    imagem: 'https://images.unsplash.com/photo-1594212699903-ec8a3eca50f5?w=500&auto=format&fit=crop&q=80',
+    categoriaId: 'cat-1',
+    ingredientesPadraoIds: [],
+    gruposComplementosIds: [],
+    tempoPreparo: 12,
+    ativo: true,
+    ativoBalcao: true,
+    ativoDelivery: true,
+    ativoMarketplace: true,
+    destaque: true,
+    isCombo: true,
+    itensCombo: [
+      {
+        id: 'c-slot-1',
+        produtoId: 'prod-1', // Smash Burger Duplo
+        quantidade: 1,
+        usarComplementos: true, // Permite escolher complementos do burger
+        obrigatorio: true,
+        tituloPersonalizado: 'Hambúrguer do Combo',
+      },
+      {
+        id: 'c-slot-2',
+        produtoId: 'prod-4', // Batata Frita
+        quantidade: 1,
+        usarComplementos: false, // Somente item principal
+        obrigatorio: true,
+        tituloPersonalizado: 'Acompanhamento',
+      },
+      {
+        id: 'c-slot-3',
+        produtoId: 'prod-8', // Coca-Cola
+        quantidade: 1,
+        usarComplementos: true, // Permite escolher complementos da bebida (gelo/limão)
+        obrigatorio: true,
+        tituloPersonalizado: 'Bebida Gelada',
+      },
+    ],
   }
 ];
 

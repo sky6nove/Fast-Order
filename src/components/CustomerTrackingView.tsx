@@ -933,14 +933,42 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
                   const compSum = item.complementosSelecionados
                     ? item.complementosSelecionados.reduce((s, c) => s + c.preco, 0)
                     : 0;
-                  const itemTotal = (item.precoUnitario + compSum) * item.quantidade;
+                  const comboSubCompSum = (item.comboSubItens || []).reduce((subSum, sub) => {
+                    const sc = (sub.complementosSelecionados || []).reduce((s, c) => s + c.preco, 0);
+                    return subSum + sc * (sub.quantidade || 1);
+                  }, 0);
+                  const itemTotal = (item.precoUnitario + compSum + comboSubCompSum) * item.quantidade;
 
                   return (
                     <div key={idx} className="py-3 first:pt-0 last:pb-0 space-y-1">
                       <div className="flex justify-between items-start text-xs font-semibold text-stone-900">
-                        <span>{item.quantidade}x {item.nomeProduto}</span>
+                        <span>
+                          {item.quantidade}x {item.nomeProduto}
+                          {item.isCombo && (
+                            <span className="ml-1.5 text-[10px] font-bold bg-violet-100 text-violet-900 px-1.5 py-0.5 rounded-full border border-violet-200">
+                              Combo
+                            </span>
+                          )}
+                        </span>
                         <span>R$ {itemTotal.toFixed(2).replace('.', ',')}</span>
                       </div>
+                      {item.isCombo && item.comboSubItens && item.comboSubItens.length > 0 && (
+                        <div className="p-2 bg-violet-50/70 rounded-lg border border-violet-200/80 space-y-1 text-[11px]">
+                          {item.comboSubItens.map((sub, sIdx) => (
+                            <div key={sIdx} className="text-stone-800">
+                              <strong>• {sub.quantidade}x {sub.nomeProduto}</strong>
+                              {sub.ingredientesRemovidos && sub.ingredientesRemovidos.length > 0 && (
+                                <p className="text-red-600 pl-3">Sem: {sub.ingredientesRemovidos.join(', ')}</p>
+                              )}
+                              {sub.complementosSelecionados && sub.complementosSelecionados.length > 0 && (
+                                <p className="text-emerald-700 pl-3">
+                                  + {sub.complementosSelecionados.map((c) => `${c.ingredienteNome}${c.preco > 0 ? ` (+R$ ${c.preco.toFixed(2).replace('.', ',')})` : ''}`).join(', ')}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       {item.observacao && (
                         <p className="text-[11px] text-stone-500 italic">Obs: {item.observacao}</p>
                       )}

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Order } from '../types';
+import { Order, OrderStatus } from '../types';
 import { getOrderAttentionItems, AttentionItemInfo } from '../utils/alertIcons';
 import { getOrderCodigoLocalizador, formatOrderNumber } from '../utils/orderUtils';
 import { orderRequiresCardMachine, getOrderTrocoInfo } from '../utils/paymentAlerts';

@@ -101,39 +101,46 @@ export function getOrderDelayMinutes(order: Order, defaultPrepMinutes: number = 
 export function isOrderFullyPaid(order?: Order | null): boolean {
   if (!order) return false;
   if (order.status === 'Cancelado') return false;
-  if (order.pagamentoPendente) return false;
+  if (order.pagamentoPendente === true) return false;
   if (order.status === 'Aguardando Pagamento') return false;
 
-  const detalhe = (order.formaPagamentoDetalhe || '').toLowerCase();
-  const metodo = (order.metodoPagamento || '').toLowerCase();
+  // When the operator or system has explicitly marked pagamentoPendente as false, respect it
+  if (order.pagamentoPendente === false) {
+    return true;
+  }
 
-  // If description indicates payment is pending or to be charged on delivery/counter
+  const detalhe = (order.formaPagamentoDetalhe || '').toLowerCase();
+
+  // Fallback for legacy orders where pagamentoPendente is undefined
   if (
     detalhe.includes('a cobrar') ||
     detalhe.includes('pendente') ||
+    detalhe.includes('aguardando') ||
+    detalhe.includes('pagar no caixa') ||
     detalhe.includes('pagar na') ||
     detalhe.includes('na entrega') ||
     detalhe.includes('no balcão') ||
     detalhe.includes('no balcao') ||
     detalhe.includes('maquininha')
   ) {
-    // Unless explicitly marked as confirmed / paid at cashier
     if (!detalhe.includes('pago no caixa') && !detalhe.includes('confirmado') && !detalhe.includes('aprovado')) {
       return false;
     }
   }
 
-  // Check if status is marked as Pago or Entregue (without pending payment)
   if (order.status === 'Pago' || (order.status === 'Entregue' && !order.pagamentoPendente)) {
     return true;
   }
 
-  // Online PIX or card with approved status
   if (
     detalhe.includes('aprovado') ||
     detalhe.includes('pago no caixa') ||
     detalhe.includes('✓ pago') ||
-    detalhe.includes('confirmado')
+    detalhe.includes('confirmado') ||
+    detalhe.includes('pix totem') ||
+    detalhe.includes('pix (caixa)') ||
+    detalhe.includes('pix transferência') ||
+    detalhe.includes('pix transferencia')
   ) {
     return true;
   }

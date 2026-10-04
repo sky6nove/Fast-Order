@@ -168,6 +168,30 @@ export function getOrderAttentionItems(order: Order, allProducts?: Product[]): A
         config: getAlertIconOption(finalIconId),
       });
     }
+
+    // Check if this item is a Combo containing sub-items with alert flags (e.g., drinks or desserts inside a Combo)
+    if (item.isCombo && item.comboSubItens && item.comboSubItens.length > 0 && allProducts && allProducts.length > 0) {
+      for (const sub of item.comboSubItens) {
+        const subProd = allProducts.find((p) => p.id === sub.produtoId);
+        if (subProd?.alertaEsquecimento) {
+          const subIconId: ItemAlertaEsquecimentoIcone = subProd.iconeEsquecimento || 'bebida';
+          const syntheticItem: OrderItem = {
+            ...item,
+            id: `${item.id}-sub-${sub.comboItemId}`,
+            produtoId: sub.produtoId,
+            nomeProduto: `${sub.nomeProduto} (Combo: ${item.nomeProduto})`,
+            quantidade: (item.quantidade || 1) * (sub.quantidade || 1),
+            alertaEsquecimento: true,
+            iconeEsquecimento: subIconId,
+          };
+          result.push({
+            item: syntheticItem,
+            icone: subIconId,
+            config: getAlertIconOption(subIconId),
+          });
+        }
+      }
+    }
   }
 
   return result;

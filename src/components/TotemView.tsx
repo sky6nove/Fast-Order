@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Product, OrderItem, SelectedComplement, PaymentMethod, Order } from '../types';
+import { Product, OrderItem, SelectedComplement, SelectedComboSubItem, PaymentMethod, Order } from '../types';
 import { printOrderReceipt } from '../utils/printer';
 import { getAvailableProductsForCurrentShift } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
-import { formatProductDisplayPrice, getProductChannelPrice, isProductActiveInChannel } from '../utils/productPriceUtils';
+import { formatProductDisplayPrice, getProductChannelPrice, isProductActiveInChannel, getComboOriginalSumPrice } from '../utils/productPriceUtils';
 import {
   RotateCcw,
   ShoppingCart,
@@ -31,6 +31,7 @@ import {
   UtensilsCrossed,
   Folder,
   Clock,
+  Layers,
 } from 'lucide-react';
 
 interface TotemViewProps {
@@ -47,6 +48,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
   const [removedDefaultIngs, setRemovedDefaultIngs] = useState<string[]>([]);
   const [selectedComplements, setSelectedComplements] = useState<SelectedComplement[]>([]);
+  const [comboSubItemsState, setComboSubItemsState] = useState<SelectedComboSubItem[]>([]);
   const [itemQuantity, setItemQuantity] = useState(1);
   const [isMeiaMeiaMode, setIsMeiaMeiaMode] = useState(false);
   const [secondHalfProduct, setSecondHalfProduct] = useState<Product | null>(null);
@@ -190,6 +192,73 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
     setSecondHalfRemovedIngs([]);
     setSecondHalfSearch('');
     setMeiaMeiaError(null);
+
+    if (product.isCombo && product.comboItens && product.comboItens.length > 0) {
+      const initialSubs: SelectedComboSubItem[] = product.comboItens.map((cItem) => {
+        const subProd = products.find((p) => p.id === cItem.produtoId);
+        return {
+          comboItemId: cItem.id,
+          produtoId: cItem.produtoId,
+          nomeProduto: subProd?.nome || 'Item do Combo',
+          quantidade: cItem.quantidade || 1,
+          usarComplementos: cItem.usarComplementos,
+          ingredientesRemovidos: [],
+          complementosSelecionados: [],
+        };
+      });
+      setComboSubItemsState(initialSubs);
+    } else {
+      setComboSubItemsState([]);
+    }
+  };
+
+  const handleToggleComboSubItemRemoveDefault = (comboItemId: string, ingName: string) => {
+    setComboSubItemsState((prev) =>
+      prev.map((sub) => {
+        if (sub.comboItemId !== comboItemId) return sub;
+        const exists = sub.ingredientesRemovidos.includes(ingName);
+        return {
+          ...sub,
+          ingredientesRemovidos: exists
+            ? sub.ingredientesRemovidos.filter((n) => n !== ingName)
+            : [...sub.ingredientesRemovidos, ingName],
+        };
+      })
+    );
+  };
+
+  const handleToggleComboSubItemComplement = (
+    comboItemId: string,
+    grpId: string,
+    grpNome: string,
+    ingId: string,
+    ingNome: string,
+    preco: number,
+    maximo: number
+  ) => {
+    setComboSubItemsState((prev) =>
+      prev.map((sub) => {
+        if (sub.comboItemId !== comboItemId) return sub;
+        const current = sub.complementosSelecionados;
+        const isAlready = current.some((c) => c.grupoId === grpId && c.ingredienteId === ingId);
+        let updated = current;
+        if (isAlready) {
+          updated = current.filter((c) => !(c.grupoId === grpId && c.ingredienteId === ingId));
+        } else {
+          const countInGroup = current.filter((c) => c.grupoId === grpId).length;
+          if (maximo === 1) {
+            const filtered = current.filter((c) => c.grupoId !== grpId);
+            updated = [...filtered, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
+          } else if (countInGroup < maximo) {
+            updated = [...current, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
+          }
+        }
+        return {
+          ...sub,
+          complementosSelecionados: updated,
+        };
+      })
+    );
   };
 
   const handleToggleRemoveDefault = (ingName: string) => {
@@ -242,7 +311,11 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
       );
     }
     const complementsPrice = selectedComplements.reduce((acc, c) => acc + c.preco, 0);
-    return basePrice + complementsPrice;
+    const comboSubComplementsPrice = comboSubItemsState.reduce((sum, sub) => {
+      const subCompSum = sub.complementosSelecionados.reduce((acc, c) => acc + c.preco, 0);
+      return sum + subCompSum * (sub.quantidade || 1);
+    }, 0);
+    return basePrice + complementsPrice + comboSubComplementsPrice;
   };
 
   const handleAddToCart = () => {
@@ -252,6 +325,32 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
     if (isMeiaMeiaMode && !secondHalfProduct) {
       setMeiaMeiaError('Por favor, selecione o 2º sabor da sua Pizza Meio a Meio antes de adicionar.');
       return;
+    }
+
+    // Validate required complement groups inside combo sub-items if usarComplementos is true
+    if (customizingProduct.isCombo && customizingProduct.comboItens) {
+      for (const cItem of customizingProduct.comboItens) {
+        if (!cItem.usarComplementos) continue;
+        const subProd = products.find((p) => p.id === cItem.produtoId);
+        if (!subProd || !subProd.gruposComplementosIds) continue;
+        const subState = comboSubItemsState.find((s) => s.comboItemId === cItem.id);
+        const activeGroupIds = cItem.gruposComplementosAtivosIds
+          ? subProd.gruposComplementosIds.filter((id) => cItem.gruposComplementosAtivosIds!.includes(id))
+          : subProd.gruposComplementosIds;
+
+        for (const gId of activeGroupIds) {
+          const grp = complementGroups.find((g) => g.id === gId);
+          if (!grp || !grp.ativo) continue;
+          const minRequired = grp.obrigatorio ? Math.max(1, grp.minimo || 1) : (grp.minimo || 0);
+          if (minRequired > 0) {
+            const count = (subState?.complementosSelecionados || []).filter((c) => c.grupoId === gId).length;
+            if (count < minRequired) {
+              setMeiaMeiaError(`Por favor, selecione pelo menos ${minRequired} opção(ões) em "${grp.nome}" para o item "${subProd.nome}".`);
+              return;
+            }
+          }
+        }
+      }
     }
 
     const unitPrice = calculateCustomizedItemUnitPrice();
@@ -268,6 +367,8 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
       quantidade: itemQuantity,
       ingredientesRemovidos: removedDefaultIngs,
       complementosSelecionados: selectedComplements,
+      isCombo: Boolean(customizingProduct.isCombo && comboSubItemsState.length > 0),
+      comboSubItens: customizingProduct.isCombo && comboSubItemsState.length > 0 ? comboSubItemsState : undefined,
       isMeiaMeia: isMeiaMeiaMode && Boolean(secondHalfProduct),
       meia1: isMeiaMeiaMode && secondHalfProduct
         ? {
@@ -1057,6 +1158,170 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
               </div>
             )}
 
+            {/* Combo Sub-Items Customization */}
+            {customizingProduct.isCombo && customizingProduct.comboItens && customizingProduct.comboItens.length > 0 && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-violet-200 pb-2">
+                  <h4 className="text-xs font-extrabold text-violet-900 uppercase tracking-widest flex items-center gap-1.5">
+                    <Layers size={15} className="text-violet-700" /> Itens inclusos no Combo
+                  </h4>
+                  <span className="text-[10px] font-bold bg-violet-100 text-violet-800 px-2 py-0.5 rounded-full border border-violet-200">
+                    {customizingProduct.comboItens.reduce((acc, i) => acc + (i.quantidade || 1), 0)} itens
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  {customizingProduct.comboItens.map((cItem, idx) => {
+                    const subProd = products.find((p) => p.id === cItem.produtoId);
+                    if (!subProd) return null;
+                    const subState = comboSubItemsState.find((s) => s.comboItemId === cItem.id);
+                    const allowRemoveIngs = cItem.permitirRemoverIngredientes !== false;
+                    const activeGroupIds = cItem.usarComplementos && subProd.gruposComplementosIds
+                      ? (cItem.gruposComplementosAtivosIds
+                          ? subProd.gruposComplementosIds.filter((id) => cItem.gruposComplementosAtivosIds!.includes(id))
+                          : subProd.gruposComplementosIds)
+                      : [];
+
+                    return (
+                      <div
+                        key={cItem.id}
+                        className="p-3.5 rounded-xl bg-violet-50/50 border border-violet-200/80 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="bg-violet-600 text-white text-[11px] font-extrabold px-2 py-0.5 rounded-md">
+                              {cItem.quantidade}x
+                            </span>
+                            <div>
+                              <p className="text-xs font-bold text-stone-900">{subProd.nome}</p>
+                              {subProd.descricao && (
+                                <p className="text-[10px] text-stone-500 line-clamp-1">{subProd.descricao}</p>
+                              )}
+                            </div>
+                          </div>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                              cItem.usarComplementos && activeGroupIds.length > 0
+                                ? 'bg-violet-100 text-violet-800 border-violet-300'
+                                : 'bg-stone-100 text-stone-600 border-stone-200'
+                            }`}
+                          >
+                            {cItem.usarComplementos && activeGroupIds.length > 0
+                              ? 'Com Complementos'
+                              : 'Item Principal'}
+                          </span>
+                        </div>
+
+                        {/* Removable ingredients for this sub-product */}
+                        {allowRemoveIngs && subProd.ingredientesPadraoIds && subProd.ingredientesPadraoIds.length > 0 && (
+                          <div className="space-y-1.5 pt-2 border-t border-violet-200/60">
+                            <p className="text-[10px] font-bold text-stone-600 uppercase tracking-wider">
+                              Ingredientes Padrão de {subProd.nome} (toque para remover):
+                            </p>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {subProd.ingredientesPadraoIds.map((ingId) => {
+                                const ing = ingredients.find((i) => i.id === ingId);
+                                if (!ing) return null;
+                                const isRemoved = subState?.ingredientesRemovidos.includes(ing.nome) ?? false;
+                                return (
+                                  <button
+                                    key={ing.id}
+                                    type="button"
+                                    onClick={() => handleToggleComboSubItemRemoveDefault(cItem.id, ing.nome)}
+                                    className={`p-2 rounded-lg border text-[11px] font-medium flex items-center justify-between transition-all ${
+                                      isRemoved
+                                        ? 'bg-rose-50 text-rose-800 border-rose-300 line-through'
+                                        : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50'
+                                    }`}
+                                  >
+                                    <span className="truncate pr-1">{ing.nome}</span>
+                                    {isRemoved ? <X size={12} className="text-rose-600 shrink-0" /> : <Check size={12} className="text-emerald-600 shrink-0" />}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Complement groups for this sub-product if usarComplementos is true */}
+                        {cItem.usarComplementos && activeGroupIds.length > 0 && (
+                          <div className="space-y-3 pt-2 border-t border-violet-200/60">
+                            {activeGroupIds.map((grpId) => {
+                              const grp = complementGroups.find((g) => g.id === grpId);
+                              if (!grp || !grp.ativo) return null;
+                              const groupIngs = ingredients.filter((i) => i.grupoId === grp.id && i.ativo);
+                              if (groupIngs.length === 0) return null;
+
+                              return (
+                                <div key={grp.id} className="space-y-1.5">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-[11px] font-bold text-violet-950 uppercase tracking-wider">
+                                      {grp.nome} ({subProd.nome})
+                                    </span>
+                                    <span className="text-[10px] font-bold text-[#D94B2B]">
+                                      {grp.obrigatorio ? 'Obrigatório' : 'Opcional'} (Até {grp.maximo})
+                                    </span>
+                                  </div>
+                                  <div className="space-y-1.5">
+                                    {groupIngs.map((ing) => {
+                                      const isSelected = subState?.complementosSelecionados.some(
+                                        (c) => c.grupoId === grp.id && c.ingredienteId === ing.id
+                                      ) ?? false;
+
+                                      return (
+                                        <button
+                                          key={ing.id}
+                                          type="button"
+                                          onClick={() =>
+                                            handleToggleComboSubItemComplement(
+                                              cItem.id,
+                                              grp.id,
+                                              grp.nome,
+                                              ing.id,
+                                              ing.nome,
+                                              ing.precoAdicional,
+                                              grp.maximo
+                                            )
+                                          }
+                                          className={`w-full p-2.5 rounded-lg border text-xs font-medium flex items-center justify-between transition-all ${
+                                            isSelected
+                                              ? 'bg-violet-700 text-white border-violet-700'
+                                              : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50'
+                                          }`}
+                                        >
+                                          <span>{ing.nome}</span>
+                                          <div className="flex items-center gap-2">
+                                            {ing.precoAdicional > 0 ? (
+                                              <span className={`text-[11px] font-bold ${isSelected ? 'text-white' : 'text-violet-700'}`}>
+                                                + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')}
+                                              </span>
+                                            ) : (
+                                              <span className="text-[10px] opacity-70">Grátis</span>
+                                            )}
+                                            <div
+                                              className={`w-4 h-4 rounded border flex items-center justify-center ${
+                                                isSelected ? 'bg-white text-violet-700 border-white' : 'border-stone-400'
+                                              }`}
+                                            >
+                                              {isSelected && <Check size={11} strokeWidth={3} />}
+                                            </div>
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Default Removable Ingredients */}
             {customizingProduct.ingredientesPadraoIds?.length > 0 && (
               <div className="space-y-2">
@@ -1228,6 +1493,11 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                     <div>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <h4 className="font-serif font-bold text-sm text-stone-900">{item.nomeProduto}</h4>
+                        {item.isCombo && (
+                          <span className="text-[10px] font-bold bg-violet-100 text-violet-900 px-2 py-0.5 rounded-full border border-violet-200 flex items-center gap-1">
+                            <Layers size={10} /> Combo
+                          </span>
+                        )}
                         {item.isMeiaMeia && (
                           <span className="text-[10px] font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full border border-amber-200">
                             🍕 2 Sabores
@@ -1245,6 +1515,28 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                       <Trash2 size={15} />
                     </button>
                   </div>
+
+                  {item.isCombo && item.comboSubItens && item.comboSubItens.length > 0 && (
+                    <div className="text-xs text-stone-700 bg-violet-50/70 p-2.5 rounded-xl border border-violet-200/80 space-y-1.5">
+                      {item.comboSubItens.map((sub, sIdx) => (
+                        <div key={sIdx} className="space-y-0.5">
+                          <p className="font-bold text-violet-950">
+                            • {sub.quantidade}x {sub.nomeProduto}
+                          </p>
+                          {sub.ingredientesRemovidos && sub.ingredientesRemovidos.length > 0 && (
+                            <p className="text-rose-600 text-[11px] pl-3 font-medium">
+                              ❌ Sem: {sub.ingredientesRemovidos.join(', ')}
+                            </p>
+                          )}
+                          {sub.complementosSelecionados && sub.complementosSelecionados.length > 0 && (
+                            <p className="text-emerald-700 text-[11px] pl-3 font-medium">
+                              ✅ + {sub.complementosSelecionados.map((c) => c.ingredienteNome).join(', ')}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   {item.isMeiaMeia && item.meia1 && item.meia2 && (
                     <div className="text-xs text-stone-700 bg-amber-50/70 p-2.5 rounded-xl border border-amber-200/80 space-y-1">
@@ -1922,7 +2214,7 @@ const TotemProductCard: React.FC<TotemProductCardProps> = ({
   categoryName,
   onCustomize,
 }) => {
-  const { ingredients, complementGroups } = useStore();
+  const { ingredients, complementGroups, products } = useStore();
   return (
     <div
       onClick={onCustomize}
@@ -1945,6 +2237,11 @@ const TotemProductCard: React.FC<TotemProductCardProps> = ({
                   Destaque
                 </span>
               )}
+              {product.isCombo && (
+                <span className="bg-violet-700 text-white text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-widest shadow-2xs flex items-center gap-1">
+                  <Layers size={10} /> Combo
+                </span>
+              )}
               <span className="bg-stone-900/80 backdrop-blur-xs text-white text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wider">
                 {categoryName}
               </span>
@@ -1960,6 +2257,11 @@ const TotemProductCard: React.FC<TotemProductCardProps> = ({
                   Destaque
                 </span>
               )}
+              {product.isCombo && (
+                <span className="bg-violet-700 text-white text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-widest shadow-2xs flex items-center gap-1">
+                  <Layers size={10} /> Combo
+                </span>
+              )}
               <span className="bg-stone-100 text-stone-700 text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wider border border-stone-200">
                 {categoryName}
               </span>
@@ -1969,12 +2271,28 @@ const TotemProductCard: React.FC<TotemProductCardProps> = ({
           <p className="text-xs text-stone-500 line-clamp-2 min-h-[32px] leading-relaxed">
             {product.descricao || 'Delicioso item do cardápio'}
           </p>
+          {product.isCombo && product.comboItens && product.comboItens.length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-1">
+              {product.comboItens.map((ci) => {
+                const sp = products.find((p) => p.id === ci.produtoId);
+                if (!sp) return null;
+                return (
+                  <span
+                    key={ci.id}
+                    className="text-[10px] font-bold bg-violet-50 text-violet-800 border border-violet-200 px-1.5 py-0.5 rounded"
+                  >
+                    {ci.quantidade}x {sp.nome}
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
       <div className="p-4 pt-0 flex items-center justify-between gap-2 mt-2 border-t border-stone-100 pt-3">
         <span className="text-lg font-serif font-bold text-[#D94B2B]">
-          {formatProductDisplayPrice(product, ingredients, complementGroups, 'balcao')}
+          {formatProductDisplayPrice(product, ingredients, complementGroups, 'balcao', products)}
         </span>
         <button
           type="button"

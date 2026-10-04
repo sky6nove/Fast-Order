@@ -57,12 +57,15 @@ export function formatProductDisplayPrice(
   product: Product,
   ingredients: Ingredient[],
   complementGroups: ComplementGroup[],
-  channel: ProductChannel = 'balcao'
+  channel: ProductChannel = 'balcao',
+  allProducts?: Product[]
 ): string {
   const basePrice = getProductChannelPrice(product, channel) || 0;
 
   if (basePrice === 0) {
     let minPrice = 0;
+
+    // 1. Check direct complement groups of the product
     if (product.gruposComplementosIds && product.gruposComplementosIds.length > 0) {
       let lowestOptionPrice = Infinity;
       let requiredSum = 0;
@@ -92,6 +95,31 @@ export function formatProductDisplayPrice(
       }
     }
 
+    // 2. If it's a combo and has comboItens with usarComplementos, check their required complement groups too
+    if (product.isCombo && product.comboItens && product.comboItens.length > 0 && allProducts) {
+      let comboRequiredSum = 0;
+      for (const cItem of product.comboItens) {
+        if (!cItem.usarComplementos) continue;
+        const subProd = allProducts.find((p) => p.id === cItem.produtoId);
+        if (!subProd || !subProd.gruposComplementosIds) continue;
+        const activeGroupIds = cItem.gruposComplementosAtivosIds
+          ? subProd.gruposComplementosIds.filter((id) => cItem.gruposComplementosAtivosIds!.includes(id))
+          : subProd.gruposComplementosIds;
+
+        for (const gId of activeGroupIds) {
+          const group = complementGroups.find((g) => g.id === gId);
+          if (!group || !group.ativo) continue;
+          const groupIngs = ingredients.filter((i) => i.grupoId === gId && i.ativo);
+          if (groupIngs.length === 0) continue;
+          const minIngPrice = Math.min(...groupIngs.map((i) => i.precoAdicional || 0));
+          if (group.obrigatorio || group.minimo > 0) {
+            comboRequiredSum += minIngPrice * (cItem.quantidade || 1);
+          }
+        }
+      }
+      minPrice += comboRequiredSum;
+    }
+
     if (minPrice > 0) {
       return `a partir de R$ ${minPrice.toFixed(2).replace('.', ',')}`;
     }
@@ -100,3 +128,20 @@ export function formatProductDisplayPrice(
 
   return `R$ ${basePrice.toFixed(2).replace('.', ',')}`;
 }
+
+/**
+ * Calcula a soma dos preços originais dos produtos que compõem o combo para referência de desconto
+ */
+export function getComboOriginalSumPrice(
+  product: Product,
+  allProducts: Product[],
+  channel: ProductChannel = 'balcao'
+): number {
+  if (!product.isCombo || !product.comboItens || product.comboItens.length === 0) return 0;
+  return product.comboItens.reduce((sum, item) => {
+    const subProd = allProducts.find((p) => p.id === item.produtoId);
+    if (!subProd) return sum;
+    return sum + getProductChannelPrice(subProd, channel) * (item.quantidade || 1);
+  }, 0);
+}
+

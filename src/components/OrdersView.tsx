@@ -351,6 +351,12 @@ export const OrdersView: React.FC = () => {
         finalStatus = 'Pago';
       }
       finalPendente = false;
+      if (
+        finalDetail.toLowerCase() === 'pagar no caixa' ||
+        finalDetail.toLowerCase() === 'pagar na coleta'
+      ) {
+        finalDetail = 'Pago no Caixa';
+      }
     } else {
       if (selectedOrder.status === 'Pago' && editMethod === 'Dinheiro') {
         finalStatus = 'Aguardando Pagamento';
@@ -1289,7 +1295,7 @@ export const OrdersView: React.FC = () => {
                                             <BellRing size={13} /> {ord.noPainel ? 'Re-Chamar no Painel' : 'Chamar no Painel'}
                                           </button>
 
-                                          {ord.pagamentoPendente ? (
+                                          {!isOrderFullyPaid(ord) ? (
                                             <div className="space-y-1 pt-0.5">
                                               <button
                                                 onClick={() => openCashierPaymentModal(ord)}
@@ -1706,11 +1712,34 @@ export const OrdersView: React.FC = () => {
                 {selectedOrder.itens.map((item) => (
                   <div key={item.id} className="pt-2 first:pt-0 space-y-1">
                     <div className="flex justify-between text-xs font-semibold text-stone-900">
-                      <span>
-                        {item.quantidade}x {item.nomeProduto}
+                      <span className="flex items-center gap-1.5 flex-wrap">
+                        <span>{item.quantidade}x {item.nomeProduto}</span>
+                        {item.isCombo && (
+                          <span className="text-[10px] font-bold bg-violet-100 text-violet-900 px-1.5 py-0.2 rounded-full border border-violet-200 flex items-center gap-0.5">
+                            <Layers size={10} /> Combo
+                          </span>
+                        )}
                       </span>
                       <span>R$ {(item.precoUnitario * item.quantidade).toFixed(2).replace('.', ',')}</span>
                     </div>
+
+                    {item.isCombo && item.comboSubItens && item.comboSubItens.length > 0 && (
+                      <div className="p-2 bg-violet-50/70 rounded-lg border border-violet-200/80 space-y-1 text-[11px]">
+                        {item.comboSubItens.map((sub, sIdx) => (
+                          <div key={sIdx} className="text-stone-800">
+                            <strong>• {sub.quantidade}x {sub.nomeProduto}</strong>
+                            {sub.ingredientesRemovidos && sub.ingredientesRemovidos.length > 0 && (
+                              <p className="text-rose-600 pl-3">Sem: {sub.ingredientesRemovidos.join(', ')}</p>
+                            )}
+                            {sub.complementosSelecionados && sub.complementosSelecionados.length > 0 && (
+                              <p className="text-emerald-700 pl-3">
+                                + {sub.complementosSelecionados.map((c) => `${c.ingredienteNome}${c.preco > 0 ? ` (+R$ ${c.preco.toFixed(2)})` : ''}`).join(', ')}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     {item.ingredientesRemovidos.length > 0 && (
                       <p className="text-[11px] text-rose-600">Sem: {item.ingredientesRemovidos.join(', ')}</p>
@@ -1947,9 +1976,21 @@ export const OrdersView: React.FC = () => {
                   <button
                     key={st}
                     onClick={() => {
-                      const extra = st === 'Saiu para Entrega' || st === 'Entregue' ? { saiuParaEntrega: true } : undefined;
+                      const extra: Partial<Order> = {};
+                      if (st === 'Saiu para Entrega' || st === 'Entregue') {
+                        extra.saiuParaEntrega = true;
+                      }
+                      if (st === 'Pago') {
+                        extra.pagamentoPendente = false;
+                        if (
+                          selectedOrder.formaPagamentoDetalhe?.toLowerCase() === 'pagar no caixa' ||
+                          selectedOrder.formaPagamentoDetalhe?.toLowerCase() === 'pagar na coleta'
+                        ) {
+                          extra.formaPagamentoDetalhe = 'Pago no Caixa';
+                        }
+                      }
                       updateOrderStatus(selectedOrder.id, st, extra);
-                      setSelectedOrder({ ...selectedOrder, status: st, ...(extra || {}) });
+                      setSelectedOrder({ ...selectedOrder, status: st, ...extra });
                     }}
                     disabled={selectedOrder.status === st}
                     className={`py-2 px-3 rounded-lg font-semibold text-xs transition-colors border ${

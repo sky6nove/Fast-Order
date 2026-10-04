@@ -289,7 +289,32 @@ export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
                     <div key={item.id} className="p-3 bg-[#FAF8F5] rounded-lg border border-stone-200/60 space-y-1">
                       <p className="font-semibold text-xs text-stone-900">
                         {item.quantidade}x <span className="font-serif font-bold text-sm">{item.nomeProduto}</span>
+                        {item.isCombo && (
+                          <span className="ml-1.5 text-[10px] font-bold bg-violet-100 text-violet-900 px-1.5 py-0.5 rounded border border-violet-200 uppercase">
+                            Combo
+                          </span>
+                        )}
                       </p>
+
+                      {item.isCombo && item.comboSubItens && item.comboSubItens.length > 0 && (
+                        <div className="text-xs space-y-1 my-1 p-2 bg-violet-50 rounded border border-violet-200">
+                          {item.comboSubItens.map((sub, sIdx) => (
+                            <div key={sIdx}>
+                              <span className="font-bold text-violet-950">• {sub.quantidade}x {sub.nomeProduto}</span>
+                              {sub.ingredientesRemovidos && sub.ingredientesRemovidos.length > 0 && (
+                                <p className="text-xs text-rose-700 font-semibold pl-4">
+                                  ❌ Sem: {sub.ingredientesRemovidos.join(', ')}
+                                </p>
+                              )}
+                              {sub.complementosSelecionados && sub.complementosSelecionados.length > 0 && (
+                                <p className="text-xs text-emerald-800 font-semibold pl-4">
+                                  ✅ + {sub.complementosSelecionados.map((c) => c.ingredienteNome).join(', ')}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
                       {item.isMeiaMeia && item.meia1 && item.meia2 ? (
                         <div className="text-xs space-y-1 my-1 p-2 bg-amber-50 rounded border border-amber-200">
@@ -391,7 +416,32 @@ export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
                     <div key={item.id} className="p-3 bg-[#FAF8F5] rounded-lg border border-stone-200/60 space-y-1">
                       <p className="font-semibold text-xs text-stone-900">
                         {item.quantidade}x <span className="font-serif font-bold text-sm">{item.nomeProduto}</span>
+                        {item.isCombo && (
+                          <span className="ml-1.5 text-[10px] font-bold bg-violet-100 text-violet-900 px-1.5 py-0.5 rounded border border-violet-200 uppercase">
+                            Combo
+                          </span>
+                        )}
                       </p>
+
+                      {item.isCombo && item.comboSubItens && item.comboSubItens.length > 0 && (
+                        <div className="text-xs space-y-1 my-1 p-2 bg-violet-50 rounded border border-violet-200">
+                          {item.comboSubItens.map((sub, sIdx) => (
+                            <div key={sIdx}>
+                              <span className="font-bold text-violet-950">• {sub.quantidade}x {sub.nomeProduto}</span>
+                              {sub.ingredientesRemovidos && sub.ingredientesRemovidos.length > 0 && (
+                                <p className="text-xs text-rose-700 font-semibold pl-4">
+                                  ❌ Sem: {sub.ingredientesRemovidos.join(', ')}
+                                </p>
+                              )}
+                              {sub.complementosSelecionados && sub.complementosSelecionados.length > 0 && (
+                                <p className="text-xs text-emerald-800 font-semibold pl-4">
+                                  ✅ + {sub.complementosSelecionados.map((c) => c.ingredienteNome).join(', ')}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
                       {item.isMeiaMeia && item.meia1 && item.meia2 ? (
                         <div className="text-xs space-y-1 my-1 p-2 bg-amber-50 rounded border border-amber-200">

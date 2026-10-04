@@ -781,6 +781,14 @@ async function startServer() {
           if (existRank > incRank) {
             return existOrd;
           }
+          if (existOrd.pagamentoPendente === false && incOrd.pagamentoPendente === true && !incOrd.trocaFormaPagamento) {
+            return {
+              ...incOrd,
+              ...existOrd,
+              pagamentoPendente: false,
+              formaPagamentoDetalhe: existOrd.formaPagamentoDetalhe || incOrd.formaPagamentoDetalhe,
+            };
+          }
           if (existOrd.deliveryDriverId && !incOrd.deliveryDriverId && existRank >= incRank) {
             return { ...incOrd, ...existOrd };
           }
@@ -833,19 +841,12 @@ async function startServer() {
       if (existingIndex >= 0) {
         const existingOrd = ctx.storeState.orders[existingIndex];
         const existingMs = Number(existingOrd.updatedAtMs) || 0;
-        if (existingMs > incomingMs) {
-          savedOrder = {
-            ...order,
-            ...existingOrd,
-          };
-        } else {
-          savedOrder = {
-            ...existingOrd,
-            ...order,
-            updatedAtMs: Math.max(incomingMs, nowMs),
-            dataAtualizacao: order.dataAtualizacao || new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-          };
-        }
+        savedOrder = {
+          ...existingOrd,
+          ...order,
+          updatedAtMs: Math.max(incomingMs, existingMs + 1, nowMs),
+          dataAtualizacao: order.dataAtualizacao || new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+        };
         ctx.storeState.orders[existingIndex] = savedOrder;
       } else {
         savedOrder = {
@@ -873,7 +874,7 @@ async function startServer() {
 
       return res.json({
         success: true,
-        order,
+        order: savedOrder,
         updatedAt: ctx.lastUpdated,
         orders: ctx.storeState.orders,
       });

@@ -91,7 +91,7 @@ interface StoreContextType {
   ) => Order;
   updateOrderStatus: (orderId: string, status: OrderStatus, extraProps?: Partial<Order>) => void;
   sendOrderToPanel: (orderId: string) => void;
-  confirmPayment: (orderId: string, formaPagamentoDetalhe: string) => void;
+  confirmPayment: (orderId: string, formaPagamentoDetalhe: string, newStatus?: OrderStatus) => void;
   allowPrepPayOnDelivery: (orderId: string) => void;
   markOutForDelivery: (orderId: string) => void;
   updateOrderPaymentMethod: (
@@ -422,6 +422,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const locRank = getOrderStatusRank(locOrd.status, locOrd.saiuParaEntrega);
         const incRank = getOrderStatusRank(incOrd.status, incOrd.saiuParaEntrega);
         if (locRank > incRank) return locOrd;
+        if (locOrd.pagamentoPendente === false && incOrd.pagamentoPendente === true && !incOrd.trocaFormaPagamento) {
+          return {
+            ...incOrd,
+            ...locOrd,
+            pagamentoPendente: false,
+            formaPagamentoDetalhe: locOrd.formaPagamentoDetalhe || incOrd.formaPagamentoDetalhe,
+          };
+        }
         if (locOrd.deliveryDriverId && !incOrd.deliveryDriverId && locRank >= incRank) {
           return { ...incOrd, ...locOrd };
         }
@@ -573,6 +581,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       const data = await res.json();
+      if (isLocalSaveInProgressRef.current) return;
 
       if (data && data.success) {
         if (typeof data.tenantBlocked === 'boolean') {
@@ -1318,18 +1327,38 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       prev.map((ord) => {
         if (ord.id === orderId) {
           const isCancelling = status === 'Cancelado';
-          const cleanFormaPagamento = isCancelling && ord.formaPagamentoDetalhe
-            ? ord.formaPagamentoDetalhe.replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '').replace(/⏳/g, '').trim() || ord.metodoPagamento
-            : ord.formaPagamentoDetalhe;
+          const isMarkingPaid = status === 'Pago' || extraProps?.pagamentoPendente === false;
+          const nextPendente = isCancelling || isMarkingPaid
+            ? false
+            : (extraProps?.pagamentoPendente ?? ord.pagamentoPendente);
 
+          let cleanFormaPagamento = extraProps?.formaPagamentoDetalhe ?? ord.formaPagamentoDetalhe;
+          if ((isCancelling || nextPendente === false) && cleanFormaPagamento) {
+            cleanFormaPagamento =
+              cleanFormaPagamento
+                .replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '')
+                .replace(/\(?\s*A Cobrar\s*\)?/gi, '')
+                .replace(/⏳/g, '')
+                .trim() || ord.metodoPagamento;
+            if (
+              !isCancelling &&
+              nextPendente === false &&
+              (cleanFormaPagamento.toLowerCase() === 'pagar no caixa' ||
+                cleanFormaPagamento.toLowerCase() === 'pagar na coleta')
+            ) {
+              cleanFormaPagamento = 'Pago no Caixa';
+            }
+          }
+
+          const nextMs = Math.max(nowMs, (Number(ord.updatedAtMs) || 0) + 1);
           const updated: Order = {
             ...ord,
             ...extraProps,
             status,
-            pagamentoPendente: isCancelling ? false : (extraProps?.pagamentoPendente ?? ord.pagamentoPendente),
+            pagamentoPendente: nextPendente,
             formaPagamentoDetalhe: cleanFormaPagamento,
             dataAtualizacao: nowTime,
-            updatedAtMs: nowMs,
+            updatedAtMs: nextMs,
           };
           targetOrder = updated;
           persistOrderImmediately(updated);
@@ -1424,20 +1453,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
-  const confirmPayment = (orderId: string, formaPagamentoDetalhe: string) => {
+  const confirmPayment = (orderId: string, formaPagamentoDetalhe: string, newStatus?: OrderStatus) => {
     isLocalDirtyRef.current = true;
     const nowMs = Date.now();
     const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
+          const nextMs = Math.max(nowMs, (Number(ord.updatedAtMs) || 0) + 1);
+          const targetStatus = newStatus || (ord.status === 'Aguardando Pagamento' ? 'Pago' : ord.status);
           const updated: Order = {
             ...ord,
-            status: ord.status === 'Aguardando Pagamento' ? 'Pago' : ord.status,
+            status: targetStatus,
             pagamentoPendente: false,
             formaPagamentoDetalhe,
+            trocaFormaPagamento: ord.trocaFormaPagamento
+              ? { ...ord.trocaFormaPagamento, visualizado: true }
+              : undefined,
             dataAtualizacao: nowTime,
-            updatedAtMs: nowMs,
+            updatedAtMs: nextMs,
           };
           persistOrderImmediately(updated);
           return updated;
@@ -1676,6 +1710,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
+          const nextMs = Math.max(nowMs, (Number(ord.updatedAtMs) || 0) + 1);
           const updated: Order = {
             ...ord,
             metodoPagamento,
@@ -1686,7 +1721,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             saiuParaEntrega: saiuParaEntrega !== undefined ? saiuParaEntrega : (status === 'Entregue' ? true : ord.saiuParaEntrega),
             trocaFormaPagamento: trocaFormaPagamento !== undefined ? trocaFormaPagamento : ord.trocaFormaPagamento,
             dataAtualizacao: nowTime,
-            updatedAtMs: nowMs,
+            updatedAtMs: nextMs,
           };
           persistOrderImmediately(updated);
           return updated;

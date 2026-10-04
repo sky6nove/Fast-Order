@@ -49,12 +49,46 @@ export async function printOrderReceipt(
 
   const itemsHtml = order.itens
     .map((item) => {
+      const compSum = (item.complementosSelecionados || []).reduce((s, c) => s + Number(c.preco || 0), 0);
+      const comboSubCompSum = (item.comboSubItens || []).reduce((subSum, sub) => {
+        const sc = (sub.complementosSelecionados || []).reduce((s, c) => s + Number(c.preco || 0), 0);
+        return subSum + sc * (sub.quantidade || 1);
+      }, 0);
+      const itemTotalValue = (item.precoUnitario + compSum + comboSubCompSum) * item.quantidade;
+
       return `
     <div style="border-bottom: 1px dashed #000; padding: 6px 0;">
       <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 900;">
-        <span>${item.quantidade}x ${item.nomeProduto}</span>
-        ${!hideValues ? `<span>R$ ${(item.precoUnitario * item.quantidade).toFixed(2).replace('.', ',')}</span>` : ''}
+        <span>${item.quantidade}x ${item.nomeProduto}${item.isCombo ? ' [COMBO]' : ''}</span>
+        ${!hideValues ? `<span>R$ ${itemTotalValue.toFixed(2).replace('.', ',')}</span>` : ''}
       </div>
+      ${
+        item.isCombo && item.comboSubItens && item.comboSubItens.length > 0
+          ? `<div style="font-size: 11px; font-weight: 900; color: #000; margin-top: 3px; background: #eee; padding: 3px 5px; border-radius: 3px;">
+              ${item.comboSubItens
+                .map(
+                  (sub) => `
+                <div style="margin-bottom: 2px;">
+                  <div>• ${sub.quantidade}x ${sub.nomeProduto}</div>
+                  ${
+                    sub.ingredientesRemovidos && sub.ingredientesRemovidos.length > 0
+                      ? `<div style="padding-left: 8px; font-size: 10px;">SEM: ${sub.ingredientesRemovidos.join(', ')}</div>`
+                      : ''
+                  }
+                  ${
+                    sub.complementosSelecionados && sub.complementosSelecionados.length > 0
+                      ? `<div style="padding-left: 8px; font-size: 10px;">COM: ${sub.complementosSelecionados
+                          .map((c) => c.ingredienteNome)
+                          .join(', ')}</div>`
+                      : ''
+                  }
+                </div>
+              `
+                )
+                .join('')}
+             </div>`
+          : ''
+      }
       ${
         item.isMeiaMeia && item.meia1 && item.meia2
           ? `<div style="font-size: 11px; font-weight: 900; color: #000; margin-top: 2px; background: #eee; padding: 3px 5px; border-radius: 3px;">

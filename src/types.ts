@@ -36,6 +36,15 @@ export type ItemAlertaEsquecimentoIcone = 'bebida' | 'talher' | 'sobremesa' | 'm
 
 export type ProductChannel = 'balcao' | 'delivery' | 'marketplace';
 
+export interface ComboItemConfig {
+  id: string; // ID único desta entrada no combo (permite adicionar o mesmo produto mais de uma vez se desejar)
+  produtoId: string; // ID do produto já cadastrado vinculado ao combo
+  quantidade: number; // Quantidade deste item no combo (ex: 1x, 2x)
+  usarComplementos: boolean; // true = usa os grupos de complementos do produto vinculado; false = somente o item principal
+  permitirRemoverIngredientes?: boolean; // true (padrão) = permite remover ingredientes padrão do item
+  gruposComplementosAtivosIds?: string[]; // Se definido, filtra quais grupos de complementos do produto vinculado serão exibidos no combo
+}
+
 export interface Product {
   id: string;
   nome: string;
@@ -60,6 +69,8 @@ export interface Product {
   categoriaMeiaMeiaId?: string; // ID da categoria onde buscar sabores da outra metade (opcional)
   alertaEsquecimento?: boolean; // Item com atenção especial / passível de esquecimento (bebida, talher, sobremesa...)
   iconeEsquecimento?: ItemAlertaEsquecimentoIcone; // Ícone P&B para impressão e alerta visual
+  isCombo?: boolean; // Se true, este produto é um Combo formado por outros produtos cadastrados
+  comboItens?: ComboItemConfig[]; // Lista de produtos já cadastrados que compõem este combo
   display_order?: number;
 }
 
@@ -69,6 +80,16 @@ export interface SelectedComplement {
   ingredienteId: string;
   ingredienteNome: string;
   preco: number;
+}
+
+export interface SelectedComboSubItem {
+  comboItemId: string; // Referência ao ComboItemConfig.id
+  produtoId: string;
+  nomeProduto: string;
+  quantidade: number;
+  usarComplementos: boolean;
+  ingredientesRemovidos: string[];
+  complementosSelecionados: SelectedComplement[];
 }
 
 export interface PizzaHalfInfo {
@@ -92,6 +113,8 @@ export interface OrderItem {
   meia1?: PizzaHalfInfo;
   meia2?: PizzaHalfInfo;
   tipoCalculoMeia?: 'maior_valor' | 'media';
+  isCombo?: boolean;
+  comboSubItens?: SelectedComboSubItem[];
   alertaEsquecimento?: boolean;
   iconeEsquecimento?: ItemAlertaEsquecimentoIcone;
 }

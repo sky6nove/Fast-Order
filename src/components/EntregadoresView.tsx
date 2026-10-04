@@ -42,7 +42,17 @@ import {
 } from 'lucide-react';
 
 export const EntregadoresView: React.FC = () => {
-  const { settings, updateSettings, orders, markDriverDeliveriesPaid, assignOrderDriver, abrirComplementoEntrega } = useStore();
+  const {
+    settings,
+    updateSettings,
+    orders,
+    markDriverDeliveriesPaid,
+    assignOrderDriver,
+    abrirComplementoEntrega,
+    markOutForDelivery,
+    confirmOrderDelivery,
+    dispatchIfoodOrderAction,
+  } = useStore();
   const drivers = settings.deliveryDrivers || [];
 
   // Tabs: 'entregadores' | 'pedidos_delivery'
