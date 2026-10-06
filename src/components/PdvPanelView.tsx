@@ -15,6 +15,7 @@ import { getAvailableProductsForCurrentShift, getCurrentShiftStatus } from '../u
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { getDeliveryRadiusInfo } from '../utils/addressUtils';
 import { formatProductDisplayPrice, getProductChannelPrice, isProductActiveInChannel } from '../utils/productPriceUtils';
+import { ComboChoicesStepper } from './ComboChoicesStepper';
 import {
   Store,
   Bell,
@@ -221,6 +222,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   const [removedDefaultIngs, setRemovedDefaultIngs] = useState<string[]>([]);
   const [selectedComplements, setSelectedComplements] = useState<SelectedComplement[]>([]);
   const [comboSubItemsState, setComboSubItemsState] = useState<SelectedComboSubItem[]>([]);
+  const [comboChoiceSelections, setComboChoiceSelections] = useState<Record<string, Record<string, number>>>({});
   const [itemNotes, setItemNotes] = useState<string>('');
   const [itemQuantity, setItemQuantity] = useState<number>(1);
   const [missingComplementGroupIds, setMissingComplementGroupIds] = useState<string[]>([]);
@@ -740,7 +742,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     if (!activeDraftId) return;
 
     const hasComplements =
-      (product.isCombo && product.comboItens && product.comboItens.length > 0) ||
+      (product.isCombo && ((product.comboItens && product.comboItens.length > 0) || (product.comboGrupos && product.comboGrupos.length > 0))) ||
       (product.gruposComplementosIds && product.gruposComplementosIds.length > 0) ||
       (product.ingredientesPadraoIds && product.ingredientesPadraoIds.length > 0) ||
       product.permiteMeiaMeia;
@@ -779,6 +781,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     setSecondHalfRemovedIngs([]);
     setSecondHalfSearch('');
     setMeiaMeiaError(null);
+    setComboChoiceSelections({});
 
     if (product.isCombo && product.comboItens && product.comboItens.length > 0) {
       const initialSubs: SelectedComboSubItem[] = product.comboItens.map((cItem) => {
@@ -932,6 +935,45 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
       return;
     }
 
+    // Validate required ComboChoiceGroups (Etapas de Montar Combo no estilo complementos)
+    const chosenGroupSubItems: SelectedComboSubItem[] = [];
+    let extraComboChoicesPrice = 0;
+    if (customizingProduct.isCombo && customizingProduct.comboGrupos && customizingProduct.comboGrupos.length > 0) {
+      for (const grp of customizingProduct.comboGrupos) {
+        if (!grp.ativo) continue;
+        const activeOpts = (grp.opcoes || []).filter((o) => o.ativo);
+        if (activeOpts.length === 0) continue;
+
+        const grpMap = comboChoiceSelections[grp.id] || {};
+        const selectedCount = Object.values(grpMap).reduce((a, b) => a + b, 0);
+        const minReq = grp.obrigatorio ? Math.max(1, grp.minimo || 1) : (grp.minimo || 0);
+
+        if (selectedCount < minReq) {
+          setMeiaMeiaError(`Por favor, selecione pelo menos ${minReq} opção(ões) na etapa "${grp.nome}".`);
+          return;
+        }
+
+        for (const opt of activeOpts) {
+          const qty = grpMap[opt.id] || 0;
+          if (qty > 0) {
+            extraComboChoicesPrice += (opt.precoAdicional || 0) * qty;
+            chosenGroupSubItems.push({
+              comboItemId: opt.id,
+              grupoId: grp.id,
+              grupoNome: grp.nome,
+              precoAdicional: opt.precoAdicional || 0,
+              produtoId: opt.produtoId,
+              nomeProduto: opt.nome,
+              quantidade: qty,
+              usarComplementos: false,
+              ingredientesRemovidos: [],
+              complementosSelecionados: [],
+            });
+          }
+        }
+      }
+    }
+
     // Validate required complement groups inside combo sub-items if usarComplementos is true
     if (customizingProduct.isCombo && customizingProduct.comboItens) {
       for (const cItem of customizingProduct.comboItens) {
@@ -977,13 +1019,16 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     }
     setMissingComplementGroupIds([]);
 
-    const unitPrice = isMeiaMeiaMode && secondHalfProduct
+    const baseUnitPrice = isMeiaMeiaMode && secondHalfProduct
       ? calculatedMeiaMeiaUnitPrice
       : getProductChannelPrice(customizingProduct, activeDraftChannel);
+    const unitPrice = baseUnitPrice + extraComboChoicesPrice;
 
     const itemName = isMeiaMeiaMode && secondHalfProduct
       ? formatMeiaMeiaItemName(customizingProduct.nome, secondHalfProduct.nome)
       : customizingProduct.nome;
+
+    const allComboSubItems = [...comboSubItemsState, ...chosenGroupSubItems];
 
     const newItem: OrderItem = {
       id: 'item-' + Date.now() + '-' + Math.random().toString(36).substring(2, 5),
@@ -995,8 +1040,8 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
       ingredientesRemovidos: removedDefaultIngs,
       complementosSelecionados: selectedComplements,
       observacao: itemNotes.trim(),
-      isCombo: Boolean(customizingProduct.isCombo && comboSubItemsState.length > 0),
-      comboSubItens: customizingProduct.isCombo && comboSubItemsState.length > 0 ? comboSubItemsState : undefined,
+      isCombo: Boolean(customizingProduct.isCombo && allComboSubItems.length > 0),
+      comboSubItens: customizingProduct.isCombo && allComboSubItems.length > 0 ? allComboSubItems : undefined,
       isMeiaMeia: isMeiaMeiaMode && Boolean(secondHalfProduct),
       meia1: isMeiaMeiaMode && secondHalfProduct
         ? {
@@ -5330,6 +5375,16 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                     <AlertCircle size={14} className="shrink-0" />
                     <span>{meiaMeiaError}</span>
                   </div>
+                )}
+
+                {/* Montar Combo Passo a Passo por Etapas (Estilo Complementos) */}
+                {customizingProduct.isCombo && customizingProduct.comboGrupos && customizingProduct.comboGrupos.length > 0 && (
+                  <ComboChoicesStepper
+                    comboGrupos={customizingProduct.comboGrupos}
+                    products={products}
+                    selections={comboChoiceSelections}
+                    onChangeSelections={setComboChoiceSelections}
+                  />
                 )}
 
                 {/* Combo Sub-Items Customization */}

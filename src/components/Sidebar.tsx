@@ -25,6 +25,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Building2,
+  Layers,
 } from 'lucide-react';
 
 export type AdminTab =
@@ -32,6 +33,7 @@ export type AdminTab =
   | 'desempenho'
   | 'categories'
   | 'products'
+  | 'combos'
   | 'complements'
   | 'ingredients'
   | 'orders'
@@ -83,23 +85,23 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
     });
   };
 
-  const allMenuItems: { id: SystemPermission; label: string; icon: React.ReactNode }[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={18} /> },
-    { id: 'desempenho', label: 'Desempenho', icon: <TrendingUp size={18} /> },
-    { id: 'products', label: 'Produtos', icon: <Package size={18} /> },
-    { id: 'orders', label: 'Pedidos', icon: <ClipboardList size={18} /> },
-    { id: 'entregador', label: 'Entregadores', icon: <Bike size={18} /> },
-    { id: 'raios', label: 'Aros & Raios', icon: <Compass size={18} /> },
-    { id: 'settings', label: 'Configurações', icon: <Settings size={18} /> },
-    { id: 'users', label: 'Usuários', icon: <Users size={18} /> },
+  const allMenuItems: { id: string; perm: SystemPermission; label: string; icon: React.ReactNode }[] = [
+    { id: 'dashboard', perm: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={18} /> },
+    { id: 'desempenho', perm: 'desempenho', label: 'Desempenho', icon: <TrendingUp size={18} /> },
+    { id: 'products', perm: 'products', label: 'Produtos', icon: <Package size={18} /> },
+    { id: 'orders', perm: 'orders', label: 'Pedidos', icon: <ClipboardList size={18} /> },
+    { id: 'entregador', perm: 'entregador', label: 'Entregadores', icon: <Bike size={18} /> },
+    { id: 'raios', perm: 'raios', label: 'Aros & Raios', icon: <Compass size={18} /> },
+    { id: 'settings', perm: 'settings', label: 'Configurações', icon: <Settings size={18} /> },
+    { id: 'users', perm: 'users', label: 'Usuários', icon: <Users size={18} /> },
     ...(store.isSuperAdmin
-      ? [{ id: 'multitenant' as SystemPermission, label: 'Multi-Empresas', icon: <Building2 size={18} /> }]
+      ? [{ id: 'multitenant', perm: 'multitenant' as SystemPermission, label: 'Multi-Empresas', icon: <Building2 size={18} /> }]
       : []),
-    { id: 'manual', label: 'Manual', icon: <BookOpen size={18} /> },
+    { id: 'manual', perm: 'manual', label: 'Manual', icon: <BookOpen size={18} /> },
   ];
 
   // Filter main menu items based on permissions
-  const allowedMenuItems = allMenuItems.filter((item) => hasPermission(item.id));
+  const allowedMenuItems = allMenuItems.filter((item) => hasPermission(item.perm));
 
   // Check which operational views are allowed
   const canAccessTotem = hasPermission('totem');

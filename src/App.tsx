@@ -354,7 +354,7 @@ const MainAppContent: React.FC = () => {
   const checkTabPermission = (tab: string): boolean => {
     if (tab === 'dashboard') return hasPermission('dashboard');
     if (tab === 'desempenho') return hasPermission('desempenho');
-    if (['products', 'produtos', 'categories', 'categorias', 'complements', 'complementos', 'ingredients', 'ingredientes'].includes(tab)) {
+    if (['products', 'produtos', 'combos', 'categories', 'categorias', 'complements', 'complementos', 'ingredients', 'ingredientes'].includes(tab)) {
       return hasPermission('products');
     }
     if (['orders', 'pedidos'].includes(tab)) return hasPermission('orders');
@@ -395,6 +395,7 @@ const MainAppContent: React.FC = () => {
             {activeTab === 'desempenho' && <PerformanceView />}
             {(activeTab === 'categories' || activeTab === 'categorias') && <ProductsView initialTab="categorias" />}
             {(activeTab === 'products' || activeTab === 'produtos') && <ProductsView initialTab="produtos" />}
+            {activeTab === 'combos' && <ProductsView initialTab="combos" />}
             {(activeTab === 'complements' || activeTab === 'complementos') && <ProductsView initialTab="complementos" />}
             {(activeTab === 'ingredients' || activeTab === 'ingredientes') && <ProductsView initialTab="ingredientes" />}
             {(activeTab === 'orders' || activeTab === 'pedidos') && <OrdersView />}

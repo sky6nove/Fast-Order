@@ -45,6 +45,27 @@ export interface ComboItemConfig {
   gruposComplementosAtivosIds?: string[]; // Se definido, filtra quais grupos de complementos do produto vinculado serão exibidos no combo
 }
 
+export interface ComboChoiceOption {
+  id: string;
+  produtoId: string; // ID do produto cadastrado no cardápio
+  nome: string;
+  descricao?: string;
+  imagem?: string;
+  precoAdicional: number; // Valor adicional caso o cliente escolha este produto no combo (0 = incluso no valor do combo)
+  ativo: boolean;
+}
+
+export interface ComboChoiceGroup {
+  id: string;
+  nome: string; // Ex: "Escolha o Lanche - I", "Escolha sua bebida - I"
+  descricao?: string;
+  minimo: number; // Quantidade mínima obrigatória (ex: 1)
+  maximo: number; // Quantidade máxima permitida (ex: 1, 2...)
+  obrigatorio: boolean; // Se o cliente é obrigado a escolher nesta etapa
+  ativo: boolean;
+  opcoes: ComboChoiceOption[];
+}
+
 export interface Product {
   id: string;
   nome: string;
@@ -70,7 +91,8 @@ export interface Product {
   alertaEsquecimento?: boolean; // Item com atenção especial / passível de esquecimento (bebida, talher, sobremesa...)
   iconeEsquecimento?: ItemAlertaEsquecimentoIcone; // Ícone P&B para impressão e alerta visual
   isCombo?: boolean; // Se true, este produto é um Combo formado por outros produtos cadastrados
-  comboItens?: ComboItemConfig[]; // Lista de produtos já cadastrados que compõem este combo
+  comboItens?: ComboItemConfig[]; // Lista de produtos fixos que compõem este combo
+  comboGrupos?: ComboChoiceGroup[]; // Etapas/Grupos de escolha onde o cliente escolhe os produtos do combo
   display_order?: number;
 }
 
@@ -83,7 +105,10 @@ export interface SelectedComplement {
 }
 
 export interface SelectedComboSubItem {
-  comboItemId: string; // Referência ao ComboItemConfig.id
+  comboItemId: string; // Referência ao ComboItemConfig.id ou ComboChoiceOption.id
+  grupoId?: string; // Referência ao ComboChoiceGroup.id
+  grupoNome?: string; // Nome da etapa (ex: "Escolha o Lanche - I")
+  precoAdicional?: number; // Valor adicional deste item escolhido na etapa do combo
   produtoId: string;
   nomeProduto: string;
   quantidade: number;

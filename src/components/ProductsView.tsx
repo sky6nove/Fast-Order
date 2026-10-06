@@ -4,6 +4,7 @@ import { Product, Category, ComplementGroup, Ingredient, ItemAlertaEsquecimentoI
 import { ALERT_ICON_OPTIONS, getAlertIconOption } from '../utils/alertIcons';
 import { ComplementGroupsView } from './ComplementGroupsView';
 import { IngredientsView } from './IngredientsView';
+import { ComboBuilderView } from './ComboBuilderView';
 import { ToggleSwitch } from './ToggleSwitch';
 import { ProductComplementsAccordion } from './ProductComplementsAccordion';
 import { ReorderModal } from './ReorderModal';
@@ -43,7 +44,7 @@ import {
 } from 'lucide-react';
 
 interface ProductsViewProps {
-  initialTab?: 'produtos' | 'categorias' | 'complementos' | 'ingredientes';
+  initialTab?: 'produtos' | 'categorias' | 'complementos' | 'ingredientes' | 'combos';
 }
 
 export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produtos' }) => {
@@ -63,7 +64,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
     updateIngredient,
   } = useStore();
 
-  const [activeTab, setActiveTab] = useState<'produtos' | 'categorias' | 'complementos' | 'ingredientes'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'produtos' | 'categorias' | 'complementos' | 'ingredientes' | 'combos'>(initialTab);
+  React.useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [viewMode, setViewMode] = useState<'tabela' | 'cards'>('tabela');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('todas');
   const [selectedChannelFilter, setSelectedChannelFilter] = useState<'todos' | 'balcao' | 'delivery' | 'marketplace'>('todos');
@@ -474,9 +478,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
             <span>Nova Categoria</span>
           </button>
           <button
-            onClick={handleOpenNewComboModal}
+            onClick={() => setActiveTab('combos')}
             className="bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs px-4 py-2.5 rounded-lg transition-all shadow-2xs flex items-center gap-2 uppercase tracking-wider cursor-pointer"
-            title="Montar um produto Combo buscando outros produtos já cadastrados"
+            title="Abrir página dedicada para Montar Combo no estilo complementos"
           >
             <Layers size={16} />
             <span>Montar Combo</span>
@@ -526,6 +530,17 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
           >
             <Layers size={15} />
             <span>Complementos ({complementGroups.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('combos')}
+            className={`px-4 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
+              activeTab === 'combos'
+                ? 'bg-white text-[#D94B2B] shadow-2xs'
+                : 'text-stone-600 hover:text-stone-900'
+            }`}
+          >
+            <Layers size={15} className="text-[#D94B2B]" />
+            <span>Montar Combo ({products.filter((p) => p.isCombo).length})</span>
           </button>
           <button
             onClick={() => setActiveTab('ingredientes')}
@@ -1716,6 +1731,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialTab = 'produt
       {/* ----------------- TAB 4: GERENCIAR INGREDIENTES ----------------- */}
       {activeTab === 'ingredientes' && (
         <IngredientsView embedded />
+      )}
+
+      {/* ----------------- TAB 5: PÁGINA DEDICADA MONTAR COMBO ----------------- */}
+      {activeTab === 'combos' && (
+        <ComboBuilderView />
       )}
 
       {/* ----------------- MODAL NOVO / EDITAR PRODUTO ----------------- */}
