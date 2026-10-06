@@ -208,16 +208,66 @@ export const OrdersView: React.FC = () => {
     allowPrepPayOnDelivery,
     markOutForDelivery,
     updateOrderPaymentMethod,
+    dismissTrocaFormaPagamento,
     updateOrderAddress,
     deleteOrder,
     clearDatabaseKeepMenu,
     settings,
+    soundEnabled,
+    playCallSound,
+    playPixAlertSound,
   } = useStore();
 
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
   const [filterStatus, setFilterStatus] = useState<string>('Todos');
   const [onlyCurrentShift, setOnlyCurrentShift] = useState<boolean>(true);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+
+  const pendingPaymentChangeOrders = React.useMemo(() => {
+    return orders.filter(
+      (ord) =>
+        !isOrderOlderThan24Hours(ord) &&
+        ord.status !== 'Cancelado' &&
+        ord.trocaFormaPagamento &&
+        !ord.trocaFormaPagamento.visualizado
+    );
+  }, [orders]);
+
+  const unacceptedNewOrders = React.useMemo(() => {
+    return orders.filter(
+      (ord) =>
+        !isOrderOlderThan24Hours(ord) &&
+        (ord.status === 'Aguardando Pagamento' || ord.status === 'Pago') &&
+        isOrderInCurrentShift(ord.dataCriacao, settings) &&
+        (!ord.isAgendado && !ord.agendadoPara ? true : isScheduledOrderDueForPrep(ord, settings.tempoPreparoMinutos ?? 30))
+    );
+  }, [orders, settings]);
+
+  useEffect(() => {
+    if (!soundEnabled) return;
+    const hasNew = unacceptedNewOrders.length > 0;
+    const hasTroca = pendingPaymentChangeOrders.length > 0;
+    if (!hasNew && !hasTroca) return;
+
+    const hasUnconfirmedPix = unacceptedNewOrders.some(
+      (o) =>
+        o.pagamentoPendente &&
+        (o.metodoPagamento === 'PIX' ||
+          (o.formaPagamentoDetalhe && o.formaPagamentoDetalhe.toUpperCase().includes('PIX')))
+    );
+
+    const triggerSound = () => {
+      if ((hasUnconfirmedPix && (settings.alertaSonoroPixPendente ?? true)) || hasTroca) {
+        playPixAlertSound();
+      } else {
+        playCallSound();
+      }
+    };
+
+    triggerSound();
+    const interval = setInterval(triggerSound, (hasUnconfirmedPix && (settings.alertaSonoroPixPendente ?? true)) || hasTroca ? 3500 : 2500);
+    return () => clearInterval(interval);
+  }, [soundEnabled, unacceptedNewOrders, pendingPaymentChangeOrders.length, settings.alertaSonoroPixPendente, playCallSound, playPixAlertSound]);
 
   // Address Editing State inside Order Modal
   const [isEditingAddress, setIsEditingAddress] = useState(false);
@@ -1790,16 +1840,42 @@ export const OrdersView: React.FC = () => {
                   </span>
 
                   {selectedOrder.trocaFormaPagamento && (
-                    <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-start gap-2">
-                      <RefreshCw size={14} className="text-amber-700 shrink-0 mt-0.5" />
-                      <div>
-                        <span className="font-extrabold block">🔄 Forma alterada pelo cliente às {selectedOrder.trocaFormaPagamento.dataHora}:</span>
-                        <span className="text-[11px] block text-stone-700">
-                          De: <span className="line-through">{selectedOrder.trocaFormaPagamento.formaAntiga}</span> ➔ Para: <strong>{selectedOrder.trocaFormaPagamento.novaForma}</strong>
-                        </span>
-                        <span className="text-[11px] font-bold text-amber-900 block mt-0.5">
-                          ⚠️ ATENÇÃO: PAGAMENTO PENDENTE DE RECEBIMENTO (R$ {selectedOrder.total.toFixed(2).replace('.', ',')})!
-                        </span>
+                    <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-col gap-2">
+                      <div className="flex items-start gap-2">
+                        <RefreshCw size={14} className="text-amber-700 shrink-0 mt-0.5" />
+                        <div>
+                          <span className="font-extrabold block">🔄 Forma alterada pelo cliente às {selectedOrder.trocaFormaPagamento.dataHora}:</span>
+                          <span className="text-[11px] block text-stone-700">
+                            De: <span className="line-through">{selectedOrder.trocaFormaPagamento.formaAntiga}</span> ➔ Para: <strong>{selectedOrder.trocaFormaPagamento.novaForma}</strong>
+                          </span>
+                          <span className="text-[11px] font-bold text-amber-900 block mt-0.5">
+                            ⚠️ ATENÇÃO: PAGAMENTO PENDENTE DE RECEBIMENTO (R$ {selectedOrder.total.toFixed(2).replace('.', ',')})!
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-amber-200/80">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            printOrderReceipt(selectedOrder, settings, 'pedidos', true);
+                            if (!selectedOrder.trocaFormaPagamento?.visualizado) {
+                              dismissTrocaFormaPagamento(selectedOrder.id);
+                            }
+                          }}
+                          className="px-2.5 py-1 bg-stone-900 hover:bg-stone-800 text-amber-400 font-bold text-[11px] rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <Printer size={12} />
+                          <span>Imprimir Novamente</span>
+                        </button>
+                        {!selectedOrder.trocaFormaPagamento.visualizado && (
+                          <button
+                            type="button"
+                            onClick={() => dismissTrocaFormaPagamento(selectedOrder.id)}
+                            className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] rounded-lg cursor-pointer transition-colors"
+                          >
+                            Ciente (Sem Imprimir)
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
@@ -2007,6 +2083,110 @@ export const OrdersView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Prominent Payment Change Alert Modal with Reprint Prompt */}
+      {pendingPaymentChangeOrders.length > 0 && (() => {
+        const trocaOrder = pendingPaymentChangeOrders[0];
+        const info = trocaOrder.trocaFormaPagamento!;
+
+        return (
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-in fade-in duration-200">
+            <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border-4 border-amber-500 overflow-hidden animate-in zoom-in-95 duration-200">
+              {/* Header */}
+              <div className="bg-amber-500 text-stone-950 p-5 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-stone-950 text-amber-400 flex items-center justify-center shadow-md shrink-0">
+                    <RefreshCw size={24} className="animate-spin" />
+                  </div>
+                  <div>
+                    <span className="inline-block px-2 py-0.5 bg-red-600 text-white text-[10px] font-black uppercase rounded-full tracking-wider mb-0.5">
+                      Alerta de Troca de Pagamento
+                    </span>
+                    <h2 className="text-xl font-black tracking-tight text-stone-950 leading-tight">
+                      Pedido {trocaOrder.senha} • {trocaOrder.cliente}
+                    </h2>
+                  </div>
+                </div>
+                {pendingPaymentChangeOrders.length > 1 && (
+                  <span className="px-2.5 py-1 bg-stone-950 text-amber-400 text-xs font-black rounded-full">
+                    1 de {pendingPaymentChangeOrders.length}
+                  </span>
+                )}
+              </div>
+
+              {/* Body */}
+              <div className="p-6 space-y-4">
+                <p className="text-xs font-semibold text-stone-600">
+                  O cliente solicitou a troca da forma de pagamento através da página de acompanhamento às <strong>{info.dataHora}</strong>:
+                </p>
+
+                <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs border-b border-amber-200 pb-2">
+                    <span className="text-stone-500 font-bold uppercase">Forma Anterior:</span>
+                    <span className="font-bold text-stone-500 line-through">{info.formaAntiga}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-amber-950 font-extrabold uppercase">Nova Forma:</span>
+                    <span className="font-black text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-300">
+                      {info.novaForma}
+                    </span>
+                  </div>
+                  {info.novoTroco && (
+                    <div className="flex items-center justify-between text-xs pt-1 border-t border-amber-200/70">
+                      <span className="text-amber-900 font-bold">Troco Solicitado:</span>
+                      <span className="font-black text-amber-950">Troco para R$ {info.novoTroco}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between text-xs pt-2 border-t border-amber-200">
+                    <span className="text-stone-700 font-bold">Valor Total a Cobrar:</span>
+                    <span className="text-base font-black text-stone-950">
+                      R$ {trocaOrder.total.toFixed(2).replace('.', ',')}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-3.5 bg-stone-100 rounded-2xl border border-stone-200 text-center space-y-1">
+                  <p className="text-sm font-extrabold text-stone-900 flex items-center justify-center gap-1.5">
+                    <Printer size={16} className="text-[#D94B2B]" />
+                    <span>É necessário realizar a impressão novamente?</span>
+                  </p>
+                  <p className="text-[11px] text-stone-500">
+                    Imprima a via atualizada para que o entregador ou caixa veja a nova forma de pagamento.
+                  </p>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      printOrderReceipt(trocaOrder, settings, 'pedidos', true);
+                      dismissTrocaFormaPagamento(trocaOrder.id);
+                      setSelectedOrder(trocaOrder);
+                    }}
+                    className="py-3 px-4 bg-stone-950 hover:bg-stone-800 text-amber-400 font-extrabold rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer active:scale-98"
+                  >
+                    <Printer size={16} />
+                    <span>Sim, Imprimir Novamente</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dismissTrocaFormaPagamento(trocaOrder.id);
+                      setSelectedOrder(trocaOrder);
+                    }}
+                    className="py-3 px-4 bg-amber-500 hover:bg-amber-600 text-stone-950 font-extrabold rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-98"
+                  >
+                    <Check size={16} />
+                    <span>Não, Apenas Ciente</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Cashier Payment Processing Modal */}
       {paymentModalOrder && (

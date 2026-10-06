@@ -1300,11 +1300,12 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
       const hasPendingCancel =
         ord.cancellationRequest?.status === 'pendente' ||
         ord.solicitacaoCancelamento?.status === 'pendente';
-      return hasUnread || hasPendingCancel;
+      const hasUnseenTroca = Boolean(ord.trocaFormaPagamento && !ord.trocaFormaPagamento.visualizado);
+      return hasUnread || hasPendingCancel || hasUnseenTroca;
     });
   }, [operationalPdvOrders]);
 
-  // All orders with chat messages or cancellation history
+  // All orders with chat messages, cancellation history, or payment change history
   const ordersWithChatHistory = useMemo(() => {
     return operationalPdvOrders.filter((ord) => {
       const hasChat =
@@ -1312,7 +1313,8 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         (ord.mensagensChat && ord.mensagensChat.length > 0);
       const hasCancel =
         Boolean(ord.cancellationRequest) || Boolean(ord.solicitacaoCancelamento);
-      return hasChat || hasCancel;
+      const hasTroca = Boolean(ord.trocaFormaPagamento);
+      return hasChat || hasCancel || hasTroca;
     });
   }, [operationalPdvOrders]);
 
@@ -1332,6 +1334,16 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         !isOrderOlderThan24Hours(ord) &&
         (ord.cancellationRequest?.status === 'pendente' ||
           ord.solicitacaoCancelamento?.status === 'pendente')
+    );
+  }, [operationalPdvOrders]);
+
+  const pendingPaymentChangeOrders = useMemo(() => {
+    return operationalPdvOrders.filter(
+      (ord) =>
+        !isOrderOlderThan24Hours(ord) &&
+        ord.status !== 'Cancelado' &&
+        ord.trocaFormaPagamento &&
+        !ord.trocaFormaPagamento.visualizado
     );
   }, [operationalPdvOrders]);
 
@@ -1378,7 +1390,9 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   };
 
   const handleMessagesAlertClick = () => {
-    if (ordersRequiringInteraction.length === 1) {
+    if (pendingPaymentChangeOrders.length > 0) {
+      navigateToOrderInPdv(pendingPaymentChangeOrders[0], false);
+    } else if (ordersRequiringInteraction.length === 1) {
       const targetOrder = ordersRequiringInteraction[0];
       navigateToOrderInPdv(targetOrder, true);
     } else {
@@ -1494,22 +1508,25 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     }
   }, [newOrders, notifiedOrderIds, autoAccept, updateOrderStatus, settings]);
 
-  // Repeat sound signal continuously while there are unaccepted new orders
-  // - If there are pending unconfirmed PIX orders and pixSoundAlertEnabled is true: plays the distinct 2-second PIX alert sound
+  // Repeat sound signal continuously while there are unaccepted new orders or pending payment change alerts
+  // - If there are pending unconfirmed PIX orders or payment changes: plays the distinct 2-second alert sound
   // - Otherwise: plays the standard playCallSound
-  useEffect(() => {
-    if (!soundAlertEnabled || newOrders.length === 0) return;
-
-    // Check if any of the new orders is an unconfirmed PIX order
-    const hasUnconfirmedPix = newOrders.some(
+  const newOrdersCount = newOrders.length;
+  const hasUnconfirmedPixInNew = useMemo(() => {
+    return newOrders.some(
       (o) =>
         o.pagamentoPendente &&
         (o.metodoPagamento === 'PIX' ||
           (o.formaPagamentoDetalhe && o.formaPagamentoDetalhe.toUpperCase().includes('PIX')))
     );
+  }, [newOrders]);
+  const hasPendingPaymentChange = pendingPaymentChangeOrders.length > 0;
+
+  useEffect(() => {
+    if (!soundAlertEnabled || (newOrdersCount === 0 && !hasPendingPaymentChange)) return;
 
     const triggerAlert = () => {
-      if (hasUnconfirmedPix && pixSoundAlertEnabled) {
+      if ((hasUnconfirmedPixInNew && pixSoundAlertEnabled) || hasPendingPaymentChange) {
         playPixAlertSound();
       } else {
         playCallSound();
@@ -1518,12 +1535,12 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
     triggerAlert();
 
-    // PIX sound alert lasts 2 seconds, interval 3.5s; standard alert interval 2.5s
-    const intervalTime = hasUnconfirmedPix && pixSoundAlertEnabled ? 3500 : 2500;
+    // PIX / Payment change sound alert lasts 2 seconds, interval 3.5s; standard alert interval 2.5s
+    const intervalTime = (hasUnconfirmedPixInNew && pixSoundAlertEnabled) || hasPendingPaymentChange ? 3500 : 2500;
     const soundInterval = setInterval(triggerAlert, intervalTime);
 
     return () => clearInterval(soundInterval);
-  }, [soundAlertEnabled, pixSoundAlertEnabled, newOrders, playCallSound, playPixAlertSound]);
+  }, [soundAlertEnabled, pixSoundAlertEnabled, newOrdersCount, hasUnconfirmedPixInNew, hasPendingPaymentChange, playCallSound, playPixAlertSound]);
 
   // Auto-switch to 'ativo' on initial mount if there are no new orders waiting but active orders exist
   const hasAutoSelectedInitialTabRef = React.useRef<boolean>(false);
@@ -1808,7 +1825,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
           </button>
 
           {/* CHAT / MENSAGENS DOS CLIENTES - Alerta Interativo e Acesso Central no PDV (User Request) */}
-          {(unreadChatCount > 0 || pendingCancellationOrders.length > 0 || ordersRequiringInteraction.length > 0) ? (
+          {(unreadChatCount > 0 || pendingCancellationOrders.length > 0 || pendingPaymentChangeOrders.length > 0 || ordersRequiringInteraction.length > 0) ? (
             <button
               type="button"
               onClick={handleMessagesAlertClick}
@@ -1821,10 +1838,13 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                   <span>Mensagens / Alertas</span>
                 </span>
                 <span className="px-2 py-0.5 bg-amber-500 text-stone-950 text-[10px] font-black rounded-full shadow-xs">
-                  {unreadChatCount + pendingCancellationOrders.length}
+                  {unreadChatCount + pendingCancellationOrders.length + pendingPaymentChangeOrders.length}
                 </span>
               </div>
-              <div className="text-[11px] text-stone-300 leading-tight">
+              <div className="text-[11px] text-stone-300 leading-tight space-y-0.5">
+                {pendingPaymentChangeOrders.length > 0 && (
+                  <div className="text-amber-400 font-bold">🔄 {pendingPaymentChangeOrders.length} troca{pendingPaymentChangeOrders.length > 1 ? 's' : ''} de pagamento!</div>
+                )}
                 {unreadChatCount > 0 && (
                   <div>💬 {unreadChatCount} nova{unreadChatCount > 1 ? 's' : ''} mensage{unreadChatCount > 1 ? 'ns' : 'm'} de cliente</div>
                 )}
@@ -3670,15 +3690,31 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                             </div>
                           </div>
                         </div>
-                        {!selectedOrder.trocaFormaPagamento.visualizado && (
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <button
                             type="button"
-                            onClick={() => dismissTrocaFormaPagamento(selectedOrder.id)}
-                            className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer shrink-0"
+                            onClick={() => {
+                              printOrderReceipt(selectedOrder, settings, 'pedidos', true);
+                              if (!selectedOrder.trocaFormaPagamento?.visualizado) {
+                                dismissTrocaFormaPagamento(selectedOrder.id);
+                              }
+                            }}
+                            className="px-3.5 py-2 bg-stone-900 hover:bg-stone-800 text-amber-400 font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                            title="Reimprimir comanda do pedido com a nova forma de pagamento"
                           >
-                            Ciente
+                            <Printer size={15} />
+                            <span>Imprimir Novamente</span>
                           </button>
-                        )}
+                          {!selectedOrder.trocaFormaPagamento.visualizado && (
+                            <button
+                              type="button"
+                              onClick={() => dismissTrocaFormaPagamento(selectedOrder.id)}
+                              className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer"
+                            >
+                              Ciente (Sem Imprimir)
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
 
@@ -4637,6 +4673,110 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
         )}
         </>
         )}
+
+        {/* PROMINENT PAYMENT CHANGE ALERT MODAL WITH REPRINT PROMPT (User Request) */}
+        {pendingPaymentChangeOrders.length > 0 && (() => {
+          const trocaOrder = pendingPaymentChangeOrders[0];
+          const info = trocaOrder.trocaFormaPagamento!;
+
+          return (
+            <div className="fixed inset-0 bg-black/70 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-in fade-in duration-200">
+              <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border-4 border-amber-500 overflow-hidden animate-in zoom-in-95 duration-200">
+                {/* Header */}
+                <div className="bg-amber-500 text-stone-950 p-5 flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-2xl bg-stone-950 text-amber-400 flex items-center justify-center shadow-md shrink-0">
+                      <RefreshCw size={24} className="animate-spin" />
+                    </div>
+                    <div>
+                      <span className="inline-block px-2 py-0.5 bg-red-600 text-white text-[10px] font-black uppercase rounded-full tracking-wider mb-0.5">
+                        Alerta de Troca de Pagamento
+                      </span>
+                      <h2 className="text-xl font-black tracking-tight text-stone-950 leading-tight">
+                        Pedido {trocaOrder.senha} • {trocaOrder.cliente}
+                      </h2>
+                    </div>
+                  </div>
+                  {pendingPaymentChangeOrders.length > 1 && (
+                    <span className="px-2.5 py-1 bg-stone-950 text-amber-400 text-xs font-black rounded-full">
+                      1 de {pendingPaymentChangeOrders.length}
+                    </span>
+                  )}
+                </div>
+
+                {/* Body */}
+                <div className="p-6 space-y-4">
+                  <p className="text-xs font-semibold text-stone-600">
+                    O cliente solicitou a troca da forma de pagamento através da página de acompanhamento às <strong>{info.dataHora}</strong>:
+                  </p>
+
+                  <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs border-b border-amber-200 pb-2">
+                      <span className="text-stone-500 font-bold uppercase">Forma Anterior:</span>
+                      <span className="font-bold text-stone-500 line-through">{info.formaAntiga}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-amber-950 font-extrabold uppercase">Nova Forma:</span>
+                      <span className="font-black text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-300">
+                        {info.novaForma}
+                      </span>
+                    </div>
+                    {info.novoTroco && (
+                      <div className="flex items-center justify-between text-xs pt-1 border-t border-amber-200/70">
+                        <span className="text-amber-900 font-bold">Troco Solicitado:</span>
+                        <span className="font-black text-amber-950">Troco para R$ {info.novoTroco}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between text-xs pt-2 border-t border-amber-200">
+                      <span className="text-stone-700 font-bold">Valor Total a Cobrar:</span>
+                      <span className="text-base font-black text-stone-950">
+                        R$ {trocaOrder.total.toFixed(2).replace('.', ',')}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 bg-stone-100 rounded-2xl border border-stone-200 text-center space-y-1">
+                    <p className="text-sm font-extrabold text-stone-900 flex items-center justify-center gap-1.5">
+                      <Printer size={16} className="text-[#D94B2B]" />
+                      <span>É necessário realizar a impressão novamente?</span>
+                    </p>
+                    <p className="text-[11px] text-stone-500">
+                      Imprima a via atualizada para que o entregador ou caixa veja a nova forma de pagamento.
+                    </p>
+                  </div>
+
+                  {/* Action Buttons */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        printOrderReceipt(trocaOrder, settings, 'pedidos', true);
+                        dismissTrocaFormaPagamento(trocaOrder.id);
+                        navigateToOrderInPdv(trocaOrder, false);
+                      }}
+                      className="py-3 px-4 bg-stone-950 hover:bg-stone-800 text-amber-400 font-extrabold rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer active:scale-98"
+                    >
+                      <Printer size={16} />
+                      <span>Sim, Imprimir Novamente</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dismissTrocaFormaPagamento(trocaOrder.id);
+                        navigateToOrderInPdv(trocaOrder, false);
+                      }}
+                      className="py-3 px-4 bg-amber-500 hover:bg-amber-600 text-stone-950 font-extrabold rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-98"
+                    >
+                      <Check size={16} />
+                      <span>Não, Apenas Ciente</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* PROMINENT NEW ORDER POPUP MODAL (Yellow for Regular, Purple for Scheduled) */}
         {newOrderPopup && (

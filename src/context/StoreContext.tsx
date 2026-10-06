@@ -415,8 +415,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const incMs = Number(incOrd.updatedAtMs) || 0;
 
         if (locMs > 0 || incMs > 0) {
-          if (locMs > incMs) return locOrd;
+          if (locMs > incMs) {
+            if (incOrd.trocaFormaPagamento && !incOrd.trocaFormaPagamento.visualizado && !locOrd.trocaFormaPagamento) {
+              return { ...locOrd, ...incOrd };
+            }
+            return locOrd;
+          }
           if (incMs > locMs) return { ...locOrd, ...incOrd };
+        }
+
+        if (incOrd.trocaFormaPagamento && !incOrd.trocaFormaPagamento.visualizado) {
+          return { ...locOrd, ...incOrd };
         }
 
         const locRank = getOrderStatusRank(locOrd.status, locOrd.saiuParaEntrega);
@@ -842,77 +851,133 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
 
-  // Audio synthesizer chime sound for TV calling panel
-  const playCallSound = () => {
-    try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      
-      // Play a pleasant two-tone ding-dong chime
-      const now = ctx.currentTime;
-      
-      const osc1 = ctx.createOscillator();
-      const gain1 = ctx.createGain();
-      osc1.type = 'sine';
-      osc1.frequency.setValueAtTime(587.33, now); // D5
-      gain1.gain.setValueAtTime(0.3, now);
-      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
-      osc1.connect(gain1);
-      gain1.connect(ctx.destination);
-      osc1.start(now);
-      osc1.stop(now + 0.8);
+  // Shared AudioContext to prevent reaching browser AudioContext limits (max 6 instances)
+  // and automatically unlock audio on any user gesture
+  const sharedAudioCtxRef = useRef<AudioContext | null>(null);
 
-      const osc2 = ctx.createOscillator();
-      const gain2 = ctx.createGain();
-      osc2.type = 'sine';
-      osc2.frequency.setValueAtTime(880, now + 0.25); // A5
-      gain2.gain.setValueAtTime(0.4, now + 0.25);
-      gain2.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
-      osc2.connect(gain2);
-      gain2.connect(ctx.destination);
-      osc2.start(now + 0.25);
-      osc2.stop(now + 1.2);
+  const getOrInitAudioContext = useCallback((): AudioContext | null => {
+    try {
+      if (typeof window === 'undefined') return null;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+
+      if (!sharedAudioCtxRef.current || sharedAudioCtxRef.current.state === 'closed') {
+        sharedAudioCtxRef.current = new AudioCtx();
+      }
+      if (sharedAudioCtxRef.current.state === 'suspended') {
+        sharedAudioCtxRef.current.resume().catch(() => {});
+      }
+      return sharedAudioCtxRef.current;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const unlockAudio = () => {
+      try {
+        const ctx = getOrInitAudioContext();
+        if (ctx && ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+      } catch {}
+    };
+    window.addEventListener('click', unlockAudio, { passive: true });
+    window.addEventListener('keydown', unlockAudio, { passive: true });
+    window.addEventListener('touchstart', unlockAudio, { passive: true });
+    return () => {
+      window.removeEventListener('click', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+      window.removeEventListener('touchstart', unlockAudio);
+    };
+  }, [getOrInitAudioContext]);
+
+  // Audio synthesizer chime sound for TV calling panel and new orders
+  const playCallSound = useCallback(() => {
+    try {
+      const ctx = getOrInitAudioContext();
+      if (!ctx) return;
+
+      const fireChime = () => {
+        const now = ctx.currentTime;
+
+        const osc1 = ctx.createOscillator();
+        const gain1 = ctx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(587.33, now); // D5
+        gain1.gain.setValueAtTime(0.35, now);
+        gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+        osc1.connect(gain1);
+        gain1.connect(ctx.destination);
+        osc1.start(now);
+        osc1.stop(now + 0.8);
+
+        const osc2 = ctx.createOscillator();
+        const gain2 = ctx.createGain();
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(880, now + 0.25); // A5
+        gain2.gain.setValueAtTime(0.45, now + 0.25);
+        gain2.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+        osc2.connect(gain2);
+        gain2.connect(ctx.destination);
+        osc2.start(now + 0.25);
+        osc2.stop(now + 1.2);
+      };
+
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(fireChime).catch(() => {});
+      } else {
+        fireChime();
+      }
     } catch {
       // Audio context might be restricted before user gesture
     }
-  };
+  }, [getOrInitAudioContext]);
 
-  // Alerta sonoro DIFERENCIADO para pedidos com PIX pendente de confirmação (toque contínuo e pulsante de 2 segundos)
-  const playPixAlertSound = () => {
+  // Alerta sonoro DIFERENCIADO para pedidos com PIX pendente de confirmação ou troca de pagamento (toque contínuo e pulsante de 2 segundos)
+  const playPixAlertSound = useCallback(() => {
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const now = ctx.currentTime;
+      const ctx = getOrInitAudioContext();
+      if (!ctx) return;
 
-      // Sequência rítmica de 4 pulsos de alerta bem distintos (duração total: 2.0s)
-      const notes = [
-        { time: 0.0, freq: 784 },   // G5
-        { time: 0.5, freq: 987.77 }, // B5
-        { time: 1.0, freq: 784 },   // G5
-        { time: 1.5, freq: 1046.5 }, // C6
-      ];
+      const fireAlert = () => {
+        const now = ctx.currentTime;
 
-      notes.forEach((n) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle'; // Timbre diferente do sine tradicional (mais evidente e chamativo)
-        osc.frequency.setValueAtTime(n.freq, now + n.time);
+        // Sequência rítmica de 4 pulsos de alerta bem distintos (duração total: 2.0s)
+        const notes = [
+          { time: 0.0, freq: 784 },    // G5
+          { time: 0.5, freq: 987.77 }, // B5
+          { time: 1.0, freq: 784 },    // G5
+          { time: 1.5, freq: 1046.5 }, // C6
+        ];
 
-        gain.gain.setValueAtTime(0.35, now + n.time);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + n.time + 0.45);
+        notes.forEach((n) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle'; // Timbre diferente do sine tradicional (mais evidente e chamativo)
+          osc.frequency.setValueAtTime(n.freq, now + n.time);
 
-        osc.connect(gain);
-        gain.connect(ctx.destination);
+          gain.gain.setValueAtTime(0.4, now + n.time);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + n.time + 0.45);
 
-        osc.start(now + n.time);
-        osc.stop(now + n.time + 0.48);
-      });
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+
+          osc.start(now + n.time);
+          osc.stop(now + n.time + 0.48);
+        });
+      };
+
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(fireAlert).catch(() => {});
+      } else {
+        fireAlert();
+      }
     } catch {
       // Audio context may require user interaction
     }
-  };
+  }, [getOrInitAudioContext]);
 
   // Category Actions
   const addCategory = (categoryData: Omit<Category, 'id'>) => {
@@ -1710,7 +1775,36 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId) {
-          const nextMs = Math.max(nowMs, (Number(ord.updatedAtMs) || 0) + 1);
+          const nextMs = Math.max(nowMs, (Number(ord.updatedAtMs) || 0) + 10);
+          let nextMensagensChat = ord.mensagensChat || [];
+          let nextChatMessages = ord.chatMessages || [];
+
+          if (trocaFormaPagamento) {
+            const msgId = 'msg-troca-' + nextMs;
+            const textoTroca = `🔄 SOLICITAÇÃO: Cliente trocou a forma de pagamento de "${trocaFormaPagamento.formaAntiga}" para "${trocaFormaPagamento.novaForma}". ⚠️ ATENÇÃO: PAGAMENTO PENDENTE A COBRAR (R$ ${ord.total.toFixed(2).replace('.', ',')})!`;
+            nextMensagensChat = [
+              ...nextMensagensChat,
+              {
+                id: msgId,
+                remetente: 'cliente',
+                nomeRemetente: ord.cliente || 'Cliente',
+                texto: textoTroca,
+                dataHora: nowTime,
+                lida: false,
+              },
+            ];
+            nextChatMessages = [
+              ...nextChatMessages,
+              {
+                id: msgId,
+                sender: 'cliente',
+                text: textoTroca,
+                timestamp: nowTime,
+                read: false,
+              },
+            ];
+          }
+
           const updated: Order = {
             ...ord,
             metodoPagamento,
@@ -1720,6 +1814,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             pagamentoPendente: pagamentoPendente !== undefined ? pagamentoPendente : ord.pagamentoPendente,
             saiuParaEntrega: saiuParaEntrega !== undefined ? saiuParaEntrega : (status === 'Entregue' ? true : ord.saiuParaEntrega),
             trocaFormaPagamento: trocaFormaPagamento !== undefined ? trocaFormaPagamento : ord.trocaFormaPagamento,
+            mensagensChat: nextMensagensChat,
+            chatMessages: nextChatMessages,
             dataAtualizacao: nowTime,
             updatedAtMs: nextMs,
           };
@@ -1737,13 +1833,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setOrders((prev) =>
       prev.map((ord) => {
         if (ord.id === orderId && ord.trocaFormaPagamento) {
+          const nextMs = Math.max(nowMs, (Number(ord.updatedAtMs) || 0) + 1);
           const updated: Order = {
             ...ord,
             trocaFormaPagamento: {
               ...ord.trocaFormaPagamento,
               visualizado: true,
             },
-            updatedAtMs: nowMs,
+            updatedAtMs: nextMs,
           };
           persistOrderImmediately(updated);
           return updated;
@@ -2056,27 +2153,41 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
-  const markOrderChatMessagesAsRead = (orderId: string) => {
-    isLocalDirtyRef.current = true;
-    setOrders((prev) =>
-      prev.map((ord) => {
+  const markOrderChatMessagesAsRead = useCallback((orderId: string) => {
+    const nowMs = Date.now();
+    setOrders((prev) => {
+      let didModify = false;
+      const next = prev.map((ord) => {
         if (ord.id === orderId) {
+          const hasUnreadPt = (ord.mensagensChat || []).some((m) => m.remetente === 'cliente' && !m.lida);
+          const hasUnreadEn = (ord.chatMessages || []).some((m) => m.sender === 'cliente' && !m.read);
+          if (!hasUnreadPt && !hasUnreadEn) return ord;
+
+          didModify = true;
+          const nextMs = Math.max(nowMs, (Number(ord.updatedAtMs) || 0) + 1);
           const updatedPt = ord.mensagensChat?.map((m) =>
             m.remetente === 'cliente' ? { ...m, lida: true } : m
           );
           const updatedEn = ord.chatMessages?.map((m) =>
             m.sender === 'cliente' ? { ...m, read: true } : m
           );
-          return {
+          const updated: Order = {
             ...ord,
             mensagensChat: updatedPt || ord.mensagensChat,
             chatMessages: updatedEn || ord.chatMessages,
+            updatedAtMs: nextMs,
           };
+          persistOrderImmediately(updated);
+          return updated;
         }
         return ord;
-      })
-    );
-  };
+      });
+      if (didModify) {
+        isLocalDirtyRef.current = true;
+      }
+      return didModify ? next : prev;
+    });
+  }, [persistOrderImmediately]);
 
   const markAllOrdersChatMessagesAsRead = () => {
     isLocalDirtyRef.current = true;

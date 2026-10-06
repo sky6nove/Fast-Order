@@ -346,13 +346,6 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
       trocaInfo
     );
 
-    sendOrderChatMessage(
-      order.id,
-      `🔄 SOLICITAÇÃO: Cliente trocou a forma de pagamento de "${trocaInfo.formaAntiga}" para "${novaFormaDetalhe}". ⚠️ ATENÇÃO: PAGAMENTO PENDENTE A COBRAR (R$ ${order.total.toFixed(2).replace('.', ',')})!`,
-      'cliente',
-      order.cliente
-    );
-
     setShowChangePaymentModal(false);
 
     if (newPaymentMethod === 'PIX') {
