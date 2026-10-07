@@ -47,12 +47,14 @@ export interface ComboItemConfig {
 
 export interface ComboChoiceOption {
   id: string;
-  produtoId: string; // ID do produto cadastrado no cardápio
+  produtoId: string; // ID do produto cadastrado no cardápio (ou ID do complemento / item criado no combo)
   nome: string;
   descricao?: string;
   imagem?: string;
   precoAdicional: number; // Valor adicional caso o cliente escolha este produto no combo (0 = incluso no valor do combo)
   ativo: boolean;
+  origemTipo?: 'produto' | 'complemento' | 'novo';
+  grupoComplementoId?: string;
 }
 
 export interface ComboChoiceGroup {
@@ -64,6 +66,8 @@ export interface ComboChoiceGroup {
   obrigatorio: boolean; // Se o cliente é obrigado a escolher nesta etapa
   ativo: boolean;
   opcoes: ComboChoiceOption[];
+  precoEtapaPadrao?: number;
+  grupoComplementoOrigemId?: string;
 }
 
 export interface Product {

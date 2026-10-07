@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Product, ComboChoiceGroup, ComboChoiceOption } from '../types';
+import { Product, ComboChoiceGroup, ComboChoiceOption, ComplementGroup, Ingredient } from '../types';
 import {
   PackagePlus,
   Plus,
@@ -15,6 +15,8 @@ import {
   ArrowDown,
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
+  ChevronUp,
   Eye,
   UtensilsCrossed,
   Image as ImageIcon,
@@ -22,6 +24,8 @@ import {
   AlertCircle,
   CheckCircle2,
   Sparkles,
+  DollarSign,
+  FolderSearch,
 } from 'lucide-react';
 import { ToggleSwitch } from './ToggleSwitch';
 import { InlinePriceEdit } from './InlinePriceEdit';
@@ -30,9 +34,12 @@ export const ComboBuilderView: React.FC = () => {
   const {
     products,
     categories,
+    complementGroups,
+    ingredients,
     addProduct,
     updateProduct,
     deleteProduct,
+    addIngredient,
   } = useStore();
 
   // Lista de produtos que são Combos
@@ -45,15 +52,29 @@ export const ComboBuilderView: React.FC = () => {
     return products.filter((p) => !p.isCombo);
   }, [products]);
 
-  // Combo selecionado para gerenciar as etapas
-  const [selectedComboId, setSelectedComboId] = useState<string>(() => {
-    const first = products.find((p) => p.isCombo);
-    return first ? first.id : '';
-  });
+  // Lista de complementos/adicionais cadastrados (que pertencem a algum grupo)
+  const complementItems = useMemo(() => {
+    return ingredients.filter((i) => Boolean(i.grupoId));
+  }, [ingredients]);
+
+  // Combo selecionado para gerenciar as etapas (inicia vazio: nenhum aberto por padrão)
+  const [selectedComboId, setSelectedComboId] = useState<string>('');
 
   const activeCombo = useMemo(() => {
-    return comboProducts.find((c) => c.id === selectedComboId) || comboProducts[0] || null;
+    if (!selectedComboId) return null;
+    return comboProducts.find((c) => c.id === selectedComboId) || null;
   }, [comboProducts, selectedComboId]);
+
+  // Todas as etapas existentes em todos os combos (para poder copiar de outra etapa)
+  const allExistingComboStages = useMemo(() => {
+    const list: Array<{ comboId: string; comboNome: string; group: ComboChoiceGroup }> = [];
+    for (const c of comboProducts) {
+      for (const g of c.comboGrupos || []) {
+        list.push({ comboId: c.id, comboNome: c.nome, group: g });
+      }
+    }
+    return list;
+  }, [comboProducts]);
 
   // Modal de Criar / Editar Produto Combo (Cabeçalho do Combo)
   const [isComboModalOpen, setIsComboModalOpen] = useState(false);
@@ -66,7 +87,7 @@ export const ComboBuilderView: React.FC = () => {
   const [comboImagem, setComboImagem] = useState('');
   const [comboDestaque, setComboDestaque] = useState(false);
 
-  // Modal de Criar / Editar Etapa do Combo (No estilo Grupo de Complementos)
+  // Modal de Criar / Editar Etapa do Combo
   const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<ComboChoiceGroup | null>(null);
   const [grpNome, setGrpNome] = useState('');
@@ -75,19 +96,40 @@ export const ComboBuilderView: React.FC = () => {
   const [grpMaximo, setGrpMaximo] = useState(1);
   const [grpObrigatorio, setGrpObrigatorio] = useState(true);
   const [grpAtivo, setGrpAtivo] = useState(true);
+  const [grpPrecoPadrao, setGrpPrecoPadrao] = useState('0.00');
   const [grpOpcoes, setGrpOpcoes] = useState<ComboChoiceOption[]>([]);
 
-  // Busca de produtos dentro do modal de Etapa
+  // Abas e estados dentro do Modal de Etapa
+  // Fontes para preencher/adicionar itens na etapa: 'produtos' | 'complementos' | 'novo' | 'copiar_etapa'
+  const [modalSourceTab, setModalSourceTab] = useState<'produtos' | 'complementos' | 'novo' | 'copiar_etapa'>('produtos');
   const [modalSearchQuery, setModalSearchQuery] = useState('');
   const [modalCategoryFilter, setModalCategoryFilter] = useState('all');
+  const [modalCompGroupFilter, setModalCompGroupFilter] = useState('all');
+  const [modalPriceRule, setModalPriceRule] = useState<'gratis' | 'original' | 'fixo'>('gratis');
+  const [copyStageSearch, setCopyStageSearch] = useState('');
 
-  // Quick Add Produto direto no card da Etapa
+  // Campos para criar "Complemento / Item Novo no Combo" dentro do modal
+  const [newOptNome, setNewOptNome] = useState('');
+  const [newOptPreco, setNewOptPreco] = useState('0.00');
+  const [newOptDescricao, setNewOptDescricao] = useState('');
+  const [newOptImagem, setNewOptImagem] = useState('');
+  const [saveNewOptToCatalog, setSaveNewOptToCatalog] = useState(false);
+  const [saveNewOptGroupId, setSaveNewOptGroupId] = useState('');
+
+  // Quick Add direto no card da Etapa (Produtos, Complementos ou Novo no Combo)
   const [quickAddGroupId, setQuickAddGroupId] = useState<string | null>(null);
-  const [quickAddProductId, setQuickAddProductId] = useState('');
+  const [quickAddTab, setQuickAddTab] = useState<'produtos' | 'complementos' | 'novo'>('produtos');
   const [quickAddPrice, setQuickAddPrice] = useState('0,00');
   const [quickAddSearch, setQuickAddSearch] = useState('');
+  const [quickNewNome, setQuickNewNome] = useState('');
+  const [quickNewPreco, setQuickNewPreco] = useState('0,00');
+  const [quickNewDesc, setQuickNewDesc] = useState('');
 
-  // Modal de Simulação / Preview da Montagem (Como nas imagens do cliente)
+  // Edição rápida de preço em lote no card da etapa
+  const [bulkPriceGroupId, setBulkPriceGroupId] = useState<string | null>(null);
+  const [bulkPriceValue, setBulkPriceValue] = useState('0,00');
+
+  // Modal de Simulação / Preview da Montagem
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [previewStepIndex, setPreviewStepIndex] = useState(0);
   const [previewSearch, setPreviewSearch] = useState('');
@@ -137,30 +179,7 @@ export const ComboBuilderView: React.FC = () => {
       });
     } else {
       const newId = `combo-${Date.now()}`;
-      // Criar já com 2 etapas de exemplo se desejar ou vazio
-      const defaultGroups: ComboChoiceGroup[] = [
-        {
-          id: `cgrp-${Date.now()}-1`,
-          nome: 'Escolha o Lanche - I',
-          descricao: 'Selecione o lanche principal do seu combo',
-          minimo: 1,
-          maximo: 1,
-          obrigatorio: true,
-          ativo: true,
-          opcoes: [],
-        },
-        {
-          id: `cgrp-${Date.now()}-2`,
-          nome: 'Escolha sua bebida - I',
-          descricao: 'Selecione a bebida para acompanhar',
-          minimo: 1,
-          maximo: 1,
-          obrigatorio: true,
-          ativo: true,
-          opcoes: [],
-        },
-      ];
-
+      // Criar novo produto combo SEM etapas pré-definidas por padrão
       const newProduct: Product = {
         id: newId,
         nome: comboNome.trim(),
@@ -181,10 +200,9 @@ export const ComboBuilderView: React.FC = () => {
         destaque: comboDestaque,
         isCombo: true,
         comboItens: [],
-        comboGrupos: defaultGroups,
+        comboGrupos: [],
       };
       addProduct(newProduct);
-      setSelectedComboId(newId);
     }
     setIsComboModalOpen(false);
   };
@@ -198,9 +216,22 @@ export const ComboBuilderView: React.FC = () => {
     });
   };
 
-  const handleOpenGroupModal = (group?: ComboChoiceGroup) => {
+  const handleOpenGroupModal = (
+    group?: ComboChoiceGroup,
+    initialTab: 'produtos' | 'complementos' | 'novo' | 'copiar_etapa' = 'produtos'
+  ) => {
     setModalSearchQuery('');
     setModalCategoryFilter('all');
+    setModalCompGroupFilter('all');
+    setCopyStageSearch('');
+    setModalSourceTab(initialTab);
+    setNewOptNome('');
+    setNewOptPreco('0.00');
+    setNewOptDescricao('');
+    setNewOptImagem('');
+    setSaveNewOptToCatalog(false);
+    setSaveNewOptGroupId(complementGroups[0]?.id || '');
+
     if (group) {
       setEditingGroup(group);
       setGrpNome(group.nome);
@@ -209,19 +240,86 @@ export const ComboBuilderView: React.FC = () => {
       setGrpMaximo(group.maximo);
       setGrpObrigatorio(group.obrigatorio);
       setGrpAtivo(group.ativo);
+      setGrpPrecoPadrao((group.precoEtapaPadrao ?? 0).toFixed(2));
       setGrpOpcoes([...group.opcoes]);
     } else {
-      const currentCount = (activeCombo?.comboGrupos || []).length;
       setEditingGroup(null);
-      setGrpNome(`Escolha o Item - ${currentCount + 1}`);
+      setGrpNome('');
       setGrpDescricao('');
       setGrpMinimo(1);
       setGrpMaximo(1);
       setGrpObrigatorio(true);
       setGrpAtivo(true);
+      setGrpPrecoPadrao('0.00');
       setGrpOpcoes([]);
     }
     setIsGroupModalOpen(true);
+  };
+
+  // Copiar dados de outra etapa existente para o modal atual
+  const handleCopyFromExistingStage = (sourceGroup: ComboChoiceGroup) => {
+    setGrpNome(sourceGroup.nome);
+    setGrpDescricao(sourceGroup.descricao || '');
+    setGrpMinimo(sourceGroup.minimo);
+    setGrpMaximo(sourceGroup.maximo);
+    setGrpObrigatorio(sourceGroup.obrigatorio);
+    setGrpAtivo(sourceGroup.ativo);
+    if (sourceGroup.precoEtapaPadrao !== undefined) {
+      setGrpPrecoPadrao(sourceGroup.precoEtapaPadrao.toFixed(2));
+    }
+    const clonedOptions: ComboChoiceOption[] = (sourceGroup.opcoes || []).map((opt) => ({
+      ...opt,
+      id: `copt-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    }));
+    setGrpOpcoes(clonedOptions);
+    setModalSourceTab('produtos');
+  };
+
+  // Importar um "Grupo de Complementos & Adicionais" inteiro como Etapa (ou apenas adicionar seus itens)
+  const handleImportComplementGroup = (
+    compGroup: ComplementGroup,
+    mode: 'full_stage' | 'only_items'
+  ) => {
+    const groupIngs = complementItems.filter((i) => i.grupoId === compGroup.id);
+    const fixedStageVal = parseFloat(grpPrecoPadrao.replace(',', '.')) || 0;
+
+    if (mode === 'full_stage') {
+      setGrpNome(compGroup.nome);
+      setGrpDescricao(compGroup.descricao || '');
+      setGrpMinimo(compGroup.minimo);
+      setGrpMaximo(compGroup.maximo);
+      setGrpObrigatorio(compGroup.obrigatorio);
+      setGrpAtivo(compGroup.ativo);
+    }
+
+    const mappedOptions: ComboChoiceOption[] = groupIngs.map((ing) => {
+      const price =
+        modalPriceRule === 'original'
+          ? ing.precoAdicional || 0
+          : modalPriceRule === 'fixo'
+          ? fixedStageVal
+          : ing.precoAdicional || 0; // Para grupos de complementos, manter o preço adicional por padrão a menos que zerado
+      return {
+        id: `copt-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        produtoId: ing.id,
+        nome: ing.nome,
+        descricao: `Complemento do grupo "${compGroup.nome}"`,
+        precoAdicional: modalPriceRule === 'gratis' ? 0 : price,
+        ativo: ing.ativo,
+        origemTipo: 'complemento',
+        grupoComplementoId: compGroup.id,
+      };
+    });
+
+    if (mode === 'full_stage') {
+      setGrpOpcoes(mappedOptions);
+    } else {
+      setGrpOpcoes((prev) => {
+        const existingIds = new Set(prev.map((o) => o.produtoId));
+        const toAdd = mappedOptions.filter((m) => !existingIds.has(m.produtoId));
+        return [...prev, ...toAdd];
+      });
+    }
   };
 
   const handleDuplicateGroup = (group: ComboChoiceGroup) => {
@@ -264,6 +362,13 @@ export const ComboBuilderView: React.FC = () => {
     );
   };
 
+  // Calcular preço inicial ao adicionar produto ou complemento no modal conforme regra escolhida
+  const getInitialPriceForModalItem = (originalPrice: number) => {
+    if (modalPriceRule === 'original') return originalPrice;
+    if (modalPriceRule === 'fixo') return parseFloat(grpPrecoPadrao.replace(',', '.')) || 0;
+    return 0;
+  };
+
   // Adicionar/Remover produto dentro do Modal de Etapa
   const handleToggleProductInModal = (prod: Product) => {
     const exists = grpOpcoes.find((o) => o.produtoId === prod.id);
@@ -276,11 +381,93 @@ export const ComboBuilderView: React.FC = () => {
         nome: prod.nome,
         descricao: prod.descricao,
         imagem: prod.imagem,
-        precoAdicional: 0,
+        precoAdicional: getInitialPriceForModalItem(prod.preco),
         ativo: true,
+        origemTipo: 'produto',
       };
       setGrpOpcoes((prev) => [...prev, newOpt]);
     }
+  };
+
+  // Adicionar/Remover um complemento individual dentro do Modal de Etapa
+  const handleToggleComplementInModal = (ing: Ingredient, groupName?: string) => {
+    const exists = grpOpcoes.find((o) => o.produtoId === ing.id);
+    if (exists) {
+      setGrpOpcoes((prev) => prev.filter((o) => o.produtoId !== ing.id));
+    } else {
+      const defaultPrice =
+        modalPriceRule === 'gratis'
+          ? 0
+          : modalPriceRule === 'fixo'
+          ? parseFloat(grpPrecoPadrao.replace(',', '.')) || 0
+          : ing.precoAdicional || 0;
+      const newOpt: ComboChoiceOption = {
+        id: `copt-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        produtoId: ing.id,
+        nome: ing.nome,
+        descricao: groupName ? `Complemento (${groupName})` : undefined,
+        precoAdicional: defaultPrice,
+        ativo: ing.ativo,
+        origemTipo: 'complemento',
+        grupoComplementoId: ing.grupoId,
+      };
+      setGrpOpcoes((prev) => [...prev, newOpt]);
+    }
+  };
+
+  // Criar um Complemento / Item Novo diretamente na Etapa do Combo (no modal)
+  const handleAddNewCustomOptionInModal = () => {
+    if (!newOptNome.trim()) return;
+    const parsedPrice = parseFloat(newOptPreco.replace(',', '.')) || 0;
+    const customId = `combo-custom-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+
+    if (saveNewOptToCatalog && saveNewOptGroupId) {
+      addIngredient({
+        nome: newOptNome.trim(),
+        removivel: false,
+        ativo: true,
+        grupoId: saveNewOptGroupId,
+        precoAdicional: parsedPrice,
+      });
+    }
+
+    const newOpt: ComboChoiceOption = {
+      id: `copt-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      produtoId: customId,
+      nome: newOptNome.trim(),
+      descricao: newOptDescricao.trim() || undefined,
+      imagem: newOptImagem.trim() || undefined,
+      precoAdicional: parsedPrice,
+      ativo: true,
+      origemTipo: 'novo',
+    };
+
+    setGrpOpcoes((prev) => [...prev, newOpt]);
+    setNewOptNome('');
+    setNewOptPreco(grpPrecoPadrao || '0.00');
+    setNewOptDescricao('');
+    setNewOptImagem('');
+  };
+
+  // Aplicar preço em todos os itens já selecionados no modal da etapa
+  const handleApplyStagePriceToAllInModal = (mode: 'padrao' | 'gratis' | 'original') => {
+    const fixedVal = parseFloat(grpPrecoPadrao.replace(',', '.')) || 0;
+    setGrpOpcoes((prev) =>
+      prev.map((opt) => {
+        if (mode === 'gratis') {
+          return { ...opt, precoAdicional: 0 };
+        }
+        if (mode === 'padrao') {
+          return { ...opt, precoAdicional: fixedVal };
+        }
+        // mode === 'original': busca no cardápio de produtos ou nos complementos
+        const foundProd = products.find((p) => p.id === opt.produtoId);
+        if (foundProd) return { ...opt, precoAdicional: foundProd.preco };
+        const foundIng = ingredients.find((i) => i.id === opt.produtoId);
+        if (foundIng) return { ...opt, precoAdicional: foundIng.precoAdicional || 0 };
+        return opt;
+      })
+    );
   };
 
   const handleSaveGroupModal = (e: React.FormEvent) => {
@@ -288,6 +475,7 @@ export const ComboBuilderView: React.FC = () => {
     if (!activeCombo || !grpNome.trim()) return;
 
     const currentGroups = activeCombo.comboGrupos || [];
+    const parsedStagePrice = parseFloat(grpPrecoPadrao.replace(',', '.')) || 0;
     const groupData: ComboChoiceGroup = {
       id: editingGroup ? editingGroup.id : `cgrp-${Date.now()}`,
       nome: grpNome.trim(),
@@ -296,6 +484,7 @@ export const ComboBuilderView: React.FC = () => {
       maximo: Math.max(1, grpMaximo),
       obrigatorio: grpObrigatorio,
       ativo: grpAtivo,
+      precoEtapaPadrao: parsedStagePrice,
       opcoes: grpOpcoes,
     };
 
@@ -308,21 +497,19 @@ export const ComboBuilderView: React.FC = () => {
     setIsGroupModalOpen(false);
   };
 
-  // Edições rápidas direto no Card da Etapa (igual Grupos de Complementos)
-  const handleQuickAddOption = (groupId: string, prod?: Product) => {
+  // Edições rápidas direto no Card da Etapa (Produtos, Complementos ou Novo no Combo)
+  const handleQuickAddOption = (groupId: string, prod: Product) => {
     if (!activeCombo) return;
-    const targetProd = prod || regularProducts.find((p) => p.id === quickAddProductId);
-    if (!targetProd) return;
-
     const parsedPrice = parseFloat(quickAddPrice.replace(',', '.')) || 0;
     const newOpt: ComboChoiceOption = {
       id: `copt-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      produtoId: targetProd.id,
-      nome: targetProd.nome,
-      descricao: targetProd.descricao,
-      imagem: targetProd.imagem,
+      produtoId: prod.id,
+      nome: prod.nome,
+      descricao: prod.descricao,
+      imagem: prod.imagem,
       precoAdicional: parsedPrice,
       ativo: true,
+      origemTipo: 'produto',
     };
 
     const currentGroups = activeCombo.comboGrupos || [];
@@ -331,8 +518,105 @@ export const ComboBuilderView: React.FC = () => {
         g.id === groupId ? { ...g, opcoes: [...g.opcoes, newOpt] } : g
       )
     );
-    setQuickAddProductId('');
-    setQuickAddPrice('0,00');
+  };
+
+  const handleQuickAddComplementOption = (groupId: string, ing: Ingredient, groupName?: string) => {
+    if (!activeCombo) return;
+    const customQuickPrice = quickAddPrice.trim() !== '' && quickAddPrice !== '0,00' && quickAddPrice !== '0.00'
+      ? parseFloat(quickAddPrice.replace(',', '.')) || 0
+      : ing.precoAdicional || 0;
+
+    const newOpt: ComboChoiceOption = {
+      id: `copt-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      produtoId: ing.id,
+      nome: ing.nome,
+      descricao: groupName ? `Complemento (${groupName})` : undefined,
+      precoAdicional: customQuickPrice,
+      ativo: ing.ativo,
+      origemTipo: 'complemento',
+      grupoComplementoId: ing.grupoId,
+    };
+
+    const currentGroups = activeCombo.comboGrupos || [];
+    saveComboGroups(
+      currentGroups.map((g) =>
+        g.id === groupId ? { ...g, opcoes: [...g.opcoes, newOpt] } : g
+      )
+    );
+  };
+
+  const handleQuickAddEntireComplementGroup = (groupId: string, compGrp: ComplementGroup, keepPrices: boolean) => {
+    if (!activeCombo) return;
+    const groupIngs = complementItems.filter((i) => i.grupoId === compGrp.id);
+    if (groupIngs.length === 0) return;
+
+    const newOpts: ComboChoiceOption[] = groupIngs.map((ing) => ({
+      id: `copt-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      produtoId: ing.id,
+      nome: ing.nome,
+      descricao: `Complemento (${compGrp.nome})`,
+      precoAdicional: keepPrices ? ing.precoAdicional || 0 : 0,
+      ativo: ing.ativo,
+      origemTipo: 'complemento',
+      grupoComplementoId: compGrp.id,
+    }));
+
+    const currentGroups = activeCombo.comboGrupos || [];
+    saveComboGroups(
+      currentGroups.map((g) =>
+        g.id === groupId ? { ...g, opcoes: [...g.opcoes, ...newOpts] } : g
+      )
+    );
+  };
+
+  const handleQuickCreateNewComboOption = (groupId: string) => {
+    if (!activeCombo || !quickNewNome.trim()) return;
+    const parsedPrice = parseFloat(quickNewPreco.replace(',', '.')) || 0;
+    const newOpt: ComboChoiceOption = {
+      id: `copt-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      produtoId: `combo-custom-${Date.now()}`,
+      nome: quickNewNome.trim(),
+      descricao: quickNewDesc.trim() || undefined,
+      precoAdicional: parsedPrice,
+      ativo: true,
+      origemTipo: 'novo',
+    };
+
+    const currentGroups = activeCombo.comboGrupos || [];
+    saveComboGroups(
+      currentGroups.map((g) =>
+        g.id === groupId ? { ...g, opcoes: [...g.opcoes, newOpt] } : g
+      )
+    );
+    setQuickNewNome('');
+    setQuickNewPreco('0,00');
+    setQuickNewDesc('');
+  };
+
+  // Aplicar preço em lote direto no card da etapa
+  const handleApplyBulkPriceOnCard = (groupId: string, mode: 'fixed' | 'zero' | 'original') => {
+    if (!activeCombo) return;
+    const val = parseFloat(bulkPriceValue.replace(',', '.')) || 0;
+    const currentGroups = activeCombo.comboGrupos || [];
+    saveComboGroups(
+      currentGroups.map((g) => {
+        if (g.id !== groupId) return g;
+        return {
+          ...g,
+          precoEtapaPadrao: mode === 'fixed' ? val : mode === 'zero' ? 0 : g.precoEtapaPadrao,
+          opcoes: g.opcoes.map((opt) => {
+            if (mode === 'zero') return { ...opt, precoAdicional: 0 };
+            if (mode === 'fixed') return { ...opt, precoAdicional: val };
+            const p = products.find((pr) => pr.id === opt.produtoId);
+            if (p) return { ...opt, precoAdicional: p.preco };
+            const ing = ingredients.find((i) => i.id === opt.produtoId);
+            if (ing) return { ...opt, precoAdicional: ing.precoAdicional || 0 };
+            return opt;
+          }),
+        };
+      })
+    );
+    setBulkPriceGroupId(null);
   };
 
   const handleUpdateOptionInline = (
@@ -379,6 +663,21 @@ export const ComboBuilderView: React.FC = () => {
       return matchesCat && matchesSearch;
     });
   }, [regularProducts, modalCategoryFilter, modalSearchQuery]);
+
+  // Grupos de Complementos filtrados para o Modal
+  const filteredModalComplementGroups = useMemo(() => {
+    return complementGroups.filter((grp) => {
+      if (modalCompGroupFilter !== 'all' && grp.id !== modalCompGroupFilter) return false;
+      if (!modalSearchQuery.trim()) return true;
+      const q = modalSearchQuery.toLowerCase();
+      const groupIngs = complementItems.filter((i) => i.grupoId === grp.id);
+      return (
+        grp.nome.toLowerCase().includes(q) ||
+        (grp.descricao || '').toLowerCase().includes(q) ||
+        groupIngs.some((i) => i.nome.toLowerCase().includes(q))
+      );
+    });
+  }, [complementGroups, complementItems, modalCompGroupFilter, modalSearchQuery]);
 
   // Funções da Simulação / Preview Passo a Passo
   const activePreviewGroups = useMemo(() => {
@@ -494,8 +793,18 @@ export const ComboBuilderView: React.FC = () => {
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
-              Selecione o Combo para Configurar as Etapas ({comboProducts.length}):
+              Clique em um Combo para Mostrar ou Ocultar suas Etapas ({comboProducts.length}):
             </span>
+            {activeCombo && (
+              <button
+                type="button"
+                onClick={() => setSelectedComboId('')}
+                className="text-xs font-bold text-stone-600 hover:text-stone-900 bg-stone-100 hover:bg-stone-200 px-3 py-1 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+              >
+                <ChevronUp size={14} />
+                Ocultar Etapas Abertas
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -510,8 +819,10 @@ export const ComboBuilderView: React.FC = () => {
               return (
                 <div
                   key={combo.id}
-                  onClick={() => setSelectedComboId(combo.id)}
-                  className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center gap-3.5 ${
+                  onClick={() =>
+                    setSelectedComboId((prev) => (prev === combo.id ? '' : combo.id))
+                  }
+                  className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center gap-3.5 select-none ${
                     isSelected
                       ? 'bg-[#FFFDFB] border-[#D94B2B] ring-2 ring-[#D94B2B]/15 shadow-xs'
                       : 'bg-white border-stone-200/90 hover:border-stone-300'
@@ -536,12 +847,31 @@ export const ComboBuilderView: React.FC = () => {
                       {combo.descricao || 'Sem descrição'}
                     </p>
                     <div className="flex items-center justify-between mt-2 pt-2 border-t border-stone-100">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 font-bold text-[10px]">
                           {etapasCount} {etapasCount === 1 ? 'Etapa' : 'Etapas'}
                         </span>
                         <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 font-bold text-[10px]">
-                          {totalOpcoes} Produtos
+                          {totalOpcoes} Opções
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md font-bold text-[10px] flex items-center gap-0.5 ${
+                            isSelected
+                              ? 'bg-[#D94B2B] text-white'
+                              : 'bg-stone-100 text-stone-600'
+                          }`}
+                        >
+                          {isSelected ? (
+                            <>
+                              <span>Ocultar</span>
+                              <ChevronUp size={11} />
+                            </>
+                          ) : (
+                            <>
+                              <span>Etapas</span>
+                              <ChevronDown size={11} />
+                            </>
+                          )}
                         </span>
                       </div>
 
@@ -558,6 +888,7 @@ export const ComboBuilderView: React.FC = () => {
                           type="button"
                           onClick={() => {
                             if (confirm(`Deseja excluir o combo "${combo.nome}"?`)) {
+                              if (selectedComboId === combo.id) setSelectedComboId('');
                               deleteProduct(combo.id);
                             }
                           }}
@@ -581,7 +912,7 @@ export const ComboBuilderView: React.FC = () => {
             Nenhum Combo Cadastrado Ainda
           </h3>
           <p className="text-xs text-stone-500 max-w-md mx-auto">
-            Clique no botão abaixo para criar seu primeiro Combo e configurar as etapas de escolha de lanches, bebidas e acompanhamentos no estilo de complementos!
+            Clique no botão abaixo para criar seu primeiro Combo e configurar as etapas de escolha de lanches, bebidas, complementos e acompanhamentos!
           </p>
           <button
             type="button"
@@ -597,35 +928,65 @@ export const ComboBuilderView: React.FC = () => {
       {/* ÁREA DE GESTÃO DAS ETAPAS DO COMBO SELECIONADO (ESTILO COMPLEMENTOS) */}
       {activeCombo && (
         <div className="space-y-4 pt-2">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#FAF8F5] p-4 rounded-2xl border border-stone-200/90">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-[#FAF8F5] p-4 rounded-2xl border border-stone-200/90">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#D94B2B]">
                   Configurando Etapas do Combo:
                 </span>
                 <span className="font-serif font-bold text-stone-900 text-base">
                   {activeCombo.nome}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedComboId('')}
+                  className="text-[11px] font-semibold text-stone-500 hover:text-stone-800 underline ml-1 cursor-pointer"
+                >
+                  (Esconder)
+                </button>
               </div>
               <p className="text-xs text-stone-500 mt-0.5">
-                Cada card abaixo funciona como uma etapa (ex: <em>"Escolha o Lanche - I"</em>, <em>"Escolha sua bebida - I"</em>). O cliente passará por elas na ordem definida.
+                Crie etapas do zero, copie de outra etapa existente, busque um <strong>Grupo de Complementos & Adicionais</strong> ou crie novos complementos e preços direto no combo.
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => handleOpenGroupModal()}
-              className="px-4 py-2.5 bg-stone-900 text-white font-bold text-xs rounded-xl hover:bg-stone-800 transition-colors flex items-center gap-1.5 shadow-2xs uppercase tracking-wider shrink-0 cursor-pointer"
-            >
-              <Plus size={15} />
-              Nova Etapa de Escolha
-            </button>
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
+              {allExistingComboStages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenGroupModal(undefined, 'copiar_etapa')}
+                  className="px-3 py-2 bg-white border border-stone-300 text-stone-700 font-bold text-xs rounded-xl hover:bg-stone-100 transition-colors flex items-center gap-1.5 cursor-pointer"
+                  title="Criar nova etapa copiando outra etapa já existente"
+                >
+                  <Copy size={14} className="text-[#D94B2B]" />
+                  Copiar Etapa
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleOpenGroupModal(undefined, 'complementos')}
+                className="px-3 py-2 bg-white border border-stone-300 text-stone-700 font-bold text-xs rounded-xl hover:bg-stone-100 transition-colors flex items-center gap-1.5 cursor-pointer"
+                title="Buscar em Grupos de Complementos & Adicionais para usar como etapa ou importar itens"
+              >
+                <FolderSearch size={14} className="text-[#D94B2B]" />
+                Buscar Grupo de Complementos
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenGroupModal(undefined, 'produtos')}
+                className="px-4 py-2.5 bg-stone-900 text-white font-bold text-xs rounded-xl hover:bg-stone-800 transition-colors flex items-center gap-1.5 shadow-2xs uppercase tracking-wider cursor-pointer"
+              >
+                <Plus size={15} />
+                Nova Etapa de Escolha
+              </button>
+            </div>
           </div>
 
-          {/* GRID DE CARDS DAS ETAPAS (EXATAMENTE NO NOSSO DESIGN DE COMPLEMENTOS) */}
+          {/* GRID DE CARDS DAS ETAPAS */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {(activeCombo.comboGrupos || []).map((grp, idx) => {
               const isQuickAdding = quickAddGroupId === grp.id;
+              const isBulkPricing = bulkPriceGroupId === grp.id;
               const totalStages = (activeCombo.comboGrupos || []).length;
 
               return (
@@ -680,8 +1041,8 @@ export const ComboBuilderView: React.FC = () => {
                       <p className="text-xs text-stone-500 mb-3 line-clamp-2">{grp.descricao}</p>
                     )}
 
-                    {/* Rules Tags (Igual referência: Escolha até X opções + Obrigatório/Opcional) */}
-                    <div className="flex flex-wrap gap-1.5 mb-4">
+                    {/* Rules Tags + Botão Preço da Etapa */}
+                    <div className="flex flex-wrap items-center gap-1.5 mb-3">
                       <span className="px-2.5 py-1 rounded-md text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200">
                         Escolha até {grp.maximo} {grp.maximo === 1 ? 'opção' : 'opções'} (Mín: {grp.minimo})
                       </span>
@@ -694,13 +1055,82 @@ export const ComboBuilderView: React.FC = () => {
                           Opcional
                         </span>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isBulkPricing) {
+                            setBulkPriceGroupId(null);
+                          } else {
+                            setBulkPriceGroupId(grp.id);
+                            setBulkPriceValue(
+                              grp.precoEtapaPadrao ? grp.precoEtapaPadrao.toFixed(2).replace('.', ',') : '0,00'
+                            );
+                          }
+                        }}
+                        className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 flex items-center gap-1 cursor-pointer ml-auto"
+                        title="Definir ou ajustar preços de todos os itens desta etapa"
+                      >
+                        <DollarSign size={11} />
+                        Preços da Etapa
+                      </button>
                     </div>
 
-                    {/*Lista de Produtos Vinculados a esta Etapa */}
+                    {/* Box de Ajuste Rápido de Preços da Etapa */}
+                    {isBulkPricing && (
+                      <div className="mb-3 p-2.5 rounded-xl bg-stone-100 border border-stone-200 space-y-2 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-stone-700 text-[11px]">
+                            Ajustar Preços desta Etapa:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setBulkPriceGroupId(null)}
+                            className="text-stone-400 hover:text-stone-700 cursor-pointer"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-stone-600">R$</span>
+                          <input
+                            type="text"
+                            value={bulkPriceValue}
+                            onChange={(e) => setBulkPriceValue(e.target.value)}
+                            placeholder="0,00"
+                            className="w-20 px-2 py-1 rounded bg-white border border-stone-300 text-xs font-bold text-[#D94B2B]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleApplyBulkPriceOnCard(grp.id, 'fixed')}
+                            className="px-2.5 py-1 rounded bg-[#D94B2B] text-white font-bold text-[10px] hover:bg-[#B83214] cursor-pointer"
+                          >
+                            Aplicar em Todos
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1.5 pt-1 border-t border-stone-200/80">
+                          <button
+                            type="button"
+                            onClick={() => handleApplyBulkPriceOnCard(grp.id, 'zero')}
+                            className="flex-1 py-1 px-2 rounded bg-white border border-stone-300 text-stone-700 font-bold text-[10px] hover:bg-stone-50 cursor-pointer"
+                          >
+                            Zerar Todos (R$ 0,00)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleApplyBulkPriceOnCard(grp.id, 'original')}
+                            className="flex-1 py-1 px-2 rounded bg-white border border-stone-300 text-stone-700 font-bold text-[10px] hover:bg-stone-50 cursor-pointer"
+                          >
+                            Puxar Preço Original
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Lista de Produtos / Complementos Vinculados a esta Etapa */}
                     <div className="mb-4">
                       <div className="flex items-center justify-between mb-2">
                         <p className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                          Produtos para Escolha ({grp.opcoes.length})
+                          Opções da Etapa ({grp.opcoes.length})
                         </p>
                         <button
                           type="button"
@@ -709,7 +1139,7 @@ export const ComboBuilderView: React.FC = () => {
                               setQuickAddGroupId(null);
                             } else {
                               setQuickAddGroupId(grp.id);
-                              setQuickAddProductId(regularProducts[0]?.id || '');
+                              setQuickAddTab('produtos');
                               setQuickAddPrice('0,00');
                               setQuickAddSearch('');
                             }
@@ -717,73 +1147,270 @@ export const ComboBuilderView: React.FC = () => {
                           className="text-[11px] font-bold text-[#D94B2B] hover:text-[#B83214] flex items-center gap-1 cursor-pointer"
                         >
                           <Plus size={12} />
-                          {isQuickAdding ? 'Fechar' : 'Vincular Produto'}
+                          {isQuickAdding ? 'Fechar' : 'Adicionar Produto / Complemento'}
                         </button>
                       </div>
 
-                      {/* Quick Add Box para escolher um produto do cardápio rapidamente */}
+                      {/* Quick Add Box com 3 Abas: Produtos | Complementos | + Novo no Combo */}
                       {isQuickAdding && (
                         <div className="mb-2.5 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
-                          <div className="relative">
-                            <Search size={12} className="absolute left-2.5 top-2 text-stone-400" />
-                            <input
-                              type="text"
-                              placeholder="Filtrar produto do cardápio..."
-                              value={quickAddSearch}
-                              onChange={(e) => setQuickAddSearch(e.target.value)}
-                              className="w-full pl-7 pr-2.5 py-1 bg-white border border-stone-300 rounded-lg text-xs text-stone-900 focus:outline-hidden focus:border-[#D94B2B]"
-                            />
+                          <div className="flex items-center gap-1 bg-white p-1 rounded-lg border border-amber-200/80">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuickAddTab('produtos');
+                                setQuickAddSearch('');
+                              }}
+                              className={`flex-1 py-1 px-2 rounded text-[10px] font-bold transition-colors cursor-pointer ${
+                                quickAddTab === 'produtos'
+                                  ? 'bg-[#D94B2B] text-white'
+                                  : 'text-stone-600 hover:bg-stone-100'
+                              }`}
+                            >
+                              Produtos
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuickAddTab('complementos');
+                                setQuickAddSearch('');
+                              }}
+                              className={`flex-1 py-1 px-2 rounded text-[10px] font-bold transition-colors cursor-pointer ${
+                                quickAddTab === 'complementos'
+                                  ? 'bg-[#D94B2B] text-white'
+                                  : 'text-stone-600 hover:bg-stone-100'
+                              }`}
+                            >
+                              Complementos
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setQuickAddTab('novo')}
+                              className={`flex-1 py-1 px-2 rounded text-[10px] font-bold transition-colors cursor-pointer ${
+                                quickAddTab === 'novo'
+                                  ? 'bg-[#D94B2B] text-white'
+                                  : 'text-stone-600 hover:bg-stone-100'
+                              }`}
+                            >
+                              + Novo no Combo
+                            </button>
                           </div>
 
-                          <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
-                            {regularProducts
-                              .filter(
-                                (p) =>
-                                  !quickAddSearch.trim() ||
-                                  p.nome.toLowerCase().includes(quickAddSearch.toLowerCase())
-                              )
-                              .map((prod) => {
-                                const alreadyIn = grp.opcoes.some((o) => o.produtoId === prod.id);
-                                return (
-                                  <div
-                                    key={prod.id}
-                                    className="flex items-center justify-between p-1.5 rounded-lg bg-white border border-stone-200/80 text-xs hover:border-stone-300"
-                                  >
-                                    <div className="flex items-center gap-2 min-w-0 pr-2">
-                                      <img
-                                        src={prod.imagem}
-                                        alt={prod.nome}
-                                        className="w-7 h-7 rounded object-cover shrink-0 bg-stone-100"
-                                        referrerPolicy="no-referrer"
-                                      />
-                                      <div className="min-w-0">
-                                        <p className="font-semibold text-stone-800 truncate text-[11px]">
-                                          {prod.nome}
-                                        </p>
-                                        <p className="text-[10px] text-stone-400">
-                                          Cardápio: R$ {prod.preco.toFixed(2)}
-                                        </p>
+                          {quickAddTab === 'produtos' && (
+                            <>
+                              <div className="flex items-center gap-1.5">
+                                <div className="relative flex-1">
+                                  <Search size={12} className="absolute left-2.5 top-2 text-stone-400" />
+                                  <input
+                                    type="text"
+                                    placeholder="Buscar produto do cardápio..."
+                                    value={quickAddSearch}
+                                    onChange={(e) => setQuickAddSearch(e.target.value)}
+                                    className="w-full pl-7 pr-2 py-1 bg-white border border-stone-300 rounded-lg text-xs text-stone-900 focus:outline-hidden focus:border-[#D94B2B]"
+                                  />
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <span className="text-[10px] font-bold text-stone-500">+R$</span>
+                                  <input
+                                    type="text"
+                                    value={quickAddPrice}
+                                    onChange={(e) => setQuickAddPrice(e.target.value)}
+                                    className="w-14 px-1.5 py-1 bg-white border border-stone-300 rounded-lg text-xs font-bold text-[#D94B2B]"
+                                    title="Preço adicional na etapa ao incluir"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+                                {regularProducts
+                                  .filter(
+                                    (p) =>
+                                      !quickAddSearch.trim() ||
+                                      p.nome.toLowerCase().includes(quickAddSearch.toLowerCase())
+                                  )
+                                  .map((prod) => {
+                                    const alreadyIn = grp.opcoes.some((o) => o.produtoId === prod.id);
+                                    return (
+                                      <div
+                                        key={prod.id}
+                                        className="flex items-center justify-between p-1.5 rounded-lg bg-white border border-stone-200/80 text-xs hover:border-stone-300"
+                                      >
+                                        <div className="flex items-center gap-2 min-w-0 pr-2">
+                                          <img
+                                            src={prod.imagem}
+                                            alt={prod.nome}
+                                            className="w-7 h-7 rounded object-cover shrink-0 bg-stone-100"
+                                            referrerPolicy="no-referrer"
+                                          />
+                                          <div className="min-w-0">
+                                            <p className="font-semibold text-stone-800 truncate text-[11px]">
+                                              {prod.nome}
+                                            </p>
+                                            <p className="text-[10px] text-stone-400">
+                                              Cardápio: R$ {prod.preco.toFixed(2)}
+                                            </p>
+                                          </div>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleQuickAddOption(grp.id, prod)}
+                                          className={`px-2 py-1 rounded text-[10px] font-bold transition-colors shrink-0 cursor-pointer ${
+                                            alreadyIn
+                                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                              : 'bg-[#D94B2B] text-white hover:bg-[#B83214]'
+                                          }`}
+                                        >
+                                          {alreadyIn ? '+ Repetir' : '+ Incluir'}
+                                        </button>
                                       </div>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleQuickAddOption(grp.id, prod)}
-                                      className={`px-2 py-1 rounded text-[10px] font-bold transition-colors shrink-0 cursor-pointer ${
-                                        alreadyIn
-                                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                          : 'bg-[#D94B2B] text-white hover:bg-[#B83214]'
-                                      }`}
-                                    >
-                                      {alreadyIn ? '+ Repetir' : '+ Incluir'}
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                          </div>
+                                    );
+                                  })}
+                              </div>
+                            </>
+                          )}
+
+                          {quickAddTab === 'complementos' && (
+                            <>
+                              <div className="relative">
+                                <Search size={12} className="absolute left-2.5 top-2 text-stone-400" />
+                                <input
+                                  type="text"
+                                  placeholder="Buscar grupo ou complemento..."
+                                  value={quickAddSearch}
+                                  onChange={(e) => setQuickAddSearch(e.target.value)}
+                                  className="w-full pl-7 pr-2.5 py-1 bg-white border border-stone-300 rounded-lg text-xs text-stone-900 focus:outline-hidden focus:border-[#D94B2B]"
+                                />
+                              </div>
+
+                              <div className="max-h-44 overflow-y-auto space-y-2 pr-1">
+                                {complementGroups
+                                  .filter((cg) => {
+                                    if (!quickAddSearch.trim()) return true;
+                                    const q = quickAddSearch.toLowerCase();
+                                    const ings = complementItems.filter((i) => i.grupoId === cg.id);
+                                    return (
+                                      cg.nome.toLowerCase().includes(q) ||
+                                      ings.some((i) => i.nome.toLowerCase().includes(q))
+                                    );
+                                  })
+                                  .map((cg) => {
+                                    const ings = complementItems.filter((i) => i.grupoId === cg.id);
+                                    return (
+                                      <div
+                                        key={cg.id}
+                                        className="p-2 rounded-lg bg-white border border-stone-200 space-y-1.5"
+                                      >
+                                        <div className="flex items-center justify-between gap-1">
+                                          <span className="font-bold text-[11px] text-stone-800 truncate">
+                                            🧩 {cg.nome} ({ings.length})
+                                          </span>
+                                          <div className="flex items-center gap-1 shrink-0">
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handleQuickAddEntireComplementGroup(grp.id, cg, true)
+                                              }
+                                              className="px-1.5 py-0.5 rounded bg-stone-800 text-white text-[9px] font-bold hover:bg-stone-700 cursor-pointer"
+                                              title="Importar todos os itens deste grupo mantendo seus preços"
+                                            >
+                                              + Grupo (c/ Preços)
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handleQuickAddEntireComplementGroup(grp.id, cg, false)
+                                              }
+                                              className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-300 text-[9px] font-bold hover:bg-stone-200 cursor-pointer"
+                                              title="Importar todos os itens deste grupo com preço R$ 0,00"
+                                            >
+                                              + Grátis
+                                            </button>
+                                          </div>
+                                        </div>
+                                        <div className="space-y-1 pt-1 border-t border-stone-100">
+                                          {ings.map((ing) => {
+                                            const alreadyIn = grp.opcoes.some(
+                                              (o) => o.produtoId === ing.id
+                                            );
+                                            return (
+                                              <div
+                                                key={ing.id}
+                                                className="flex items-center justify-between text-[11px] pl-2 py-0.5"
+                                              >
+                                                <span className="text-stone-700 truncate">
+                                                  {ing.nome}{' '}
+                                                  <strong className="text-[#D94B2B]">
+                                                    (+R$ {(ing.precoAdicional || 0).toFixed(2)})
+                                                  </strong>
+                                                </span>
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    handleQuickAddComplementOption(grp.id, ing, cg.nome)
+                                                  }
+                                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold cursor-pointer ${
+                                                    alreadyIn
+                                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                                      : 'bg-[#D94B2B]/10 text-[#D94B2B] hover:bg-[#D94B2B] hover:text-white'
+                                                  }`}
+                                                >
+                                                  {alreadyIn ? '+ Repetir' : '+ Add'}
+                                                </button>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                              </div>
+                            </>
+                          )}
+
+                          {quickAddTab === 'novo' && (
+                            <div className="space-y-2 bg-white p-2 rounded-lg border border-stone-200">
+                              <p className="text-[10px] font-bold text-stone-600 uppercase">
+                                Criar Complemento / Opção Nova na Etapa:
+                              </p>
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  placeholder="Nome (ex: Cheddar Extra, Coca Lata...)"
+                                  value={quickNewNome}
+                                  onChange={(e) => setQuickNewNome(e.target.value)}
+                                  className="flex-1 px-2 py-1 rounded border border-stone-300 text-xs text-stone-900"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="R$ 0,00"
+                                  value={quickNewPreco}
+                                  onChange={(e) => setQuickNewPreco(e.target.value)}
+                                  className="w-20 px-2 py-1 rounded border border-stone-300 text-xs font-bold text-[#D94B2B]"
+                                  title="Preço na etapa (0,00 = incluso)"
+                                />
+                              </div>
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  placeholder="Descrição opcional..."
+                                  value={quickNewDesc}
+                                  onChange={(e) => setQuickNewDesc(e.target.value)}
+                                  className="flex-1 px-2 py-1 rounded border border-stone-300 text-[11px] text-stone-700"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickCreateNewComboOption(grp.id)}
+                                  className="px-3 py-1 rounded bg-[#D94B2B] text-white font-bold text-[11px] hover:bg-[#B83214] shrink-0 cursor-pointer"
+                                >
+                                  + Criar
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
 
-                      {/* Lista de Produtos já dentro da Etapa */}
+                      {/* Lista de Produtos / Complementos já dentro da Etapa */}
                       <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
                         {grp.opcoes.map((opt) => {
                           const linkedProd = products.find((p) => p.id === opt.produtoId);
@@ -807,20 +1434,32 @@ export const ComboBuilderView: React.FC = () => {
                                   </div>
                                 )}
                                 <div className="min-w-0">
-                                  <span
-                                    className={`font-semibold block truncate ${
-                                      opt.ativo ? 'text-stone-900' : 'text-stone-400 line-through'
-                                    }`}
-                                  >
-                                    {opt.nome}
-                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span
+                                      className={`font-semibold block truncate ${
+                                        opt.ativo ? 'text-stone-900' : 'text-stone-400 line-through'
+                                      }`}
+                                    >
+                                      {opt.nome}
+                                    </span>
+                                    {opt.origemTipo === 'complemento' && (
+                                      <span className="px-1.5 py-0.2 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-bold shrink-0">
+                                        Compl.
+                                      </span>
+                                    )}
+                                    {opt.origemTipo === 'novo' && (
+                                      <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold shrink-0">
+                                        Novo
+                                      </span>
+                                    )}
+                                  </div>
                                   <div className="flex items-center gap-1.5 mt-0.5">
-                                    <span className="text-[10px] text-stone-400">Adicional:</span>
+                                    <span className="text-[10px] text-stone-400">Preço na etapa:</span>
                                     <InlinePriceEdit
                                       value={opt.precoAdicional}
                                       prefix="+ R$ "
                                       min={0}
-                                      title="Clique para definir valor extra caso o cliente escolha este item (0 = incluso no combo)"
+                                      title="Clique para definir o valor deste item nesta etapa (0 = incluso no combo)"
                                       className="font-bold text-[#D94B2B] text-[11px] shrink-0"
                                       onSave={(newPreco) =>
                                         handleUpdateOptionInline(grp.id, opt.id, {
@@ -846,7 +1485,7 @@ export const ComboBuilderView: React.FC = () => {
                                   type="button"
                                   onClick={() => handleDeleteOptionInline(grp.id, opt.id)}
                                   className="text-stone-400 hover:text-rose-600 p-1 rounded transition-colors cursor-pointer"
-                                  title="Remover produto desta etapa"
+                                  title="Remover opção desta etapa"
                                 >
                                   <Trash2 size={13} />
                                 </button>
@@ -857,7 +1496,7 @@ export const ComboBuilderView: React.FC = () => {
 
                         {grp.opcoes.length === 0 && !isQuickAdding && (
                           <div className="p-4 border border-dashed border-stone-300 rounded-xl text-center text-xs text-stone-400">
-                            Nenhum produto vinculado a esta etapa. Clique em <strong>"Vincular Produto"</strong> ou <strong>"Editar Etapa"</strong>.
+                            Nenhuma opção vinculada. Clique em <strong>"Adicionar Produto / Complemento"</strong> ou <strong>"Editar Etapa"</strong>.
                           </div>
                         )}
                       </div>
@@ -872,13 +1511,13 @@ export const ComboBuilderView: React.FC = () => {
                       className="flex-1 py-1.5 px-3 rounded-lg border border-stone-200 bg-white text-stone-700 font-semibold text-xs hover:bg-stone-100 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Edit2 size={13} />
-                      Editar Etapa & Produtos
+                      Editar Etapa / Opções
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDuplicateGroup(grp)}
                       className="p-1.5 text-stone-600 hover:bg-stone-100 rounded-lg border border-stone-200 bg-white transition-colors cursor-pointer"
-                      title="Duplicar Etapa (Ex: Criar Escolha o Lanche - II)"
+                      title="Copiar / Duplicar esta Etapa"
                     >
                       <Copy size={14} />
                     </button>
@@ -900,22 +1539,44 @@ export const ComboBuilderView: React.FC = () => {
             })}
 
             {(activeCombo.comboGrupos || []).length === 0 && (
-              <div className="col-span-full py-12 text-center bg-white rounded-2xl border border-stone-200 p-6">
-                <Layers size={36} className="mx-auto text-stone-300 mb-2" />
-                <h3 className="font-serif font-bold text-stone-700 text-sm">
-                  Nenhuma Etapa Configurada neste Combo
-                </h3>
-                <p className="text-xs text-stone-500 mt-1 mb-4">
-                  Adicione etapas como "Escolha o Lanche - I", "Escolha sua Bebida - I" e selecione quais produtos do cardápio o cliente poderá escolher.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => handleOpenGroupModal()}
-                  className="px-4 py-2 bg-[#D94B2B] text-white font-bold text-xs rounded-xl hover:bg-[#B83214] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus size={15} />
-                  Criar Primeira Etapa
-                </button>
+              <div className="col-span-full py-10 text-center bg-white rounded-2xl border border-stone-200 p-6 space-y-3">
+                <Layers size={36} className="mx-auto text-stone-300" />
+                <div>
+                  <h3 className="font-serif font-bold text-stone-700 text-sm">
+                    Nenhuma Etapa Configurada neste Combo
+                  </h3>
+                  <p className="text-xs text-stone-500 mt-1 max-w-lg mx-auto">
+                    Crie uma nova etapa em branco, copie uma etapa já pronta de outro combo ou busque um <strong>Grupo de Complementos & Adicionais</strong>.
+                  </p>
+                </div>
+                <div className="flex items-center justify-center gap-2.5 flex-wrap pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenGroupModal(undefined, 'produtos')}
+                    className="px-4 py-2 bg-[#D94B2B] text-white font-bold text-xs rounded-xl hover:bg-[#B83214] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus size={15} />
+                    Criar Nova Etapa
+                  </button>
+                  {allExistingComboStages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenGroupModal(undefined, 'copiar_etapa')}
+                      className="px-3.5 py-2 bg-white border border-stone-300 text-stone-700 font-bold text-xs rounded-xl hover:bg-stone-100 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Copy size={14} className="text-[#D94B2B]" />
+                      Copiar Outra Etapa
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleOpenGroupModal(undefined, 'complementos')}
+                    className="px-3.5 py-2 bg-white border border-stone-300 text-stone-700 font-bold text-xs rounded-xl hover:bg-stone-100 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FolderSearch size={14} className="text-[#D94B2B]" />
+                    Buscar Grupo de Complementos
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1085,10 +1746,10 @@ export const ComboBuilderView: React.FC = () => {
         </div>
       )}
 
-      {/* ----------------- MODAL: CRIAR / EDITAR ETAPA DO COMBO E SELECIONAR PRODUTOS ----------------- */}
+      {/* ----------------- MODAL: CRIAR / EDITAR ETAPA DO COMBO E SELECIONAR PRODUTOS / COMPLEMENTOS ----------------- */}
       {isGroupModalOpen && (
         <div className="fixed inset-0 bg-stone-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <div className="bg-[#FDFCFB] rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-stone-200 relative my-6 max-h-[92vh] overflow-y-auto">
+          <div className="bg-[#FDFCFB] rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-stone-200 relative my-6 max-h-[92vh] overflow-y-auto">
             <button
               onClick={() => setIsGroupModalOpen(false)}
               className="absolute top-4 right-4 text-stone-400 hover:text-stone-600 p-1 rounded-lg cursor-pointer"
@@ -1100,16 +1761,28 @@ export const ComboBuilderView: React.FC = () => {
               <Layers size={20} className="text-[#D94B2B]" />
               {editingGroup ? 'Editar Etapa de Escolha do Combo' : 'Nova Etapa de Escolha do Combo'}
             </h2>
-            <p className="text-xs text-stone-500 mb-5">
-              Configure o título da etapa, quantidade máxima permitida, se é obrigatória e marque os produtos que o cliente poderá escolher.
+            <p className="text-xs text-stone-500 mb-4">
+              Configure a etapa, copie de outra etapa existente, busque um <strong>Grupo de Complementos & Adicionais</strong> ou crie complementos e preços exclusivos para este combo.
             </p>
 
-            <form onSubmit={handleSaveGroupModal} className="space-y-5">
-              {/* 1. Configurações da Etapa */}
+            <form onSubmit={handleSaveGroupModal} className="space-y-4">
+              {/* 1. Configurações e Preços da Etapa */}
               <div className="space-y-3.5 bg-white p-4 rounded-xl border border-stone-200/80">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-stone-600 flex items-center gap-1.5">
-                  <Tag size={13} /> 1. Regras da Etapa
-                </h3>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-stone-600 flex items-center gap-1.5">
+                    <Tag size={13} className="text-[#D94B2B]" /> 1. Regras e Preços da Etapa
+                  </h3>
+                  {allExistingComboStages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setModalSourceTab('copiar_etapa')}
+                      className="text-[11px] font-bold text-[#D94B2B] hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy size={12} />
+                      Copiar dados de outra etapa existente
+                    </button>
+                  )}
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -1121,7 +1794,7 @@ export const ComboBuilderView: React.FC = () => {
                       required
                       value={grpNome}
                       onChange={(e) => setGrpNome(e.target.value)}
-                      placeholder="Ex: Escolha o Lanche - I, Escolha sua bebida - I"
+                      placeholder="Ex: Escolha o Lanche, Escolha a Bebida, Adicionais..."
                       className="w-full px-3.5 py-2 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-sm bg-white"
                     />
                   </div>
@@ -1194,101 +1867,606 @@ export const ComboBuilderView: React.FC = () => {
                     />
                   </label>
                 </div>
+
+                {/* Controle de Preços da Etapa */}
+                <div className="pt-3 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-amber-50/40 p-3 rounded-xl border border-amber-200/60">
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-bold text-stone-800 flex items-center gap-1">
+                      <DollarSign size={13} className="text-[#D94B2B]" />
+                      Preços da Etapa (Como precificar itens adicionados):
+                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {[
+                        { id: 'gratis' as const, label: 'Incluso no Combo (R$ 0,00)' },
+                        { id: 'original' as const, label: 'Usar Preço Original (Cardápio/Compl.)' },
+                        { id: 'fixo' as const, label: 'Valor Fixo da Etapa' },
+                      ].map((rule) => (
+                        <button
+                          key={rule.id}
+                          type="button"
+                          onClick={() => setModalPriceRule(rule.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+                            modalPriceRule === rule.id
+                              ? 'bg-[#D94B2B] text-white'
+                              : 'bg-white text-stone-600 border border-stone-200 hover:bg-stone-50'
+                          }`}
+                        >
+                          {rule.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                    <span className="text-[10px] font-bold text-stone-600">Valor Etapa R$</span>
+                    <input
+                      type="number"
+                      step="0.50"
+                      min="0"
+                      value={grpPrecoPadrao}
+                      onChange={(e) => setGrpPrecoPadrao(e.target.value)}
+                      className="w-20 px-2 py-1 rounded-lg border border-stone-300 bg-white text-xs font-bold text-[#D94B2B]"
+                    />
+                    {grpOpcoes.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleApplyStagePriceToAllInModal('padrao')}
+                          className="px-2 py-1 rounded-lg bg-stone-800 text-white text-[10px] font-bold hover:bg-stone-700 cursor-pointer"
+                          title="Aplicar este valor em todos os itens já selecionados nesta etapa"
+                        >
+                          Aplicar em Todos
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleApplyStagePriceToAllInModal('original')}
+                          className="px-2 py-1 rounded-lg bg-white border border-stone-300 text-stone-700 text-[10px] font-bold hover:bg-stone-50 cursor-pointer"
+                          title="Puxar preço original do produto ou complemento para todos os itens desta etapa"
+                        >
+                          Preços Originais
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              {/* 2. Seleção de Produtos do Cardápio para esta Etapa */}
-              <div className="space-y-3.5 bg-white p-4 rounded-xl border border-stone-200/80">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              {/* 2. Fontes de Opções: Produtos | Grupos de Complementos & Adicionais | + Novo no Combo | Copiar Etapa */}
+              <div className="space-y-3 bg-white p-4 rounded-xl border border-stone-200/80">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-stone-700 flex items-center gap-1.5">
                     <UtensilsCrossed size={14} className="text-[#D94B2B]" />
-                    2. Produtos que o Cliente Pode Escolher ({grpOpcoes.length} selecionados)
+                    2. Escolher ou Criar Opções da Etapa ({grpOpcoes.length} na etapa)
                   </h3>
                 </div>
 
-                {/* Filtros de categoria e busca */}
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <div className="relative flex-1">
-                    <Search size={14} className="absolute left-3 top-2.5 text-stone-400" />
-                    <input
-                      type="text"
-                      value={modalSearchQuery}
-                      onChange={(e) => setModalSearchQuery(e.target.value)}
-                      placeholder="Buscar produto pelo nome..."
-                      className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs font-medium text-stone-900 bg-white"
-                    />
-                  </div>
-                  <select
-                    value={modalCategoryFilter}
-                    onChange={(e) => setModalCategoryFilter(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-semibold text-stone-700 bg-white"
+                {/* Abas de Origem */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-stone-100 p-1 rounded-xl border border-stone-200">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalSourceTab('produtos');
+                      setModalSearchQuery('');
+                    }}
+                    className={`py-2 px-2.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      modalSourceTab === 'produtos'
+                        ? 'bg-white text-[#D94B2B] shadow-2xs border border-stone-200/80'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
                   >
-                    <option value="all">Todas as Categorias</option>
-                    {categories.map((cat) => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.nome}
-                      </option>
-                    ))}
-                  </select>
+                    <UtensilsCrossed size={13} />
+                    <span>Produtos Cardápio</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalSourceTab('complementos');
+                      setModalSearchQuery('');
+                    }}
+                    className={`py-2 px-2.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      modalSourceTab === 'complementos'
+                        ? 'bg-white text-[#D94B2B] shadow-2xs border border-stone-200/80'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                  >
+                    <FolderSearch size={13} />
+                    <span>Grupos de Complementos</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setModalSourceTab('novo')}
+                    className={`py-2 px-2.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      modalSourceTab === 'novo'
+                        ? 'bg-white text-[#D94B2B] shadow-2xs border border-stone-200/80'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                  >
+                    <Plus size={13} />
+                    <span>+ Complemento Novo</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setModalSourceTab('copiar_etapa')}
+                    className={`py-2 px-2.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      modalSourceTab === 'copiar_etapa'
+                        ? 'bg-white text-[#D94B2B] shadow-2xs border border-stone-200/80'
+                        : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                  >
+                    <Copy size={13} />
+                    <span>Copiar Outra Etapa</span>
+                  </button>
                 </div>
 
-                {/* Lista de produtos do cardápio para marcar/desmarcar */}
-                <div className="max-h-52 overflow-y-auto border border-stone-200 rounded-xl divide-y divide-stone-100">
-                  {filteredModalProducts.map((prod) => {
-                    const selectedOpt = grpOpcoes.find((o) => o.produtoId === prod.id);
-                    const isSelected = !!selectedOpt;
-                    return (
-                      <div
-                        key={prod.id}
-                        className={`p-2.5 flex items-center justify-between gap-3 transition-colors ${
-                          isSelected ? 'bg-amber-50/60' : 'hover:bg-stone-50'
-                        }`}
+                {/* ABA 1: PRODUTOS DO CARDÁPIO */}
+                {modalSourceTab === 'produtos' && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="relative flex-1">
+                        <Search size={14} className="absolute left-3 top-2.5 text-stone-400" />
+                        <input
+                          type="text"
+                          value={modalSearchQuery}
+                          onChange={(e) => setModalSearchQuery(e.target.value)}
+                          placeholder="Buscar produto pelo nome..."
+                          className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs font-medium text-stone-900 bg-white"
+                        />
+                      </div>
+                      <select
+                        value={modalCategoryFilter}
+                        onChange={(e) => setModalCategoryFilter(e.target.value)}
+                        className="px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-semibold text-stone-700 bg-white"
                       >
-                        <label className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
+                        <option value="all">Todas as Categorias</option>
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.nome}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="max-h-48 overflow-y-auto border border-stone-200 rounded-xl divide-y divide-stone-100">
+                      {filteredModalProducts.map((prod) => {
+                        const selectedOpt = grpOpcoes.find((o) => o.produtoId === prod.id);
+                        const isSelected = !!selectedOpt;
+                        return (
+                          <div
+                            key={prod.id}
+                            className={`p-2.5 flex items-center justify-between gap-3 transition-colors ${
+                              isSelected ? 'bg-amber-50/60' : 'hover:bg-stone-50'
+                            }`}
+                          >
+                            <label className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => handleToggleProductInModal(prod)}
+                                className="rounded text-[#D94B2B] focus:ring-[#D94B2B] h-4 w-4 shrink-0"
+                              />
+                              <img
+                                src={prod.imagem}
+                                alt={prod.nome}
+                                className="w-9 h-9 rounded-lg object-cover border border-stone-200 shrink-0 bg-stone-100"
+                                referrerPolicy="no-referrer"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-bold text-stone-900 truncate">{prod.nome}</p>
+                                <p className="text-[10px] text-stone-500">
+                                  Preço Cardápio: <strong>R$ {prod.preco.toFixed(2)}</strong>
+                                </p>
+                              </div>
+                            </label>
+
+                            {isSelected && selectedOpt && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[10px] font-semibold text-stone-500">
+                                  Preço na Etapa R$
+                                </span>
+                                <input
+                                  type="number"
+                                  step="0.50"
+                                  min="0"
+                                  value={selectedOpt.precoAdicional}
+                                  onChange={(e) => {
+                                    const val = parseFloat(e.target.value) || 0;
+                                    setGrpOpcoes((prev) =>
+                                      prev.map((o) =>
+                                        o.produtoId === prod.id ? { ...o, precoAdicional: val } : o
+                                      )
+                                    );
+                                  }}
+                                  className="w-20 px-2 py-1 rounded border border-stone-300 bg-white text-xs font-bold text-[#D94B2B]"
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* ABA 2: BUSCAR GRUPOS DE COMPLEMENTOS & ADICIONAIS */}
+                {modalSourceTab === 'complementos' && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="relative flex-1">
+                        <Search size={14} className="absolute left-3 top-2.5 text-stone-400" />
+                        <input
+                          type="text"
+                          value={modalSearchQuery}
+                          onChange={(e) => setModalSearchQuery(e.target.value)}
+                          placeholder="Buscar Grupo de Complementos ou adicional pelo nome..."
+                          className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs font-medium text-stone-900 bg-white"
+                        />
+                      </div>
+                      <select
+                        value={modalCompGroupFilter}
+                        onChange={(e) => setModalCompGroupFilter(e.target.value)}
+                        className="px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-semibold text-stone-700 bg-white"
+                      >
+                        <option value="all">Todos os Grupos ({complementGroups.length})</option>
+                        {complementGroups.map((cg) => (
+                          <option key={cg.id} value={cg.id}>
+                            {cg.nome}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="max-h-56 overflow-y-auto space-y-2.5 pr-1">
+                      {filteredModalComplementGroups.map((cg) => {
+                        const groupIngs = complementItems.filter((i) => i.grupoId === cg.id);
+                        return (
+                          <div
+                            key={cg.id}
+                            className="border border-stone-200 rounded-xl overflow-hidden bg-stone-50/50"
+                          >
+                            <div className="p-2.5 bg-stone-100/90 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-serif font-bold text-xs text-stone-900">
+                                    🧩 {cg.nome}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded bg-white border border-stone-200 text-[10px] font-bold text-stone-600">
+                                    Mín: {cg.minimo} / Máx: {cg.maximo} •{' '}
+                                    {cg.obrigatorio ? 'Obrigatório' : 'Opcional'}
+                                  </span>
+                                </div>
+                                {cg.descricao && (
+                                  <p className="text-[10px] text-stone-500 mt-0.5">{cg.descricao}</p>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleImportComplementGroup(cg, 'full_stage')}
+                                  className="px-2.5 py-1 rounded-lg bg-[#D94B2B] hover:bg-[#B83214] text-white font-bold text-[10px] cursor-pointer"
+                                  title="Copia o Nome, Regras (Mín/Máx/Obrigatório) e todos os Complementos deste grupo para esta etapa"
+                                >
+                                  Usar Grupo como Etapa
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleImportComplementGroup(cg, 'only_items')}
+                                  className="px-2.5 py-1 rounded-lg bg-white border border-stone-300 hover:bg-stone-50 text-stone-700 font-bold text-[10px] cursor-pointer"
+                                  title="Adiciona todos os complementos deste grupo na etapa mantendo o título atual"
+                                >
+                                  + Todos os Itens ({groupIngs.length})
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="divide-y divide-stone-100 bg-white">
+                              {groupIngs.map((ing) => {
+                                const selectedOpt = grpOpcoes.find((o) => o.produtoId === ing.id);
+                                const isSelected = !!selectedOpt;
+                                return (
+                                  <div
+                                    key={ing.id}
+                                    className={`px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                                      isSelected ? 'bg-amber-50/60' : 'hover:bg-stone-50'
+                                    }`}
+                                  >
+                                    <label className="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={isSelected}
+                                        onChange={() => handleToggleComplementInModal(ing, cg.nome)}
+                                        className="rounded text-[#D94B2B] focus:ring-[#D94B2B] h-4 w-4 shrink-0"
+                                      />
+                                      <span className="font-semibold text-stone-800 truncate">
+                                        {ing.nome}
+                                      </span>
+                                      <span className="text-[10px] text-stone-400">
+                                        (Original: +R$ {(ing.precoAdicional || 0).toFixed(2)})
+                                      </span>
+                                    </label>
+
+                                    {isSelected && selectedOpt && (
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <span className="text-[10px] text-stone-500">Preço R$</span>
+                                        <input
+                                          type="number"
+                                          step="0.50"
+                                          min="0"
+                                          value={selectedOpt.precoAdicional}
+                                          onChange={(e) => {
+                                            const val = parseFloat(e.target.value) || 0;
+                                            setGrpOpcoes((prev) =>
+                                              prev.map((o) =>
+                                                o.produtoId === ing.id
+                                                  ? { ...o, precoAdicional: val }
+                                                  : o
+                                              )
+                                            );
+                                          }}
+                                          className="w-20 px-2 py-0.5 rounded border border-stone-300 bg-white text-xs font-bold text-[#D94B2B]"
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                              {groupIngs.length === 0 && (
+                                <p className="p-2.5 text-[11px] text-stone-400 text-center">
+                                  Nenhum item cadastrado neste grupo.
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* ABA 3: CRIAR COMPLEMENTO / ITEM NOVO NO COMBO */}
+                {modalSourceTab === 'novo' && (
+                  <div className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/80 space-y-3">
+                    <p className="text-xs font-bold text-stone-800">
+                      ✨ Criar Novo Complemento ou Opção Direto para esta Etapa do Combo:
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] font-bold uppercase text-stone-600 mb-1">
+                          Nome do Complemento / Opção *
+                        </label>
+                        <input
+                          type="text"
+                          value={newOptNome}
+                          onChange={(e) => setNewOptNome(e.target.value)}
+                          placeholder="Ex: Bacon em Dobro, Batata Cheddar, Coca-Cola Lata..."
+                          className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-medium text-stone-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-stone-600 mb-1">
+                          Preço na Etapa (R$)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.50"
+                          min="0"
+                          value={newOptPreco}
+                          onChange={(e) => setNewOptPreco(e.target.value)}
+                          placeholder="0.00"
+                          className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-bold text-[#D94B2B]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-stone-600 mb-1">
+                          Descrição (Opcional)
+                        </label>
+                        <input
+                          type="text"
+                          value={newOptDescricao}
+                          onChange={(e) => setNewOptDescricao(e.target.value)}
+                          placeholder="Ex: Porção individual de 150g"
+                          className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs text-stone-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-stone-600 mb-1">
+                          Foto URL (Opcional)
+                        </label>
+                        <input
+                          type="text"
+                          value={newOptImagem}
+                          onChange={(e) => setNewOptImagem(e.target.value)}
+                          placeholder="https://..."
+                          className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs text-stone-900"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200/70">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <label className="flex items-center gap-1.5 text-xs font-semibold text-stone-700 cursor-pointer">
                           <input
                             type="checkbox"
-                            checked={isSelected}
-                            onChange={() => handleToggleProductInModal(prod)}
-                            className="rounded text-[#D94B2B] focus:ring-[#D94B2B] h-4 w-4 shrink-0"
+                            checked={saveNewOptToCatalog}
+                            onChange={(e) => setSaveNewOptToCatalog(e.target.checked)}
+                            className="rounded text-[#D94B2B] focus:ring-[#D94B2B] h-3.5 w-3.5"
                           />
-                          <img
-                            src={prod.imagem}
-                            alt={prod.nome}
-                            className="w-10 h-10 rounded-lg object-cover border border-stone-200 shrink-0 bg-stone-100"
-                            referrerPolicy="no-referrer"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-bold text-stone-900 truncate">{prod.nome}</p>
-                            <p className="text-[11px] text-stone-500 truncate">{prod.descricao}</p>
-                          </div>
+                          <span>Salvar também em Grupos de Complementos:</span>
                         </label>
+                        {saveNewOptToCatalog && (
+                          <select
+                            value={saveNewOptGroupId}
+                            onChange={(e) => setSaveNewOptGroupId(e.target.value)}
+                            className="px-2 py-1 rounded border border-stone-300 bg-white text-xs font-semibold text-stone-800"
+                          >
+                            {complementGroups.map((cg) => (
+                              <option key={cg.id} value={cg.id}>
+                                {cg.nome}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
 
-                        {isSelected && selectedOpt && (
+                      <button
+                        type="button"
+                        onClick={handleAddNewCustomOptionInModal}
+                        className="px-4 py-1.5 rounded-lg bg-[#D94B2B] hover:bg-[#B83214] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                      >
+                        <Plus size={14} />
+                        Incluir na Etapa
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* ABA 4: COPIAR DE OUTRA ETAPA EXISTENTE */}
+                {modalSourceTab === 'copiar_etapa' && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="relative">
+                      <Search size={14} className="absolute left-3 top-2.5 text-stone-400" />
+                      <input
+                        type="text"
+                        value={copyStageSearch}
+                        onChange={(e) => setCopyStageSearch(e.target.value)}
+                        placeholder="Buscar etapa por nome ou nome do combo..."
+                        className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs font-medium text-stone-900 bg-white"
+                      />
+                    </div>
+
+                    <div className="max-h-48 overflow-y-auto divide-y divide-stone-100 border border-stone-200 rounded-xl bg-white">
+                      {allExistingComboStages
+                        .filter(
+                          (item) =>
+                            !copyStageSearch.trim() ||
+                            item.group.nome.toLowerCase().includes(copyStageSearch.toLowerCase()) ||
+                            item.comboNome.toLowerCase().includes(copyStageSearch.toLowerCase())
+                        )
+                        .map((item) => (
+                          <div
+                            key={`${item.comboId}-${item.group.id}`}
+                            className="p-2.5 flex items-center justify-between gap-3 hover:bg-stone-50"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-bold text-xs text-stone-900">
+                                  {item.group.nome}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 text-[10px] font-semibold">
+                                  Combo: {item.comboNome}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-stone-500 mt-0.5">
+                                Mín: {item.group.minimo} • Máx: {item.group.maximo} •{' '}
+                                {item.group.obrigatorio ? 'Obrigatório' : 'Opcional'} •{' '}
+                                <strong>{item.group.opcoes.length} opções</strong>
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyFromExistingStage(item.group)}
+                              className="px-3 py-1.5 rounded-lg bg-[#D94B2B] hover:bg-[#B83214] text-white font-bold text-[11px] flex items-center gap-1 shrink-0 cursor-pointer"
+                            >
+                              <Copy size={12} />
+                              Copiar Etapa
+                            </button>
+                          </div>
+                        ))}
+
+                      {allExistingComboStages.length === 0 && (
+                        <p className="p-4 text-center text-xs text-stone-400">
+                          Nenhuma outra etapa cadastrada nos combos para copiar.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* LISTA DE OPÇÕES SELECIONADAS NA ETAPA E EDIÇÃO INDIVIDUAL DE PREÇOS */}
+                {grpOpcoes.length > 0 && (
+                  <div className="pt-3 border-t border-stone-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-stone-600">
+                        Itens e Preços desta Etapa ({grpOpcoes.length}):
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setGrpOpcoes([])}
+                        className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Limpar Todos
+                      </button>
+                    </div>
+
+                    <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                      {grpOpcoes.map((opt) => (
+                        <div
+                          key={opt.id}
+                          className="flex items-center justify-between gap-2 p-2 rounded-lg bg-stone-50 border border-stone-200 text-xs"
+                        >
+                          <div className="flex items-center gap-2 flex-1 min-w-0">
+                            <input
+                              type="text"
+                              value={opt.nome}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setGrpOpcoes((prev) =>
+                                  prev.map((o) => (o.id === opt.id ? { ...o, nome: val } : o))
+                                );
+                              }}
+                              className="flex-1 min-w-0 px-2 py-1 rounded border border-stone-200 bg-white font-semibold text-stone-900 text-xs"
+                            />
+                            {opt.origemTipo === 'complemento' && (
+                              <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-bold shrink-0">
+                                Complemento
+                              </span>
+                            )}
+                            {opt.origemTipo === 'novo' && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold shrink-0">
+                                Novo no Combo
+                              </span>
+                            )}
+                          </div>
+
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[10px] font-semibold text-stone-500">
-                              Adicional R$
-                            </span>
+                            <span className="text-[10px] font-semibold text-stone-500">+ R$</span>
                             <input
                               type="number"
                               step="0.50"
                               min="0"
-                              value={selectedOpt.precoAdicional}
+                              value={opt.precoAdicional}
                               onChange={(e) => {
                                 const val = parseFloat(e.target.value) || 0;
                                 setGrpOpcoes((prev) =>
                                   prev.map((o) =>
-                                    o.produtoId === prod.id ? { ...o, precoAdicional: val } : o
+                                    o.id === opt.id ? { ...o, precoAdicional: val } : o
                                   )
                                 );
                               }}
                               className="w-20 px-2 py-1 rounded border border-stone-300 bg-white text-xs font-bold text-[#D94B2B]"
-                              title="0 = incluso sem custo adicional no combo"
                             />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setGrpOpcoes((prev) => prev.filter((o) => o.id !== opt.id))
+                              }
+                              className="p-1 text-stone-400 hover:text-rose-600 cursor-pointer"
+                              title="Remover da etapa"
+                            >
+                              <Trash2 size={13} />
+                            </button>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Botões do Modal */}
