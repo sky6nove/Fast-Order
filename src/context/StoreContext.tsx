@@ -198,11 +198,49 @@ const STORAGE_KEYS = {
   INGREDIENTS: getTenantStorageKey('fastorder_ingredients_v1', ACTIVE_TENANT_SLUG),
   COMPLEMENT_GROUPS: getTenantStorageKey('fastorder_complement_groups_v1', ACTIVE_TENANT_SLUG),
   PRODUCTS: getTenantStorageKey('fastorder_products_v1', ACTIVE_TENANT_SLUG),
-  ORDERS: getTenantStorageKey('fastorder_orders_v1', ACTIVE_TENANT_SLUG),
   SETTINGS: getTenantStorageKey('fastorder_settings_v1', ACTIVE_TENANT_SLUG),
   USERS: getTenantStorageKey('fastorder_users_v1', ACTIVE_TENANT_SLUG),
   CURRENT_USER: getTenantStorageKey('fastorder_current_user_v1', ACTIVE_TENANT_SLUG),
 };
+
+// Limpa imediatamente qualquer pedido antigo armazenado no navegador (localStorage/sessionStorage/cookies)
+// para impedir que o navegador reenvie pedidos de outros dias ou crie pedidos falsos no servidor.
+function purgeBrowserOrderStorage() {
+  if (typeof window === 'undefined') return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (
+        k &&
+        (k.includes('fastorder_orders') ||
+          k === 'orders_v1' ||
+          k === 'orders_v2' ||
+          k.endsWith('_orders_v1') ||
+          k.endsWith('_orders_v2'))
+      ) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch (e) {}
+  try {
+    sessionStorage.removeItem('fastorder_orders_v1');
+    sessionStorage.removeItem('orders_v2');
+  } catch (e) {}
+  try {
+    if (document.cookie) {
+      document.cookie.split(';').forEach((c) => {
+        const name = c.split('=')[0]?.trim();
+        if (name && (name.toLowerCase().includes('order') || name.toLowerCase().includes('pedido'))) {
+          document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/`;
+        }
+      });
+    }
+  } catch (e) {}
+}
+
+purgeBrowserOrderStorage();
 
 const getTabFromHash = (): string => {
   if (typeof window === 'undefined') return 'dashboard';
@@ -245,13 +283,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return safeJsonParse<Product[]>(localStorage.getItem(STORAGE_KEYS.PRODUCTS), INITIAL_PRODUCTS);
   });
 
+  // Pedidos nunca são armazenados ou lidos do localStorage/cookies do navegador para evitar reenvio de pedidos antigos ou falsos
   const [orders, setOrders] = useState<Order[]>(() => {
-    const loaded = safeJsonParse<Order[]>(localStorage.getItem(STORAGE_KEYS.ORDERS), INITIAL_ORDERS);
-    const withLocators = loaded.map((ord) => ({
-      ...ord,
-      codigoLocalizador: ord.codigoLocalizador || getOrderCodigoLocalizador(ord),
-    }));
-    return normalizeAllForgottenOrdersAfter24h(withLocators).orders;
+    purgeBrowserOrderStorage();
+    return [];
   });
 
   const [settings, setSettings] = useState<StoreSettings>(() => {
@@ -400,8 +435,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return 0;
   }, []);
 
+  // Mescla pedidos sempre respeitando a lista autoritativa do servidor (NUNCA ressuscita pedidos órfãos que estavam só na memória do navegador)
   const mergeOrderLists = useCallback(
-    (localOrders: Order[], incomingOrders: Order[]): Order[] => {
+    (localOrders: Order[], incomingOrders: Order[], isAuthoritativeServerList = true): Order[] => {
       const localMap = new Map<string, Order>(localOrders.map((o) => [o.id, o]));
       const incomingIds = new Set<string>();
 
@@ -445,9 +481,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return { ...locOrd, ...incOrd };
       });
 
-      for (const localOrd of localOrders) {
-        if (localOrd && localOrd.id && !incomingIds.has(localOrd.id)) {
-          merged.unshift(localOrd);
+      // Se for uma atualização parcial (ex: BroadcastChannel de 1 pedido recém-atualizado), mantém os demais em memória
+      if (!isAuthoritativeServerList) {
+        for (const localOrd of localOrders) {
+          if (localOrd && localOrd.id && !incomingIds.has(localOrd.id)) {
+            merged.push(localOrd);
+          }
+        }
+      } else {
+        // Se for a lista oficial do servidor, só preserva um pedido local se ele acabou de ser criado nesta sessão nos últimos 15 segundos e ainda está em trânsito
+        const nowMs = Date.now();
+        for (const localOrd of localOrders) {
+          if (localOrd && localOrd.id && !incomingIds.has(localOrd.id)) {
+            const ordCreatedMs = Number(localOrd.updatedAtMs) || 0;
+            if (ordCreatedMs > 0 && nowMs - ordCreatedMs < 15000 && isLocalSaveInProgressRef.current) {
+              merged.unshift(localOrd);
+            }
+          }
         }
       }
       return merged;
@@ -455,21 +505,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [getOrderStatusRank]
   );
 
-  const persistOrderImmediately = useCallback((orderToSave: Order) => {
+  const persistOrderImmediately = useCallback((orderToSave: Order, isNewOrder = false) => {
     if (!orderToSave || !orderToSave.id) return;
-    try {
-      const existingStored = safeJsonParse<Order[]>(localStorage.getItem(STORAGE_KEYS.ORDERS), []);
-      const exists = existingStored.some((o) => o.id === orderToSave.id);
-      const updatedStored = exists
-        ? existingStored.map((o) => (o.id === orderToSave.id ? orderToSave : o))
-        : [orderToSave, ...existingStored];
-      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(updatedStored));
-    } catch (e) {}
 
     try {
       syncChannelRef.current?.postMessage({
         type: 'STORE_SYNC',
-        state: { orders: [orderToSave] },
+        state: { orders: [orderToSave], partialOrders: true },
       });
     } catch (e) {}
 
@@ -477,7 +519,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order: orderToSave }),
+      body: JSON.stringify({ order: orderToSave, isNewOrder }),
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -511,11 +553,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             if (Array.isArray(s.products)) setProducts(s.products);
             if (Array.isArray(s.orders)) {
               setOrders((prevOrders) => {
-                const merged = mergeOrderLists(prevOrders, s.orders);
-                try {
-                  localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(merged));
-                } catch (e) {}
-                return merged;
+                return mergeOrderLists(prevOrders, s.orders, !s.partialOrders);
               });
             }
             if (Array.isArray(s.users)) setUsers(s.users);
@@ -532,7 +570,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [mergeOrderLists]);
 
-  // Sync partial or full state to backend server
+  // Sync partial or full state to backend server (NUNCA envia array de pedidos em lote pelo state geral para não ressuscitar pedidos antigos)
   const saveToServer = useCallback(
     async (partialState: {
       settings?: StoreSettings;
@@ -652,16 +690,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             }
             if (Array.isArray(s.orders)) {
               setOrders((prevOrders) => {
-                const merged = mergeOrderLists(prevOrders, s.orders);
+                const merged = mergeOrderLists(prevOrders, s.orders, true);
                 const normalized = normalizeAllForgottenOrdersAfter24h(merged);
-                if (normalized.changed) {
-                  isLocalDirtyRef.current = true;
-                }
-                try {
-                  localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(normalized.orders));
-                } catch (e) {}
                 return normalized.orders;
               });
+            } else if (isInitial) {
+              setOrders([]);
             }
             if (Array.isArray(s.users)) {
               setUsers(s.users);
@@ -682,6 +716,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Initial load effect
   useEffect(() => {
+    purgeBrowserOrderStorage();
     fetchServerState(true);
   }, []);
 
@@ -691,10 +726,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setOrders((prev) => {
         const res = normalizeAllForgottenOrdersAfter24h(prev);
         if (res.changed) {
-          isLocalDirtyRef.current = true;
-          try {
-            localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(res.orders));
-          } catch (e) {}
           return res.orders;
         }
         return prev;
@@ -727,7 +758,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [fetchServerState]);
 
-  // Auto-sync local mutations to server with debouncing
+  // Auto-sync local mutations (cardápio, categorias, configurações, usuários) to server with debouncing
+  // NUNCA envia `orders` em lote por este efeito para impedir que memória de navegador sobrescreva ou crie pedidos antigos no servidor
   useEffect(() => {
     if (!hasInitializedServerRef.current) return;
     if (isSyncingRef.current || isLocalSaveInProgressRef.current) return;
@@ -741,7 +773,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ingredients,
           complementGroups,
           products,
-          orders,
           users,
           settings,
         });
@@ -751,9 +782,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     };
-  }, [categories, ingredients, complementGroups, products, orders, users, settings, saveToServer]);
+  }, [categories, ingredients, complementGroups, products, users, settings, saveToServer]);
 
-  // Persist to localStorage safely
+  // Persist to localStorage safely (exceto pedidos, que ficam exclusivamente no servidor)
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(categories));
@@ -788,14 +819,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
-    } catch (e) {
-      console.warn('Erro ao salvar pedidos no localStorage:', e);
-    }
-  }, [orders]);
-
-  useEffect(() => {
-    try {
       localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
     } catch (e) {
       console.warn('Erro ao salvar configurações no localStorage:', e);
@@ -827,10 +850,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const handleStorageChange = (e: StorageEvent) => {
       if (!e.newValue) return;
       try {
-        if (e.key === STORAGE_KEYS.ORDERS) {
-          const parsed = safeJsonParse<Order[] | null>(e.newValue, null);
-          if (Array.isArray(parsed)) setOrders(parsed);
-        } else if (e.key === STORAGE_KEYS.SETTINGS) {
+        if (e.key === STORAGE_KEYS.SETTINGS) {
           const parsed = safeJsonParse<StoreSettings | null>(e.newValue, null);
           if (parsed && typeof parsed === 'object') setSettings((prev) => ({ ...prev, ...parsed }));
         } else if (e.key === STORAGE_KEYS.PRODUCTS) {
@@ -1334,7 +1354,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);
-    persistOrderImmediately(newOrder);
+    persistOrderImmediately(newOrder, true);
 
     // Increment store ticket counter
     setSettings((prev) => {
@@ -1753,8 +1773,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
 
     setOrders((prev) => [compOrder, ...prev.map((o) => (o.id === origOrder.id ? updatedOrigOrder : o))]);
-    persistOrderImmediately(updatedOrigOrder);
-    persistOrderImmediately(compOrder);
+    persistOrderImmediately(updatedOrigOrder, false);
+    persistOrderImmediately(compOrder, true);
 
     return compOrder;
   };
@@ -1769,7 +1789,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     saiuParaEntrega?: boolean,
     trocaFormaPagamento?: Order['trocaFormaPagamento']
   ) => {
-    isLocalDirtyRef.current = true;
     const nowMs = Date.now();
     const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     setOrders((prev) =>
@@ -1819,7 +1838,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             dataAtualizacao: nowTime,
             updatedAtMs: nextMs,
           };
-          persistOrderImmediately(updated);
+          persistOrderImmediately(updated, false);
           return updated;
         }
         return ord;
@@ -1828,7 +1847,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const dismissTrocaFormaPagamento = (orderId: string) => {
-    isLocalDirtyRef.current = true;
     const nowMs = Date.now();
     setOrders((prev) =>
       prev.map((ord) => {
@@ -1842,7 +1860,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             },
             updatedAtMs: nextMs,
           };
-          persistOrderImmediately(updated);
+          persistOrderImmediately(updated, false);
           return updated;
         }
         return ord;
@@ -1854,7 +1872,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     orderId: string,
     enderecoEntrega: NonNullable<Order['enderecoEntrega']>
   ) => {
-    isLocalDirtyRef.current = true;
     const nowMs = Date.now();
     const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     setOrders((prev) =>
@@ -1869,7 +1886,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             dataAtualizacao: nowTime,
             updatedAtMs: nowMs,
           };
-          persistOrderImmediately(updated);
+          persistOrderImmediately(updated, false);
           return updated;
         }
         return ord;
@@ -1878,12 +1895,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteOrder = (orderId: string) => {
-    isLocalDirtyRef.current = true;
     setOrders((prev) => prev.filter((o) => o.id !== orderId));
-    try {
-      const existingStored = safeJsonParse<Order[]>(localStorage.getItem(STORAGE_KEYS.ORDERS), []);
-      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(existingStored.filter((o) => o.id !== orderId)));
-    } catch (e) {}
+    purgeBrowserOrderStorage();
     fetch(`/api/orders/${encodeURIComponent(orderId)}`, { method: 'DELETE' }).catch(() => {});
   };
 
@@ -1896,14 +1909,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       return [orderToSync, ...prev];
     });
-    try {
-      const existingStored = safeJsonParse<Order[]>(localStorage.getItem(STORAGE_KEYS.ORDERS), []);
-      const exists = existingStored.some((o) => o.id === orderToSync.id);
-      const updated = exists
-        ? existingStored.map((o) => (o.id === orderToSync.id ? { ...o, ...orderToSync } : o))
-        : [orderToSync, ...existingStored];
-      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(updated));
-    } catch (e) {}
   }, []);
 
   // Chat & Cancelamento de Pedido
@@ -2358,11 +2363,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Database Management Actions
   const clearOrders = () => {
     setOrders([]);
-    try {
-      localStorage.removeItem(STORAGE_KEYS.ORDERS);
-    } catch (e) {
-      console.warn('Erro ao limpar pedidos no localStorage:', e);
-    }
+    purgeBrowserOrderStorage();
     fetch('/api/store/reset', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2391,11 +2392,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
-    try {
-      localStorage.removeItem(STORAGE_KEYS.ORDERS);
-    } catch (e) {
-      console.warn('Erro ao limpar pedidos no localStorage:', e);
-    }
+    purgeBrowserOrderStorage();
     fetch('/api/store/reset', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2411,12 +2408,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setOrders([]);
     setSettings({ ...INITIAL_SETTINGS, contadorSenha: 1 });
     setUsers(INITIAL_USERS);
+    purgeBrowserOrderStorage();
     try {
       localStorage.removeItem(STORAGE_KEYS.CATEGORIES);
       localStorage.removeItem(STORAGE_KEYS.INGREDIENTS);
       localStorage.removeItem(STORAGE_KEYS.COMPLEMENT_GROUPS);
       localStorage.removeItem(STORAGE_KEYS.PRODUCTS);
-      localStorage.removeItem(STORAGE_KEYS.ORDERS);
       localStorage.removeItem(STORAGE_KEYS.SETTINGS);
       localStorage.removeItem(STORAGE_KEYS.USERS);
       localStorage.removeItem('orders_operational_view');
@@ -2467,7 +2464,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         orders: data.orders || orders,
         settings: data.settings ? { ...settings, ...data.settings } : settings,
         users: data.users || users,
-      });
+        _isBackupImport: true,
+      } as any);
 
       return true;
     } catch (err) {

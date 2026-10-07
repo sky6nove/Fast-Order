@@ -48,58 +48,74 @@ export const CustomerTrackingView: React.FC<CustomerTrackingViewProps> = ({ toke
 
   const [remoteOrder, setRemoteOrder] = useState<Order | null>(null);
   const [isSearchingBackend, setIsSearchingBackend] = useState(true);
+  const [backendNotFound, setBackendNotFound] = useState(false);
 
   const cleanToken = useMemo(() => (token || '').replace(/^#/, '').trim(), [token]);
 
+  // Sempre valida o pedido diretamente no servidor (/api/orders/track/:token) para garantir que não venha de cache/memória antiga do navegador
+  useEffect(() => {
+    let isMounted = true;
+    if (!token) {
+      setIsSearchingBackend(false);
+      setBackendNotFound(true);
+      return;
+    }
+
+    const fetchLatestOrder = (showLoader: boolean) => {
+      if (showLoader) setIsSearchingBackend(true);
+      fetch(`/api/orders/track/${encodeURIComponent(token)}`)
+        .then((res) => {
+          if (res.status === 404) {
+            if (isMounted) {
+              setRemoteOrder(null);
+              setBackendNotFound(true);
+            }
+            return null;
+          }
+          return res.ok ? res.json() : null;
+        })
+        .then((data) => {
+          if (!isMounted || !data) return;
+          if (data.success && data.order) {
+            setBackendNotFound(false);
+            setRemoteOrder(data.order);
+            syncOrderDirectly(data.order);
+          }
+        })
+        .catch((err) => {
+          console.warn('Erro ao consultar pedido no backend:', err);
+        })
+        .finally(() => {
+          if (isMounted && showLoader) {
+            setIsSearchingBackend(false);
+          }
+        });
+    };
+
+    fetchLatestOrder(true);
+    const pollInterval = setInterval(() => fetchLatestOrder(false), 4000);
+
+    return () => {
+      isMounted = false;
+      clearInterval(pollInterval);
+    };
+  }, [token, syncOrderDirectly]);
+
   const order = useMemo(() => {
-    if (!token) return null;
+    if (!token || backendNotFound) return null;
+    if (remoteOrder) {
+      const liveMatch = orders.find((o) => o && o.id === remoteOrder.id);
+      return liveMatch || remoteOrder;
+    }
     const found = orders.find((o) => {
       if (!o) return false;
       if (o.trackingToken && o.trackingToken === token) return true;
       if (o.id && o.id === token) return true;
-      if (o.senha && (o.senha === token || o.senha === `#${cleanToken}` || String(o.senha).replace(/^#/, '') === cleanToken)) return true;
       if (o.codigoLocalizador && o.codigoLocalizador.toUpperCase() === token.toUpperCase()) return true;
       return false;
     });
-    return found || remoteOrder;
-  }, [orders, token, cleanToken, remoteOrder]);
-
-  // If order is not found in memory, eagerly query backend /api/orders/track/:token
-  useEffect(() => {
-    let isMounted = true;
-    if (order) {
-      setIsSearchingBackend(false);
-      return;
-    }
-
-    if (!token) {
-      setIsSearchingBackend(false);
-      return;
-    }
-
-    setIsSearchingBackend(true);
-    fetch(`/api/orders/track/${encodeURIComponent(token)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!isMounted) return;
-        if (data && data.success && data.order) {
-          setRemoteOrder(data.order);
-          syncOrderDirectly(data.order);
-        }
-      })
-      .catch((err) => {
-        console.warn('Erro ao consultar pedido no backend:', err);
-      })
-      .finally(() => {
-        if (isMounted) {
-          setIsSearchingBackend(false);
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [order, token, syncOrderDirectly]);
+    return found || null;
+  }, [orders, token, remoteOrder, backendNotFound]);
 
   // States for PIX Modal & Payment Switch
   const [showPixModal, setShowPixModal] = useState(false);

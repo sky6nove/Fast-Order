@@ -755,45 +755,59 @@ async function startServer() {
         ctx.storeState.products = incomingState.products;
       }
       if (Array.isArray(incomingState.orders)) {
+        // Somente aceita substituição em lote de pedidos quando for explicitamente uma importação de backup
+        const isExplicitBackupImport = Boolean(incoming.isBackupImport || incomingState._isBackupImport);
         const existingOrders = Array.isArray(ctx.storeState.orders) ? ctx.storeState.orders : [];
         const existingMap = new Map<string, any>(existingOrders.map((o: any) => [o.id, o]));
         const incomingOrders = incomingState.orders;
         const incomingIds = new Set(incomingOrders.map((o: any) => o.id));
 
-        const mergedOrders = incomingOrders.map((incOrd: any) => {
-          if (!incOrd || !incOrd.id) return incOrd;
+        const mergedOrders: any[] = [];
+        for (const incOrd of incomingOrders) {
+          if (!incOrd || !incOrd.id) continue;
           const existOrd = existingMap.get(incOrd.id);
-          if (!existOrd) return incOrd;
+          // Bloqueia que sincronização em segundo plano do navegador crie pedidos que não existem no servidor (evita ressuscitar pedidos de outros dias/cookies)
+          if (!existOrd) {
+            if (isExplicitBackupImport) {
+              mergedOrders.push(incOrd);
+            }
+            continue;
+          }
 
           const incMs = Number(incOrd.updatedAtMs) || 0;
           const existMs = Number(existOrd.updatedAtMs) || 0;
 
           if (existMs > incMs) {
-            return existOrd;
+            mergedOrders.push(existOrd);
+            continue;
           }
           if (incMs > existMs) {
-            return { ...existOrd, ...incOrd, updatedAtMs: incMs };
+            mergedOrders.push({ ...existOrd, ...incOrd, updatedAtMs: incMs });
+            continue;
           }
 
           // If timestamps are equal or missing, never regress order status or driver assignment
           const incRank = getOrderStatusRank(incOrd.status, incOrd.saiuParaEntrega);
           const existRank = getOrderStatusRank(existOrd.status, existOrd.saiuParaEntrega);
           if (existRank > incRank) {
-            return existOrd;
+            mergedOrders.push(existOrd);
+            continue;
           }
           if (existOrd.pagamentoPendente === false && incOrd.pagamentoPendente === true && !incOrd.trocaFormaPagamento) {
-            return {
+            mergedOrders.push({
               ...incOrd,
               ...existOrd,
               pagamentoPendente: false,
               formaPagamentoDetalhe: existOrd.formaPagamentoDetalhe || incOrd.formaPagamentoDetalhe,
-            };
+            });
+            continue;
           }
           if (existOrd.deliveryDriverId && !incOrd.deliveryDriverId && existRank >= incRank) {
-            return { ...incOrd, ...existOrd };
+            mergedOrders.push({ ...incOrd, ...existOrd });
+            continue;
           }
-          return { ...existOrd, ...incOrd };
-        });
+          mergedOrders.push({ ...existOrd, ...incOrd });
+        }
 
         for (const existOrder of existingOrders) {
           if (existOrder && existOrder.id && !incomingIds.has(existOrder.id)) {
@@ -825,7 +839,7 @@ async function startServer() {
   app.post('/api/orders', async (req, res) => {
     try {
       const ctx = getReqTenant(req);
-      const { order } = req.body || {};
+      const { order, isNewOrder } = req.body || {};
       if (!order || typeof order !== 'object' || !order.id) {
         return res.status(400).json({ success: false, error: 'Pedido inválido.' });
       }
@@ -849,6 +863,27 @@ async function startServer() {
         };
         ctx.storeState.orders[existingIndex] = savedOrder;
       } else {
+        // Se NÃO for uma criação explícita de novo pedido (ex: cliente tentou trocar forma de pagamento ou enviar chat de um pedido antigo que já não existe no servidor), bloqueia a criação para evitar pedidos falsos!
+        let orderCreationTs = nowMs;
+        if (typeof order.id === 'string' && order.id.startsWith('ord-')) {
+          const parsedTs = parseInt(order.id.replace('ord-', '').split('-')[0], 10);
+          if (!isNaN(parsedTs) && parsedTs > 1600000000000) {
+            orderCreationTs = parsedTs;
+          }
+        }
+        const isStaleOrderFromAnotherDay = nowMs - orderCreationTs > 12 * 60 * 60 * 1000;
+        const isUpdateOnlyAction = isNewOrder === false || Boolean(order.trocaFormaPagamento) || Boolean(order.solicitacaoCancelamento);
+
+        if (isUpdateOnlyAction || isStaleOrderFromAnotherDay) {
+          console.warn(
+            `[API /api/orders][Tenant: ${ctx.slug}] Bloqueada tentativa de recriar pedido antigo/inexistente da memória do navegador: ${order.senha || order.id}`
+          );
+          return res.status(404).json({
+            success: false,
+            error: 'Pedido expirado ou não encontrado no servidor.',
+          });
+        }
+
         savedOrder = {
           ...order,
           updatedAtMs: Math.max(incomingMs, nowMs),
@@ -913,12 +948,23 @@ async function startServer() {
       }
 
       const cleanToken = token.replace(/^#/, '');
+      const nowMs = Date.now();
       const matchOrder = (o: any) => {
         if (!o) return false;
         if (o.trackingToken && o.trackingToken === token) return true;
         if (o.id && o.id === token) return true;
-        if (o.senha && (o.senha === token || o.senha === `#${cleanToken}`)) return true;
         if (o.codigoLocalizador && o.codigoLocalizador.toUpperCase() === token.toUpperCase()) return true;
+        // Só permite busca por senha curta (#001) se o pedido for do dia/turno recente (< 18 horas), evitando abrir pedidos de outros dias com a mesma senha
+        if (o.senha && (o.senha === token || o.senha === `#${cleanToken}`)) {
+          let orderTs = nowMs;
+          if (typeof o.id === 'string' && o.id.startsWith('ord-')) {
+            const parsed = parseInt(o.id.replace('ord-', '').split('-')[0], 10);
+            if (!isNaN(parsed) && parsed > 1600000000000) orderTs = parsed;
+          }
+          if (nowMs - orderTs < 18 * 60 * 60 * 1000) {
+            return true;
+          }
+        }
         return false;
       };
 
