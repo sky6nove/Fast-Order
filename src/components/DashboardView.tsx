@@ -1,25 +1,62 @@
-import React from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
-import { ShoppingCart, DollarSign, Package, TrendingUp, Clock, Box, CheckCircle2 } from 'lucide-react';
+import { getOrderTimestamp, formatOrderNumber } from '../utils/orderUtils';
+import { ShoppingCart, DollarSign, Package, TrendingUp, Clock, Box, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export const DashboardView: React.FC = () => {
   const { orders, products, categories, setActiveTab } = useStore();
+  const [recentPage, setRecentPage] = useState(1);
+  const ITEMS_PER_PAGE = 5;
+  const MAX_RECENT_ORDERS = 20;
 
-  // Metric calculations
-  const totalOrdersToday = orders.length;
+  // Sort orders newest first by timestamp
+  const sortedOrders = useMemo(() => {
+    return [...orders].sort((a, b) => getOrderTimestamp(b) - getOrderTimestamp(a));
+  }, [orders]);
 
-  const faturamentoHoje = orders
-    .filter((o) => o.status !== 'Cancelado' && o.status !== 'Aguardando Pagamento')
-    .reduce((acc, curr) => acc + curr.total, 0);
+  // Filter orders created strictly today (local day 00:00:00 to 23:59:59)
+  const ordersToday = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).getTime();
+
+    return sortedOrders.filter((o) => {
+      const ts = getOrderTimestamp(o);
+      if (!ts) return false;
+      return ts >= startOfToday && ts <= endOfToday;
+    });
+  }, [sortedOrders]);
+
+  // Metric calculations strictly for today
+  const totalOrdersToday = ordersToday.length;
+
+  const faturamentoHoje = useMemo(() => {
+    return ordersToday
+      .filter((o) => o.status !== 'Cancelado' && o.status !== 'Aguardando Pagamento')
+      .reduce((acc, curr) => acc + (Number(curr.total) || 0), 0);
+  }, [ordersToday]);
 
   const activeProductsCount = products.filter((p) => p.ativo).length;
   const categoriesCount = categories.length;
 
-  const aguardandoPagamentoCount = orders.filter((o) => o.status === 'Aguardando Pagamento').length;
-  const emPreparoCount = orders.filter((o) => o.status === 'Preparando').length;
-  const prontosCount = orders.filter((o) => o.status === 'Pronto').length;
+  const aguardandoPagamentoCount = ordersToday.filter((o) => o.status === 'Aguardando Pagamento').length;
+  const emPreparoCount = ordersToday.filter((o) => o.status === 'Preparando').length;
+  const prontosCount = ordersToday.filter((o) => o.status === 'Pronto').length;
 
-  const recentOrders = orders.slice(0, 10);
+  // Last 20 recent orders with pagination
+  const last20Orders = useMemo(() => sortedOrders.slice(0, MAX_RECENT_ORDERS), [sortedOrders]);
+  const totalPages = Math.max(1, Math.ceil(last20Orders.length / ITEMS_PER_PAGE));
+
+  useEffect(() => {
+    if (recentPage > totalPages) {
+      setRecentPage(totalPages);
+    }
+  }, [recentPage, totalPages]);
+
+  const paginatedRecentOrders = useMemo(() => {
+    const startIndex = (recentPage - 1) * ITEMS_PER_PAGE;
+    return last20Orders.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+  }, [last20Orders, recentPage]);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -121,7 +158,7 @@ export const DashboardView: React.FC = () => {
         <div
           onClick={() => setActiveTab('orders')}
           className="bg-amber-50/50 hover:bg-amber-50 p-5 rounded-xl border border-amber-200/70 hover:border-amber-300 flex items-center gap-4 cursor-pointer transition-all shadow-2xs"
-          title="Ver pedidos aguardando pagamento"
+          title="Ver pedidos aguardando pagamento de hoje"
         >
           <div className="w-11 h-11 rounded-lg bg-amber-100 text-amber-800 border border-amber-200 flex items-center justify-center shrink-0">
             <Clock size={20} />
@@ -136,7 +173,7 @@ export const DashboardView: React.FC = () => {
         <div
           onClick={() => setActiveTab('orders')}
           className="bg-orange-50/50 hover:bg-orange-50 p-5 rounded-xl border border-orange-200/70 hover:border-orange-300 flex items-center gap-4 cursor-pointer transition-all shadow-2xs"
-          title="Ver pedidos em preparo"
+          title="Ver pedidos em preparo de hoje"
         >
           <div className="w-11 h-11 rounded-lg bg-orange-100 text-orange-800 border border-orange-200 flex items-center justify-center shrink-0">
             <Box size={20} />
@@ -151,7 +188,7 @@ export const DashboardView: React.FC = () => {
         <div
           onClick={() => setActiveTab('orders')}
           className="bg-emerald-50/50 hover:bg-emerald-50 p-5 rounded-xl border border-emerald-200/70 hover:border-emerald-300 flex items-center gap-4 cursor-pointer transition-all shadow-2xs"
-          title="Ver pedidos prontos para retirada"
+          title="Ver pedidos prontos para retirada de hoje"
         >
           <div className="w-11 h-11 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center justify-center shrink-0">
             <CheckCircle2 size={20} />
@@ -165,10 +202,15 @@ export const DashboardView: React.FC = () => {
 
       {/* Recent Orders Table */}
       <div className="bg-white rounded-xl border border-stone-200/90 shadow-xs overflow-hidden">
-        <div className="p-5 border-b border-stone-200/80 bg-[#FAF8F5]/60 flex items-center justify-between">
+        <div className="p-5 border-b border-stone-200/80 bg-[#FAF8F5]/60 flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h2 className="text-base font-serif font-bold text-stone-900">Pedidos Recentes</h2>
-            <p className="text-xs text-stone-500">Últimos pedidos registrados no sistema</p>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-serif font-bold text-stone-900">Pedidos Recentes</h2>
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-stone-200/70 text-stone-700">
+                Últimos {last20Orders.length}
+              </span>
+            </div>
+            <p className="text-xs text-stone-500">Exibindo até os últimos 20 pedidos registrados no sistema</p>
           </div>
           <button
             onClick={() => setActiveTab('orders')}
@@ -189,21 +231,77 @@ export const DashboardView: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 text-sm">
-              {recentOrders.map((order) => (
-                <tr key={order.id} className="hover:bg-[#FAF8F5]/60 transition-colors">
-                  <td className="py-4 px-6 font-serif font-bold text-stone-900">#{order.senha}</td>
-                  <td className="py-4 px-6 font-medium text-stone-700">{order.cliente}</td>
-                  <td className="py-4 px-6 font-serif font-bold text-stone-900">
-                    R$ {order.total.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {paginatedRecentOrders.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 px-6 text-center text-stone-400 text-sm">
+                    Nenhum pedido registrado ainda.
                   </td>
-                  <td className="py-4 px-6">{getStatusBadge(order.status)}</td>
-                  <td className="py-4 px-6 text-stone-500 text-xs font-mono">{order.dataCriacao}</td>
                 </tr>
-              ))}
+              ) : (
+                paginatedRecentOrders.map((order) => (
+                  <tr key={order.id} className="hover:bg-[#FAF8F5]/60 transition-colors">
+                    <td className="py-4 px-6 font-serif font-bold text-stone-900">#{formatOrderNumber(order.senha)}</td>
+                    <td className="py-4 px-6 font-medium text-stone-700">{order.cliente}</td>
+                    <td className="py-4 px-6 font-serif font-bold text-stone-900">
+                      R$ {(Number(order.total) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                    <td className="py-4 px-6">{getStatusBadge(order.status)}</td>
+                    <td className="py-4 px-6 text-stone-500 text-xs font-mono">{order.dataCriacao}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Footer */}
+        {last20Orders.length > 0 && (
+          <div className="px-6 py-3.5 border-t border-stone-200/80 bg-[#FAF8F5]/40 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <p className="text-xs text-stone-500">
+              Mostrando <span className="font-semibold text-stone-700">{(recentPage - 1) * ITEMS_PER_PAGE + 1}</span> a{' '}
+              <span className="font-semibold text-stone-700">
+                {Math.min(recentPage * ITEMS_PER_PAGE, last20Orders.length)}
+              </span>{' '}
+              de <span className="font-semibold text-stone-700">{last20Orders.length}</span> pedidos recentes
+            </p>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setRecentPage((p) => Math.max(1, p - 1))}
+                disabled={recentPage === 1}
+                className="p-1.5 rounded-lg border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+                title="Página anterior"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                <button
+                  key={pageNum}
+                  type="button"
+                  onClick={() => setRecentPage(pageNum)}
+                  className={`min-w-[30px] h-[30px] px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    recentPage === pageNum
+                      ? 'bg-[#D94B2B] text-white border border-[#D94B2B]'
+                      : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-100'
+                  }`}
+                >
+                  {pageNum}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setRecentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={recentPage === totalPages}
+                className="p-1.5 rounded-lg border border-stone-200 bg-white text-stone-600 hover:bg-stone-100 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+                title="Próxima página"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
 };
+
