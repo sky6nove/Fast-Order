@@ -987,22 +987,18 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
   const handleToggleCartComplement = (group: ComplementGroup, ing: Ingredient) => {
     setCartComplementsError(null);
-    const isSelected = cartComplements.some(
-      (c) => c.grupoId === group.id && c.ingredienteId === ing.id
-    );
+    const inGroup = cartComplements.filter((c) => c.grupoId === group.id);
+    const ingCount = inGroup.filter((c) => c.ingredienteId === ing.id).length;
 
-    if (isSelected) {
-      // If it's single selection and mandatory, don't allow unchecking if it would drop below minimum
-      if (group.maximo === 1 && (group.obrigatorio || group.minimo >= 1)) {
-        return; // keeps selected
-      }
-      setCartComplements((prev) =>
-        prev.filter((c) => !(c.grupoId === group.id && c.ingredienteId === ing.id))
-      );
-    } else {
-      const inGroup = cartComplements.filter((c) => c.grupoId === group.id);
-      if (group.maximo === 1) {
-        // Replace selection in this group
+    if (group.maximo === 1) {
+      if (ingCount > 0) {
+        if (group.obrigatorio || group.minimo >= 1) {
+          return; // keeps selected
+        }
+        setCartComplements((prev) =>
+          prev.filter((c) => !(c.grupoId === group.id && c.ingredienteId === ing.id))
+        );
+      } else {
         setCartComplements((prev) => [
           ...prev.filter((c) => c.grupoId !== group.id),
           {
@@ -1013,10 +1009,32 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
             preco: ing.precoAdicional,
           },
         ]);
-      } else {
-        if (inGroup.length < group.maximo) {
-          setCartComplements((prev) => [
-            ...prev,
+      }
+    } else {
+      // When group.maximo > 1, clicking the row adds +1 if not selected yet, or if already selected and total < maximo, adds +1
+      if (inGroup.length < group.maximo) {
+        setCartComplements((prev) => [
+          ...prev,
+          {
+            grupoId: group.id,
+            grupoNome: group.nome,
+            ingredienteId: ing.id,
+            ingredienteNome: ing.nome,
+            preco: ing.precoAdicional,
+          },
+        ]);
+      }
+    }
+  };
+
+  const handleUpdateCartComplementQuantity = (group: ComplementGroup, ing: Ingredient, delta: number) => {
+    setCartComplementsError(null);
+    setCartComplements((prev) => {
+      const inGroup = prev.filter((c) => c.grupoId === group.id);
+      if (delta > 0) {
+        if (group.maximo === 1) {
+          return [
+            ...prev.filter((c) => c.grupoId !== group.id),
             {
               grupoId: group.id,
               grupoNome: group.nome,
@@ -1024,10 +1042,27 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
               ingredienteNome: ing.nome,
               preco: ing.precoAdicional,
             },
-          ]);
+          ];
         }
+        if (inGroup.length >= group.maximo) return prev;
+        return [
+          ...prev,
+          {
+            grupoId: group.id,
+            grupoNome: group.nome,
+            ingredienteId: ing.id,
+            ingredienteNome: ing.nome,
+            preco: ing.precoAdicional,
+          },
+        ];
+      } else {
+        const idx = prev.findIndex((c) => c.grupoId === group.id && c.ingredienteId === ing.id);
+        if (idx === -1) return prev;
+        const next = [...prev];
+        next.splice(idx, 1);
+        return next;
       }
-    }
+    });
   };
 
   // Product Customization Handlers
@@ -1114,25 +1149,49 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     grupoId: string,
     grupoNome: string,
     ing: { id: string; nome: string; precoAdicional: number },
-    max: number
+    max: number,
+    delta: number = 0
   ) => {
     setMeiaMeiaError(null);
     setComboSubItemsState((prev) =>
       prev.map((sub) => {
         if (sub.comboItemId !== comboItemId) return sub;
         const existing = sub.complementosSelecionados.filter((c) => c.grupoId === grupoId);
-        const isAlreadySelected = existing.some((c) => c.ingredienteId === ing.id);
+        const ingCount = existing.filter((c) => c.ingredienteId === ing.id).length;
 
-        let updated = sub.complementosSelecionados;
-        if (isAlreadySelected) {
-          updated = sub.complementosSelecionados.filter(
-            (c) => !(c.grupoId === grupoId && c.ingredienteId === ing.id)
-          );
+        let updated = [...sub.complementosSelecionados];
+        if (delta < 0) {
+          const idx = updated.findIndex((c) => c.grupoId === grupoId && c.ingredienteId === ing.id);
+          if (idx !== -1) updated.splice(idx, 1);
+        } else if (delta > 0) {
+          if (max === 1) {
+            updated = [
+              ...updated.filter((c) => c.grupoId !== grupoId),
+              {
+                grupoId,
+                grupoNome,
+                ingredienteId: ing.id,
+                ingredienteNome: ing.nome,
+                preco: ing.precoAdicional,
+              },
+            ];
+          } else if (existing.length < max || max <= 0) {
+            updated.push({
+              grupoId,
+              grupoNome,
+              ingredienteId: ing.id,
+              ingredienteNome: ing.nome,
+              preco: ing.precoAdicional,
+            });
+          }
         } else {
-          if (existing.length >= max && max > 0) {
-            if (max === 1) {
+          // Click on row
+          if (max === 1) {
+            if (ingCount > 0) {
+              updated = updated.filter((c) => !(c.grupoId === grupoId && c.ingredienteId === ing.id));
+            } else {
               updated = [
-                ...sub.complementosSelecionados.filter((c) => c.grupoId !== grupoId),
+                ...updated.filter((c) => c.grupoId !== grupoId),
                 {
                   grupoId,
                   grupoNome,
@@ -1143,16 +1202,15 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
               ];
             }
           } else {
-            updated = [
-              ...sub.complementosSelecionados,
-              {
+            if (existing.length < max || max <= 0) {
+              updated.push({
                 grupoId,
                 grupoNome,
                 ingredienteId: ing.id,
                 ingredienteNome: ing.nome,
                 preco: ing.precoAdicional,
-              },
-            ];
+              });
+            }
           }
         }
         return {
@@ -1179,22 +1237,27 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     grupoId: string,
     grupoNome: string,
     ing: { id: string; nome: string; precoAdicional: number },
-    max: number
+    max: number,
+    delta: number = 0
   ) => {
     // Clear missing validation indicator for this group if selected
     setMissingGroupIds((prev) => prev.filter((id) => id !== grupoId));
 
-    const existing = selectedComplements.filter((c) => c.grupoId === grupoId);
-    const isAlreadySelected = existing.some((c) => c.ingredienteId === ing.id);
+    setSelectedComplements((prev) => {
+      const existing = prev.filter((c) => c.grupoId === grupoId);
+      const ingCount = existing.filter((c) => c.ingredienteId === ing.id).length;
 
-    if (isAlreadySelected) {
-      setSelectedComplements((prev) =>
-        prev.filter((c) => !(c.grupoId === grupoId && c.ingredienteId === ing.id))
-      );
-    } else {
-      if (existing.length >= max && max > 0) {
+      if (delta < 0) {
+        const idx = prev.findIndex((c) => c.grupoId === grupoId && c.ingredienteId === ing.id);
+        if (idx === -1) return prev;
+        const next = [...prev];
+        next.splice(idx, 1);
+        return next;
+      }
+
+      if (delta > 0) {
         if (max === 1) {
-          setSelectedComplements((prev) => [
+          return [
             ...prev.filter((c) => c.grupoId !== grupoId),
             {
               grupoId,
@@ -1203,21 +1266,50 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
               ingredienteNome: ing.nome,
               preco: ing.precoAdicional,
             },
-          ]);
+          ];
         }
-        return;
+        if (existing.length >= max && max > 0) return prev;
+        return [
+          ...prev,
+          {
+            grupoId,
+            grupoNome,
+            ingredienteId: ing.id,
+            ingredienteNome: ing.nome,
+            preco: ing.precoAdicional,
+          },
+        ];
       }
-      setSelectedComplements((prev) => [
-        ...prev,
-        {
-          grupoId,
-          grupoNome,
-          ingredienteId: ing.id,
-          ingredienteNome: ing.nome,
-          preco: ing.precoAdicional,
-        },
-      ]);
-    }
+
+      // Row click behavior (delta === 0)
+      if (max === 1) {
+        if (ingCount > 0) {
+          return prev.filter((c) => !(c.grupoId === grupoId && c.ingredienteId === ing.id));
+        }
+        return [
+          ...prev.filter((c) => c.grupoId !== grupoId),
+          {
+            grupoId,
+            grupoNome,
+            ingredienteId: ing.id,
+            ingredienteNome: ing.nome,
+            preco: ing.precoAdicional,
+          },
+        ];
+      } else {
+        if (existing.length >= max && max > 0) return prev;
+        return [
+          ...prev,
+          {
+            grupoId,
+            grupoNome,
+            ingredienteId: ing.id,
+            ingredienteNome: ing.nome,
+            preco: ing.precoAdicional,
+          },
+        ];
+      }
+    });
   };
 
   const handleAddToCart = () => {
@@ -2085,9 +2177,22 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
     let complementsBagText = '';
     if (createdOrder.complementosPedido && createdOrder.complementosPedido.length > 0) {
+      const groupedMap = new Map<string, { nome: string; preco: number; count: number }>();
+      for (const c of createdOrder.complementosPedido) {
+        const key = `${c.grupoId || ''}-${c.ingredienteId || c.ingredienteNome}`;
+        const existing = groupedMap.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          groupedMap.set(key, { nome: c.ingredienteNome, preco: Number(c.preco || 0), count: 1 });
+        }
+      }
       complementsBagText = `\n*Adicionais da Sacola / Pedido:*\n` +
-        createdOrder.complementosPedido
-          .map((c) => `• ${c.ingredienteNome}${c.preco > 0 ? ` (+R$ ${c.preco.toFixed(2).replace('.', ',')})` : ' (+R$ 0,00)'}`)
+        Array.from(groupedMap.values())
+          .map((g) => {
+            const totalPreco = g.preco * g.count;
+            return `• ${g.count > 1 ? `${g.count}x ` : ''}${g.nome}${totalPreco > 0 ? ` (+R$ ${totalPreco.toFixed(2).replace('.', ',')})` : ' (+R$ 0,00)'}`;
+          })
           .join('\n') + `\n`;
     }
 
@@ -3120,36 +3225,125 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
                                     <div className="space-y-1.5">
                                       {groupIngs.map((ing) => {
-                                        const isSelected = subState?.complementosSelecionados.some(
+                                        const ingCount = (subState?.complementosSelecionados || []).filter(
                                           (c) => c.grupoId === group.id && c.ingredienteId === ing.id
-                                        ) ?? false;
+                                        ).length;
+                                        const isSelected = ingCount > 0;
+                                        const totalInGroup = (subState?.complementosSelecionados || []).filter(
+                                          (c) => c.grupoId === group.id
+                                        ).length;
 
                                         return (
-                                          <button
+                                          <div
                                             key={ing.id}
-                                            type="button"
                                             onClick={() =>
                                               handleSelectComboSubItemComplement(
                                                 cItem.id,
                                                 group.id,
                                                 group.nome,
                                                 ing,
-                                                group.maximo
+                                                group.maximo,
+                                                0
                                               )
                                             }
                                             className={`w-full p-2 rounded-xl text-xs font-medium border flex items-center justify-between transition-all cursor-pointer ${
                                               isSelected
-                                                ? 'bg-violet-700 text-white font-bold border-violet-800 shadow-2xs'
+                                                ? 'bg-violet-50 border-violet-500 text-violet-950 font-bold shadow-2xs'
                                                 : 'bg-stone-50 border-stone-200 text-stone-700 hover:bg-stone-100'
                                             }`}
                                           >
-                                            <span>{ing.nome}</span>
-                                            <span className={isSelected ? 'text-white font-bold' : 'text-violet-800 font-serif'}>
-                                              {ing.precoAdicional > 0
-                                                ? `+ R$ ${ing.precoAdicional.toFixed(2).replace('.', ',')}`
-                                                : '+ R$ 0,00'}
-                                            </span>
-                                          </button>
+                                            <div className="flex flex-col min-w-0 pr-2">
+                                              <span className="truncate">{ing.nome}</span>
+                                              <span className={`text-[11px] ${isSelected ? 'text-violet-800 font-bold' : 'text-violet-700 font-serif'}`}>
+                                                {ing.precoAdicional > 0
+                                                  ? `+ R$ ${ing.precoAdicional.toFixed(2).replace('.', ',')}`
+                                                  : '+ R$ 0,00'}
+                                              </span>
+                                            </div>
+
+                                            <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                              {group.maximo > 1 ? (
+                                                isSelected ? (
+                                                  <div className="flex items-center gap-1.5 bg-white rounded-xl p-1 border border-violet-300 shadow-2xs">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        handleSelectComboSubItemComplement(
+                                                          cItem.id,
+                                                          group.id,
+                                                          group.nome,
+                                                          ing,
+                                                          group.maximo,
+                                                          -1
+                                                        )
+                                                      }
+                                                      className="w-6 h-6 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-xs flex items-center justify-center cursor-pointer"
+                                                    >
+                                                      <Minus size={12} />
+                                                    </button>
+                                                    <span className="text-xs font-extrabold text-violet-800 w-4 text-center">
+                                                      {ingCount}
+                                                    </span>
+                                                    <button
+                                                      type="button"
+                                                      disabled={totalInGroup >= group.maximo}
+                                                      onClick={() =>
+                                                        handleSelectComboSubItemComplement(
+                                                          cItem.id,
+                                                          group.id,
+                                                          group.nome,
+                                                          ing,
+                                                          group.maximo,
+                                                          1
+                                                        )
+                                                      }
+                                                      className="w-6 h-6 rounded-lg bg-violet-700 hover:bg-violet-800 disabled:opacity-40 text-white font-bold text-xs flex items-center justify-center cursor-pointer"
+                                                    >
+                                                      <Plus size={12} />
+                                                    </button>
+                                                  </div>
+                                                ) : (
+                                                  <button
+                                                    type="button"
+                                                    disabled={totalInGroup >= group.maximo}
+                                                    onClick={() =>
+                                                      handleSelectComboSubItemComplement(
+                                                        cItem.id,
+                                                        group.id,
+                                                        group.nome,
+                                                        ing,
+                                                        group.maximo,
+                                                        1
+                                                      )
+                                                    }
+                                                    className="w-7 h-7 rounded-xl border border-stone-300 bg-white hover:bg-violet-700 hover:text-white hover:border-violet-700 disabled:opacity-40 text-violet-700 flex items-center justify-center transition-colors cursor-pointer"
+                                                  >
+                                                    <Plus size={14} />
+                                                  </button>
+                                                )
+                                              ) : (
+                                                <div
+                                                  onClick={() =>
+                                                    handleSelectComboSubItemComplement(
+                                                      cItem.id,
+                                                      group.id,
+                                                      group.nome,
+                                                      ing,
+                                                      group.maximo,
+                                                      0
+                                                    )
+                                                  }
+                                                  className={`w-5 h-5 rounded-full border flex items-center justify-center ${
+                                                    isSelected
+                                                      ? 'bg-violet-700 border-violet-700 text-white'
+                                                      : 'bg-white border-stone-300'
+                                                  }`}
+                                                >
+                                                  {isSelected && <Check size={11} strokeWidth={3} />}
+                                                </div>
+                                              )}
+                                            </div>
+                                          </div>
                                         );
                                       })}
                                     </div>
@@ -3211,6 +3405,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     const isMissing = missingGroupIds.includes(group.id);
                     const minReq = group.minimo && group.minimo > 0 ? group.minimo : 1;
                     const isRequired = group.obrigatorio || group.minimo > 0;
+                    const selectedInGroup = selectedComplements.filter((c) => c.grupoId === group.id);
 
                     return (
                       <div
@@ -3229,51 +3424,113 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                               {group.nome}
                             </h4>
                           </div>
-                          <span
-                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                              isMissing
-                                ? 'bg-red-600 text-white font-extrabold shadow-2xs'
+                          <div className="flex items-center gap-1.5">
+                            {group.maximo > 1 && (
+                              <span className="text-[10px] font-bold bg-stone-200/80 text-stone-700 px-2 py-0.5 rounded-full">
+                                {selectedInGroup.length}/{group.maximo}
+                              </span>
+                            )}
+                            <span
+                              className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                                isMissing
+                                  ? 'bg-red-600 text-white font-extrabold shadow-2xs'
+                                  : isRequired
+                                  ? 'bg-amber-100 text-amber-900 border border-amber-300 font-bold'
+                                  : 'bg-stone-200/70 text-stone-600'
+                              }`}
+                            >
+                              {isMissing
+                                ? `Escolha Obrigatória! (Mín: ${minReq})`
                                 : isRequired
-                                ? 'bg-amber-100 text-amber-900 border border-amber-300 font-bold'
-                                : 'bg-stone-200/70 text-stone-600'
-                            }`}
-                          >
-                            {isMissing
-                              ? `Escolha Obrigatória! (Mín: ${minReq})`
-                              : isRequired
-                              ? `Obrigatório (Máx: ${group.maximo})`
-                              : `Opcional (Máx: ${group.maximo})`}
-                          </span>
+                                ? `Obrigatório (Máx: ${group.maximo})`
+                                : `Opcional (Máx: ${group.maximo})`}
+                            </span>
+                          </div>
                         </div>
 
                         <div className="space-y-1.5">
                           {groupIngs.map((ing) => {
-                            const isSelected = selectedComplements.some(
-                              (c) => c.grupoId === group.id && c.ingredienteId === ing.id
-                            );
+                            const ingCount = selectedInGroup.filter((c) => c.ingredienteId === ing.id).length;
+                            const isSelected = ingCount > 0;
 
                             return (
-                              <button
+                              <div
                                 key={ing.id}
-                                type="button"
                                 onClick={() =>
-                                  handleSelectComplement(group.id, group.nome, ing, group.maximo)
+                                  handleSelectComplement(group.id, group.nome, ing, group.maximo, 0)
                                 }
                                 className={`w-full p-2.5 rounded-xl text-xs font-medium border flex items-center justify-between transition-all cursor-pointer ${
                                   isSelected
-                                    ? 'bg-amber-500 text-stone-950 font-bold border-amber-600 shadow-xs'
+                                    ? 'bg-amber-50 border-amber-500 text-stone-950 font-bold shadow-xs'
                                     : isMissing
                                     ? 'bg-white border-red-300 text-stone-800 hover:border-red-500 hover:bg-red-50/60'
                                     : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
                                 }`}
                               >
-                                <span>{ing.nome}</span>
-                                <span className={isSelected ? 'text-stone-950 font-bold' : 'text-amber-800 font-serif'}>
-                                  {ing.precoAdicional > 0
-                                    ? `+ R$ ${ing.precoAdicional.toFixed(2).replace('.', ',')}`
-                                    : '+ R$ 0,00'}
-                                </span>
-                              </button>
+                                <div className="flex flex-col min-w-0 pr-2">
+                                  <span className="truncate">{ing.nome}</span>
+                                  <span className={`text-[11px] ${isSelected ? 'text-amber-900 font-bold' : 'text-amber-800 font-serif'}`}>
+                                    {ing.precoAdicional > 0
+                                      ? `+ R$ ${ing.precoAdicional.toFixed(2).replace('.', ',')}`
+                                      : '+ R$ 0,00'}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                  {group.maximo > 1 ? (
+                                    isSelected ? (
+                                      <div className="flex items-center gap-1.5 bg-white rounded-xl p-1 border border-amber-400 shadow-2xs">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleSelectComplement(group.id, group.nome, ing, group.maximo, -1)
+                                          }
+                                          className="w-6 h-6 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-xs flex items-center justify-center cursor-pointer"
+                                        >
+                                          <Minus size={12} />
+                                        </button>
+                                        <span className="text-xs font-extrabold text-amber-800 w-4 text-center">
+                                          {ingCount}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          disabled={selectedInGroup.length >= group.maximo}
+                                          onClick={() =>
+                                            handleSelectComplement(group.id, group.nome, ing, group.maximo, 1)
+                                          }
+                                          className="w-6 h-6 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white font-bold text-xs flex items-center justify-center cursor-pointer"
+                                        >
+                                          <Plus size={12} />
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={selectedInGroup.length >= group.maximo}
+                                        onClick={() =>
+                                          handleSelectComplement(group.id, group.nome, ing, group.maximo, 1)
+                                        }
+                                        className="w-7 h-7 rounded-xl border border-stone-300 bg-white hover:bg-amber-600 hover:text-white hover:border-amber-600 disabled:opacity-40 text-amber-700 flex items-center justify-center transition-colors cursor-pointer"
+                                      >
+                                        <Plus size={14} />
+                                      </button>
+                                    )
+                                  ) : (
+                                    <div
+                                      onClick={() =>
+                                        handleSelectComplement(group.id, group.nome, ing, group.maximo, 0)
+                                      }
+                                      className={`w-5 h-5 rounded-full border flex items-center justify-center ${
+                                        isSelected
+                                          ? 'bg-amber-600 border-amber-600 text-white'
+                                          : 'bg-white border-stone-300'
+                                      }`}
+                                    >
+                                      {isSelected && <Check size={11} strokeWidth={3} />}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
                             );
                           })}
                         </div>
@@ -3623,48 +3880,105 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                   )}
                                 </div>
 
-                                <span className="text-[10px] font-bold text-stone-400 shrink-0">
-                                  {grp.maximo === 1 ? 'Escolha 1' : `Até ${grp.maximo}`}
-                                </span>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {grp.maximo > 1 && (
+                                    <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 font-bold text-[10px]">
+                                      {selectedInGrp.length}/{grp.maximo}
+                                    </span>
+                                  )}
+                                  <span className="text-[10px] font-bold text-stone-400">
+                                    {grp.maximo === 1 ? 'Escolha 1' : `Até ${grp.maximo}`}
+                                  </span>
+                                </div>
                               </div>
 
                               <div className="grid grid-cols-1 gap-1.5 pt-1">
                                 {groupItems.map((ing) => {
-                                  const isSelected = selectedInGrp.some((c) => c.ingredienteId === ing.id);
+                                  const ingCount = selectedInGrp.filter((c) => c.ingredienteId === ing.id).length;
+                                  const isSelected = ingCount > 0;
+
                                   return (
-                                    <button
+                                    <div
                                       key={ing.id}
-                                      type="button"
                                       onClick={() => handleToggleCartComplement(grp, ing)}
-                                      className={`w-full p-2 rounded-lg border text-left flex items-center justify-between text-xs transition-all cursor-pointer ${
+                                      className={`w-full p-2.5 rounded-lg border text-left flex items-center justify-between text-xs transition-all cursor-pointer ${
                                         isSelected
                                           ? 'bg-amber-50/80 border-amber-400 text-amber-950 font-bold shadow-2xs'
                                           : 'bg-stone-50/60 border-stone-200 text-stone-700 hover:bg-stone-100/80 font-medium'
                                       }`}
                                     >
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <div
-                                          className={`w-4 h-4 rounded-${grp.maximo === 1 ? 'full' : 'md'} border flex items-center justify-center text-[10px] shrink-0 ${
-                                            isSelected
-                                              ? 'bg-amber-600 border-amber-600 text-white'
-                                              : 'bg-white border-stone-300'
-                                          }`}
-                                        >
-                                          {isSelected && <Check size={10} strokeWidth={3} />}
+                                      <div className="flex items-center gap-2 min-w-0 pr-2">
+                                        {grp.maximo === 1 && (
+                                          <div
+                                            className={`w-4 h-4 rounded-full border flex items-center justify-center text-[10px] shrink-0 ${
+                                              isSelected
+                                                ? 'bg-amber-600 border-amber-600 text-white'
+                                                : 'bg-white border-stone-300'
+                                            }`}
+                                          >
+                                            {isSelected && <Check size={10} strokeWidth={3} />}
+                                          </div>
+                                        )}
+                                        <div className="min-w-0">
+                                          <span className="truncate block">{ing.nome}</span>
+                                          <span
+                                            className={`text-[10px] block ${
+                                              ing.precoAdicional > 0 ? 'text-amber-800 font-bold' : 'text-stone-500 font-normal'
+                                            }`}
+                                          >
+                                            {ing.precoAdicional > 0
+                                              ? `+ R$ ${ing.precoAdicional.toFixed(2).replace('.', ',')}`
+                                              : '+ R$ 0,00'}
+                                          </span>
                                         </div>
-                                        <span className="truncate">{ing.nome}</span>
                                       </div>
 
-                                      <span
-                                        className={`text-[11px] shrink-0 font-bold ${
-                                          ing.precoAdicional > 0 ? 'text-amber-800' : 'text-stone-500 font-normal'
-                                        }`}
-                                      >
-                                        {ing.precoAdicional > 0
-                                          ? `+ R$ ${ing.precoAdicional.toFixed(2).replace('.', ',')}`
-                                          : '+ R$ 0,00'}
-                                      </span>
-                                    </button>
+                                      <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                        {grp.maximo > 1 ? (
+                                          isSelected ? (
+                                            <div className="flex items-center gap-1.5 bg-white rounded-xl p-1 border border-amber-400 shadow-2xs">
+                                              <button
+                                                type="button"
+                                                onClick={() => handleUpdateCartComplementQuantity(grp, ing, -1)}
+                                                className="w-6 h-6 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-xs flex items-center justify-center cursor-pointer"
+                                              >
+                                                <Minus size={12} />
+                                              </button>
+                                              <span className="text-xs font-extrabold text-amber-800 w-4 text-center">
+                                                {ingCount}
+                                              </span>
+                                              <button
+                                                type="button"
+                                                disabled={selectedInGrp.length >= grp.maximo}
+                                                onClick={() => handleUpdateCartComplementQuantity(grp, ing, 1)}
+                                                className="w-6 h-6 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white font-bold text-xs flex items-center justify-center cursor-pointer"
+                                              >
+                                                <Plus size={12} />
+                                              </button>
+                                            </div>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              disabled={selectedInGrp.length >= grp.maximo}
+                                              onClick={() => handleUpdateCartComplementQuantity(grp, ing, 1)}
+                                              className="w-7 h-7 rounded-xl border border-stone-300 bg-white hover:bg-amber-600 hover:text-white hover:border-amber-600 disabled:opacity-40 text-amber-700 flex items-center justify-center transition-colors cursor-pointer"
+                                            >
+                                              <Plus size={14} />
+                                            </button>
+                                          )
+                                        ) : (
+                                          <span
+                                            className={`text-[11px] shrink-0 font-bold ${
+                                              ing.precoAdicional > 0 ? 'text-amber-800' : 'text-stone-500 font-normal'
+                                            }`}
+                                          >
+                                            {ing.precoAdicional > 0
+                                              ? `+ R$ ${ing.precoAdicional.toFixed(2).replace('.', ',')}`
+                                              : '+ R$ 0,00'}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
                                   );
                                 })}
                               </div>
@@ -4689,14 +5003,29 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             🛍️ Adicionais da Sacola ({cartComplements.length}):
                           </span>
                           <div className="space-y-1 pl-1">
-                            {cartComplements.map((comp, cIdx) => (
-                              <div key={cIdx} className="flex justify-between text-stone-700 text-[11px]">
-                                <span>• {comp.ingredienteNome}</span>
-                                <span className="font-semibold text-stone-900">
-                                  {comp.preco > 0 ? `+ R$ ${comp.preco.toFixed(2).replace('.', ',')}` : '+ R$ 0,00'}
-                                </span>
-                              </div>
-                            ))}
+                            {(() => {
+                              const grouped = new Map<string, { nome: string; preco: number; count: number }>();
+                              for (const comp of cartComplements) {
+                                const key = `${comp.grupoId || ''}-${comp.ingredienteId || comp.ingredienteNome}`;
+                                const ex = grouped.get(key);
+                                if (ex) {
+                                  ex.count += 1;
+                                } else {
+                                  grouped.set(key, { nome: comp.ingredienteNome, preco: Number(comp.preco || 0), count: 1 });
+                                }
+                              }
+                              return Array.from(grouped.values()).map((g, cIdx) => {
+                                const totalPreco = g.preco * g.count;
+                                return (
+                                  <div key={cIdx} className="flex justify-between text-stone-700 text-[11px]">
+                                    <span>• {g.count > 1 ? `${g.count}x ` : ''}{g.nome}</span>
+                                    <span className="font-semibold text-stone-900">
+                                      {totalPreco > 0 ? `+ R$ ${totalPreco.toFixed(2).replace('.', ',')}` : '+ R$ 0,00'}
+                                    </span>
+                                  </div>
+                                );
+                              });
+                            })()}
                           </div>
                         </div>
                       )}

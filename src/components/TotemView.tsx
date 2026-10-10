@@ -61,6 +61,89 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
   // Cart & Checkout Flow Modals
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<'cart' | 'data' | 'payment' | 'ticket' | null>(null);
+  const [cartComplements, setCartComplements] = useState<SelectedComplement[]>([]);
+  const [cartComplementsError, setCartComplementsError] = useState<string | null>(null);
+
+  const checkoutComplementGroups = useMemo(() => {
+    return (complementGroups || []).filter((g) => g.ativo && g.finalPedido);
+  }, [complementGroups]);
+
+  const handleToggleCartComplement = (group: any, ing: any) => {
+    setCartComplementsError(null);
+    const inGroup = cartComplements.filter((c) => c.grupoId === group.id);
+    const ingCount = inGroup.filter((c) => c.ingredienteId === ing.id).length;
+
+    if (group.maximo === 1) {
+      if (ingCount > 0) {
+        if (group.obrigatorio || group.minimo >= 1) return;
+        setCartComplements((prev) =>
+          prev.filter((c) => !(c.grupoId === group.id && c.ingredienteId === ing.id))
+        );
+      } else {
+        setCartComplements((prev) => [
+          ...prev.filter((c) => c.grupoId !== group.id),
+          {
+            grupoId: group.id,
+            grupoNome: group.nome,
+            ingredienteId: ing.id,
+            ingredienteNome: ing.nome,
+            preco: ing.precoAdicional,
+          },
+        ]);
+      }
+    } else {
+      if (inGroup.length < group.maximo) {
+        setCartComplements((prev) => [
+          ...prev,
+          {
+            grupoId: group.id,
+            grupoNome: group.nome,
+            ingredienteId: ing.id,
+            ingredienteNome: ing.nome,
+            preco: ing.precoAdicional,
+          },
+        ]);
+      }
+    }
+  };
+
+  const handleUpdateCartComplementQuantity = (group: any, ing: any, delta: number) => {
+    setCartComplementsError(null);
+    setCartComplements((prev) => {
+      const inGroup = prev.filter((c) => c.grupoId === group.id);
+      if (delta > 0) {
+        if (group.maximo === 1) {
+          return [
+            ...prev.filter((c) => c.grupoId !== group.id),
+            {
+              grupoId: group.id,
+              grupoNome: group.nome,
+              ingredienteId: ing.id,
+              ingredienteNome: ing.nome,
+              preco: ing.precoAdicional,
+            },
+          ];
+        }
+        if (inGroup.length >= group.maximo) return prev;
+        return [
+          ...prev,
+          {
+            grupoId: group.id,
+            grupoNome: group.nome,
+            ingredienteId: ing.id,
+            ingredienteNome: ing.nome,
+            preco: ing.precoAdicional,
+          },
+        ];
+      } else {
+        const idx = prev.findIndex((c) => c.grupoId === group.id && c.ingredienteId === ing.id);
+        if (idx === -1) return prev;
+        const next = [...prev];
+        next.splice(idx, 1);
+        return next;
+      }
+    });
+  };
 
   // Customer Data & Keyboard
   const [customerName, setCustomerName] = useState('');
@@ -237,23 +320,37 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
     ingId: string,
     ingNome: string,
     preco: number,
-    maximo: number
+    maximo: number,
+    delta: number = 0
   ) => {
     setComboSubItemsState((prev) =>
       prev.map((sub) => {
         if (sub.comboItemId !== comboItemId) return sub;
-        const current = sub.complementosSelecionados;
-        const isAlready = current.some((c) => c.grupoId === grpId && c.ingredienteId === ingId);
+        const current = [...sub.complementosSelecionados];
+        const countInGroup = current.filter((c) => c.grupoId === grpId).length;
+        const ingCount = current.filter((c) => c.grupoId === grpId && c.ingredienteId === ingId).length;
+
         let updated = current;
-        if (isAlready) {
-          updated = current.filter((c) => !(c.grupoId === grpId && c.ingredienteId === ingId));
-        } else {
-          const countInGroup = current.filter((c) => c.grupoId === grpId).length;
+        if (delta < 0) {
+          const idx = updated.findIndex((c) => c.grupoId === grpId && c.ingredienteId === ingId);
+          if (idx !== -1) updated.splice(idx, 1);
+        } else if (delta > 0) {
           if (maximo === 1) {
-            const filtered = current.filter((c) => c.grupoId !== grpId);
+            const filtered = updated.filter((c) => c.grupoId !== grpId);
             updated = [...filtered, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
           } else if (countInGroup < maximo) {
-            updated = [...current, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
+            updated = [...updated, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
+          }
+        } else {
+          if (maximo === 1) {
+            if (ingCount > 0) {
+              updated = updated.filter((c) => !(c.grupoId === grpId && c.ingredienteId === ingId));
+            } else {
+              const filtered = updated.filter((c) => c.grupoId !== grpId);
+              updated = [...filtered, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
+            }
+          } else if (countInGroup < maximo) {
+            updated = [...updated, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
           }
         }
         return {
@@ -282,20 +379,40 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
     ingId: string,
     ingNome: string,
     preco: number,
-    maximo: number
+    maximo: number,
+    delta: number = 0
   ) => {
     setSelectedComplements((prev) => {
-      const isAlready = prev.some((c) => c.grupoId === grpId && c.ingredienteId === ingId);
-      if (isAlready) {
-        return prev.filter((c) => !(c.grupoId === grpId && c.ingredienteId === ingId));
-      } else {
-        // Check maximo limit for group
-        const countInGroup = prev.filter((c) => c.grupoId === grpId).length;
+      const countInGroup = prev.filter((c) => c.grupoId === grpId).length;
+      const ingCount = prev.filter((c) => c.grupoId === grpId && c.ingredienteId === ingId).length;
+
+      if (delta < 0) {
+        const idx = prev.findIndex((c) => c.grupoId === grpId && c.ingredienteId === ingId);
+        if (idx === -1) return prev;
+        const next = [...prev];
+        next.splice(idx, 1);
+        return next;
+      }
+
+      if (delta > 0) {
         if (maximo === 1) {
-          // Replace single selection
           const filtered = prev.filter((c) => c.grupoId !== grpId);
           return [...filtered, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
-        } else if (countInGroup < maximo) {
+        }
+        if (countInGroup < maximo) {
+          return [...prev, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
+        }
+        return prev;
+      }
+
+      if (maximo === 1) {
+        if (ingCount > 0) {
+          return prev.filter((c) => !(c.grupoId === grpId && c.ingredienteId === ingId));
+        }
+        const filtered = prev.filter((c) => c.grupoId !== grpId);
+        return [...filtered, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
+      } else {
+        if (countInGroup < maximo) {
           return [...prev, { grupoId: grpId, grupoNome: grpNome, ingredienteId: ingId, ingredienteNome: ingNome, preco }];
         }
         return prev;
@@ -450,7 +567,9 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
     setCustomizingProduct(null);
   };
 
-  const cartTotal = cart.reduce((acc, item) => acc + item.precoUnitario * item.quantidade, 0);
+  const cartItemsSubtotal = cart.reduce((acc, item) => acc + item.precoUnitario * item.quantidade, 0);
+  const cartComplementsTotal = (cartComplements || []).reduce((sum, c) => sum + Number(c?.preco || 0), 0);
+  const cartTotal = cartItemsSubtotal + cartComplementsTotal;
   const cartItemCount = cart.reduce((acc, item) => acc + item.quantidade, 0);
 
   // Helper to approve and create PIX order ONLY when payment is confirmed
@@ -469,6 +588,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
         pagamentoPendente: false,
         status: 'Pago',
         tipoPedido: 'balcao',
+        complementosPedido: cartComplements,
       }
     );
 
@@ -480,7 +600,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
     if (settings.impressoras?.totem?.modo === 'automatica') {
       printOrderReceipt(created, settings, 'totem');
     }
-  }, [lastCreatedOrder, cart, customerName, customerWhatsapp, cartTotal, createOrder, playCallSound, settings]);
+  }, [lastCreatedOrder, cart, cartComplements, customerName, customerWhatsapp, cartTotal, createOrder, playCallSound, settings]);
 
   // Auto-polling Mercado Pago Payment Status every 3 seconds
   useEffect(() => {
@@ -588,6 +708,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
           pagamentoPendente: true,
           status: 'Aguardando Pagamento',
           tipoPedido: 'balcao',
+          complementosPedido: cartComplements,
         }
       );
 
@@ -666,6 +787,8 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
   const handleResetTotem = () => {
     setCart([]);
+    setCartComplements([]);
+    setCartComplementsError(null);
     setCustomizingProduct(null);
     setIsCartOpen(false);
     setCheckoutStep(null);
@@ -1327,9 +1450,133 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                                   </div>
                                   <div className="space-y-1.5">
                                     {groupIngs.map((ing) => {
-                                      const isSelected = subState?.complementosSelecionados.some(
+                                      const ingCount = (subState?.complementosSelecionados || []).filter(
                                         (c) => c.grupoId === grp.id && c.ingredienteId === ing.id
-                                      ) ?? false;
+                                      ).length;
+                                      const isSelected = ingCount > 0;
+                                      const groupSelectedCount = (subState?.complementosSelecionados || []).filter(
+                                        (c) => c.grupoId === grp.id
+                                      ).length;
+                                      const maxAllowed = grp.maximo || 99;
+                                      const isMultiQty = maxAllowed > 1;
+                                      const isMaxGroupReached = groupSelectedCount >= maxAllowed;
+
+                                      if (isMultiQty) {
+                                        return (
+                                          <div
+                                            key={ing.id}
+                                            onClick={() => {
+                                              if (ingCount === 0 && !isMaxGroupReached) {
+                                                handleUpdateComboSubItemComplementQty(
+                                                  cItem.id,
+                                                  grp.id,
+                                                  grp.nome,
+                                                  ing.id,
+                                                  ing.nome,
+                                                  ing.precoAdicional,
+                                                  grp.maximo,
+                                                  1
+                                                );
+                                              }
+                                            }}
+                                            className={`w-full p-2.5 rounded-lg border text-xs font-medium flex items-center justify-between transition-all ${
+                                              isSelected
+                                                ? 'bg-violet-50 text-stone-900 border-violet-500 ring-1 ring-violet-400/50'
+                                                : 'bg-white text-stone-800 border-stone-200 hover:bg-stone-50 cursor-pointer'
+                                            }`}
+                                          >
+                                            <div className="flex flex-col text-left">
+                                              <span className="font-semibold text-stone-900">
+                                                {ingCount > 0 && (
+                                                  <span className="text-violet-700 font-extrabold mr-1">{ingCount}x</span>
+                                                )}
+                                                {ing.nome}
+                                              </span>
+                                              {ing.precoAdicional > 0 ? (
+                                                <span className="text-[11px] font-bold text-violet-700">
+                                                  + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')}
+                                                </span>
+                                              ) : (
+                                                <span className="text-[10px] text-emerald-700 font-semibold">Grátis</span>
+                                              )}
+                                            </div>
+                                            <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                                              {ingCount > 0 ? (
+                                                <div className="flex items-center gap-1.5 bg-white border border-violet-300 rounded-lg px-1 py-0.5 shadow-2xs">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      handleUpdateComboSubItemComplementQty(
+                                                        cItem.id,
+                                                        grp.id,
+                                                        grp.nome,
+                                                        ing.id,
+                                                        ing.nome,
+                                                        ing.precoAdicional,
+                                                        grp.maximo,
+                                                        -1
+                                                      )
+                                                    }
+                                                    className="w-6 h-6 rounded-md bg-stone-100 hover:bg-stone-200 text-stone-800 flex items-center justify-center font-bold cursor-pointer"
+                                                  >
+                                                    <Minus size={12} />
+                                                  </button>
+                                                  <span className="w-5 text-center font-extrabold text-xs text-violet-950">
+                                                    {ingCount}
+                                                  </span>
+                                                  <button
+                                                    type="button"
+                                                    disabled={isMaxGroupReached}
+                                                    onClick={() =>
+                                                      handleUpdateComboSubItemComplementQty(
+                                                        cItem.id,
+                                                        grp.id,
+                                                        grp.nome,
+                                                        ing.id,
+                                                        ing.nome,
+                                                        ing.precoAdicional,
+                                                        grp.maximo,
+                                                        1
+                                                      )
+                                                    }
+                                                    className={`w-6 h-6 rounded-md flex items-center justify-center font-bold transition-colors ${
+                                                      isMaxGroupReached
+                                                        ? 'bg-stone-100 text-stone-300 cursor-not-allowed'
+                                                        : 'bg-violet-700 hover:bg-violet-800 text-white cursor-pointer'
+                                                    }`}
+                                                  >
+                                                    <Plus size={12} />
+                                                  </button>
+                                                </div>
+                                              ) : (
+                                                <button
+                                                  type="button"
+                                                  disabled={isMaxGroupReached}
+                                                  onClick={() =>
+                                                    handleUpdateComboSubItemComplementQty(
+                                                      cItem.id,
+                                                      grp.id,
+                                                      grp.nome,
+                                                      ing.id,
+                                                      ing.nome,
+                                                      ing.precoAdicional,
+                                                      grp.maximo,
+                                                      1
+                                                    )
+                                                  }
+                                                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-colors ${
+                                                    isMaxGroupReached
+                                                      ? 'bg-stone-50 text-stone-300 border-stone-200 cursor-not-allowed'
+                                                      : 'bg-stone-100 hover:bg-violet-100 text-violet-900 border-stone-200 cursor-pointer'
+                                                  }`}
+                                                >
+                                                  <Plus size={12} /> Adicionar
+                                                </button>
+                                              )}
+                                            </div>
+                                          </div>
+                                        );
+                                      }
 
                                       return (
                                         <button
@@ -1439,9 +1686,130 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
                       <div className="space-y-2">
                         {groupIngs.map((ing) => {
-                          const isSelected = selectedComplements.some(
+                          const ingCount = selectedComplements.filter(
                             (c) => c.grupoId === grp.id && c.ingredienteId === ing.id
-                          );
+                          ).length;
+                          const isSelected = ingCount > 0;
+                          const groupSelectedCount = selectedComplements.filter(
+                            (c) => c.grupoId === grp.id
+                          ).length;
+                          const maxAllowed = grp.maximo || 99;
+                          const isMultiQty = maxAllowed > 1;
+                          const isMaxGroupReached = groupSelectedCount >= maxAllowed;
+
+                          if (isMultiQty) {
+                            return (
+                              <div
+                                key={ing.id}
+                                onClick={() => {
+                                  if (ingCount === 0 && !isMaxGroupReached) {
+                                    handleUpdateComplementQty(
+                                      grp.id,
+                                      grp.nome,
+                                      ing.id,
+                                      ing.nome,
+                                      ing.precoAdicional,
+                                      grp.maximo,
+                                      1
+                                    );
+                                  }
+                                }}
+                                className={`w-full p-3 rounded-lg border text-xs font-medium flex items-center justify-between transition-all ${
+                                  isSelected
+                                    ? 'bg-orange-50/90 text-stone-900 border-[#D94B2B] ring-1 ring-[#D94B2B]/40'
+                                    : 'bg-white text-stone-800 border-stone-200 hover:bg-[#FAF8F5] cursor-pointer'
+                                }`}
+                              >
+                                <div className="flex flex-col text-left">
+                                  <span className="font-semibold text-stone-900">
+                                    {ingCount > 0 && (
+                                      <span className="text-[#D94B2B] font-extrabold mr-1">{ingCount}x</span>
+                                    )}
+                                    {ing.nome}
+                                  </span>
+                                  {ing.precoAdicional > 0 ? (
+                                    <span className="text-[11px] font-bold text-[#D94B2B]">
+                                      + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] text-emerald-700 font-semibold">R$ 0,00</span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                                  {ingCount > 0 ? (
+                                    <div className="flex items-center gap-1.5 bg-white border border-orange-300 rounded-lg px-1 py-0.5 shadow-2xs">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateComplementQty(
+                                            grp.id,
+                                            grp.nome,
+                                            ing.id,
+                                            ing.nome,
+                                            ing.precoAdicional,
+                                            grp.maximo,
+                                            -1
+                                          )
+                                        }
+                                        className="w-7 h-7 rounded-md bg-stone-100 hover:bg-stone-200 text-stone-800 flex items-center justify-center font-bold cursor-pointer"
+                                      >
+                                        <Minus size={13} />
+                                      </button>
+                                      <span className="w-6 text-center font-extrabold text-xs text-stone-900">
+                                        {ingCount}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={isMaxGroupReached}
+                                        onClick={() =>
+                                          handleUpdateComplementQty(
+                                            grp.id,
+                                            grp.nome,
+                                            ing.id,
+                                            ing.nome,
+                                            ing.precoAdicional,
+                                            grp.maximo,
+                                            1
+                                          )
+                                        }
+                                        className={`w-7 h-7 rounded-md flex items-center justify-center font-bold transition-colors ${
+                                          isMaxGroupReached
+                                            ? 'bg-stone-100 text-stone-300 cursor-not-allowed'
+                                            : 'bg-[#D94B2B] hover:bg-[#B83214] text-white cursor-pointer'
+                                        }`}
+                                      >
+                                        <Plus size={13} />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={isMaxGroupReached}
+                                      onClick={() =>
+                                        handleUpdateComplementQty(
+                                          grp.id,
+                                          grp.nome,
+                                          ing.id,
+                                          ing.nome,
+                                          ing.precoAdicional,
+                                          grp.maximo,
+                                          1
+                                        )
+                                      }
+                                      className={`px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 transition-colors ${
+                                        isMaxGroupReached
+                                          ? 'bg-stone-50 text-stone-300 border-stone-200 cursor-not-allowed'
+                                          : 'bg-stone-100 hover:bg-orange-100 text-[#D94B2B] border-stone-200 cursor-pointer'
+                                      }`}
+                                    >
+                                      <Plus size={12} /> Adicionar
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          }
 
                           return (
                             <button
@@ -1535,7 +1903,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-[#FDFCFB] text-stone-900 rounded-2xl max-w-lg w-full p-6 shadow-xl border border-stone-200 relative space-y-6 cursor-default"
+            className="bg-[#FDFCFB] text-stone-900 rounded-2xl max-w-lg w-full p-6 shadow-xl border border-stone-200 relative space-y-5 max-h-[90vh] overflow-y-auto cursor-default"
           >
             <button
               onClick={() => setIsCartOpen(false)}
@@ -1549,7 +1917,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
             </h2>
 
             {/* Item List */}
-            <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+            <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
               {cart.map((item) => (
                 <div key={item.id} className="p-4 bg-white rounded-xl border border-stone-200/90 space-y-2">
                   <div className="flex items-start justify-between gap-2">
@@ -1653,6 +2021,190 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
               ))}
             </div>
 
+            {/* Complementos de Final do Pedido (Exibir na Sacola / Checkout) */}
+            {checkoutComplementGroups.length > 0 && (
+              <div className="space-y-4 pt-3 border-t border-stone-200">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-stone-800 uppercase tracking-wider flex items-center gap-1.5">
+                    <Layers size={14} className="text-[#D94B2B]" /> Adicionais / Opções do Pedido
+                  </span>
+                </div>
+
+                {cartComplementsError && (
+                  <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-bold">
+                    {cartComplementsError}
+                  </div>
+                )}
+
+                {checkoutComplementGroups.map((grp) => {
+                  const groupIngs = ingredients.filter((i) => i.grupoId === grp.id && i.ativo);
+                  const selectedInGroup = cartComplements.filter((c) => c.grupoId === grp.id);
+                  const minReq = grp.minimo && grp.minimo > 0 ? grp.minimo : grp.obrigatorio ? 1 : 0;
+                  const maxAllowed = grp.maximo || 99;
+                  const isMultiQty = maxAllowed > 1;
+                  const isMaxGroupReached = selectedInGroup.length >= maxAllowed;
+
+                  return (
+                    <div
+                      key={grp.id}
+                      className="p-3.5 rounded-xl border border-stone-200 bg-white space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h4 className="font-bold text-xs text-stone-900">{grp.nome}</h4>
+                          <p className="text-[11px] text-stone-500">
+                            {minReq > 0
+                              ? `Escolha de ${minReq} até ${grp.maximo} ${grp.maximo === 1 ? 'opção' : 'opções'}`
+                              : `Opcional • Escolha até ${grp.maximo} ${grp.maximo === 1 ? 'opção' : 'opções'}`}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {selectedInGroup.length > 0 && (
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-orange-100 text-[#D94B2B] border border-orange-300">
+                              {selectedInGroup.length}/{grp.maximo}
+                            </span>
+                          )}
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                              grp.obrigatorio || minReq > 0
+                                ? selectedInGroup.length >= minReq
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                                : 'bg-stone-100 text-stone-600'
+                            }`}
+                          >
+                            {grp.obrigatorio || minReq > 0
+                              ? selectedInGroup.length >= minReq
+                                ? 'Concluído'
+                                : 'Obrigatório'
+                              : 'Opcional'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {groupIngs.map((ing) => {
+                          const ingCount = selectedInGroup.filter((c) => c.ingredienteId === ing.id).length;
+                          const isSelected = ingCount > 0;
+
+                          if (isMultiQty) {
+                            return (
+                              <div
+                                key={ing.id}
+                                onClick={() => {
+                                  if (ingCount === 0 && !isMaxGroupReached) {
+                                    handleUpdateCartComplementQuantity(grp, ing, 1);
+                                  }
+                                }}
+                                className={`w-full p-2.5 rounded-xl border text-left transition-all flex items-center justify-between ${
+                                  isSelected
+                                    ? 'border-[#D94B2B] bg-orange-50/80 text-stone-900 ring-1 ring-[#D94B2B]/40'
+                                    : 'border-stone-200 bg-stone-50/70 hover:bg-stone-100 text-stone-800 cursor-pointer'
+                                }`}
+                              >
+                                <div className="flex flex-col">
+                                  <span className="text-xs font-semibold text-stone-900">
+                                    {ingCount > 0 && (
+                                      <span className="text-[#D94B2B] font-extrabold mr-1">{ingCount}x</span>
+                                    )}
+                                    {ing.nome}
+                                  </span>
+                                  {ing.precoAdicional > 0 ? (
+                                    <span className="text-[11px] font-bold text-[#D94B2B]">
+                                      + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')} cada
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-semibold text-emerald-700">Grátis</span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                                  {ingCount > 0 ? (
+                                    <div className="flex items-center gap-1.5 bg-white border border-orange-300 rounded-lg px-1 py-0.5 shadow-2xs">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdateCartComplementQuantity(grp, ing, -1)}
+                                        className="w-7 h-7 rounded-md bg-stone-100 hover:bg-stone-200 text-stone-800 flex items-center justify-center font-bold cursor-pointer"
+                                      >
+                                        <Minus size={13} />
+                                      </button>
+                                      <span className="w-6 text-center font-extrabold text-xs text-stone-900">
+                                        {ingCount}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={isMaxGroupReached}
+                                        onClick={() => handleUpdateCartComplementQuantity(grp, ing, 1)}
+                                        className={`w-7 h-7 rounded-md flex items-center justify-center font-bold transition-colors ${
+                                          isMaxGroupReached
+                                            ? 'bg-stone-100 text-stone-300 cursor-not-allowed'
+                                            : 'bg-[#D94B2B] hover:bg-[#B83214] text-white cursor-pointer'
+                                        }`}
+                                      >
+                                        <Plus size={13} />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={isMaxGroupReached}
+                                      onClick={() => handleUpdateCartComplementQuantity(grp, ing, 1)}
+                                      className={`px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1 transition-colors ${
+                                        isMaxGroupReached
+                                          ? 'bg-stone-50 text-stone-300 border-stone-200 cursor-not-allowed'
+                                          : 'bg-white hover:bg-orange-100 text-[#D94B2B] border-stone-200 cursor-pointer shadow-2xs'
+                                      }`}
+                                    >
+                                      <Plus size={12} /> Adicionar
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          return (
+                            <button
+                              key={ing.id}
+                              type="button"
+                              onClick={() => handleToggleCartComplement(grp, ing)}
+                              className={`w-full p-2.5 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer ${
+                                isSelected
+                                  ? 'border-[#D94B2B] bg-orange-50/80 text-stone-900'
+                                  : 'border-stone-200 bg-stone-50/70 hover:bg-stone-100 text-stone-800'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <div
+                                  className={`w-4 h-4 rounded flex items-center justify-center border ${
+                                    isSelected
+                                      ? 'bg-[#D94B2B] border-[#D94B2B] text-white'
+                                      : 'border-stone-300 bg-white'
+                                  }`}
+                                >
+                                  {isSelected && <Check size={11} strokeWidth={3} />}
+                                </div>
+                                <span className="text-xs font-medium">{ing.nome}</span>
+                              </div>
+                              {ing.precoAdicional > 0 ? (
+                                <span className="text-xs font-semibold text-[#D94B2B]">
+                                  + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                                  Grátis
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             {/* Total Footer */}
             <div className="border-t border-stone-200 pt-4 flex items-center justify-between">
               <span className="font-semibold text-xs text-stone-500 uppercase tracking-widest">Total do Pedido</span>
@@ -1663,10 +2215,21 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
             <button
               onClick={() => {
+                setCartComplementsError(null);
+                for (const grp of checkoutComplementGroups) {
+                  if (grp.obrigatorio || (grp.minimo && grp.minimo > 0)) {
+                    const minReq = grp.minimo && grp.minimo > 0 ? grp.minimo : 1;
+                    const count = cartComplements.filter((c) => c.grupoId === grp.id).length;
+                    if (count < minReq) {
+                      setCartComplementsError(`Por favor, responda a opção obrigatória: "${grp.nome}".`);
+                      return;
+                    }
+                  }
+                }
                 setActiveInput('name');
                 setCheckoutStep('data');
               }}
-              className="w-full py-3.5 rounded-xl bg-[#D94B2B] hover:bg-[#B83214] text-white font-semibold text-sm shadow-sm transition-all uppercase tracking-wider"
+              className="w-full py-3.5 rounded-xl bg-[#D94B2B] hover:bg-[#B83214] text-white font-semibold text-sm shadow-sm transition-all uppercase tracking-wider cursor-pointer"
             >
               Avançar para Identificação
             </button>
