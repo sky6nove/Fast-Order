@@ -13,6 +13,7 @@ import { CozinhaView } from './components/CozinhaView';
 import { CallPanelView } from './components/CallPanelView';
 import { DeliveryView } from './components/DeliveryView';
 import { PdvPanelView } from './components/PdvPanelView';
+import { MobilePdvPanelView } from './components/MobilePdvPanelView';
 import { EntregadoresView } from './components/EntregadoresView';
 import { EntregadorPortalView } from './components/EntregadorPortalView';
 import { DeliveryRaiosView } from './components/DeliveryRaiosView';
@@ -98,6 +99,27 @@ const InvalidOperationalTokenView: React.FC<{
 const MainAppContent: React.FC = () => {
   const { currentUser, activeTab, setActiveTab, hasPermission, settings, tenantBlocked, tenantInfo, isSuperAdmin, activeTenantSlug } = useStore();
   const [forceAdminLoginMode, setForceAdminLoginMode] = useState(false);
+  const [currentUrlLocation, setCurrentUrlLocation] = useState(() => ({
+    hash: typeof window !== 'undefined' ? window.location.hash : '',
+    pathname: typeof window !== 'undefined' ? window.location.pathname : '',
+    search: typeof window !== 'undefined' ? window.location.search : '',
+  }));
+
+  useEffect(() => {
+    const handleUrlChange = () => {
+      setCurrentUrlLocation({
+        hash: window.location.hash,
+        pathname: window.location.pathname,
+        search: window.location.search,
+      });
+    };
+    window.addEventListener('hashchange', handleUrlChange);
+    window.addEventListener('popstate', handleUrlChange);
+    return () => {
+      window.removeEventListener('hashchange', handleUrlChange);
+      window.removeEventListener('popstate', handleUrlChange);
+    };
+  }, []);
   const [blockedPixData, setBlockedPixData] = useState<{
     qrCode: string;
     qrCodeBase64: string;
@@ -250,9 +272,9 @@ const MainAppContent: React.FC = () => {
   // 0. Check if customer tracking token is present in URL
   const customerTrackingToken = (() => {
     if (typeof window === 'undefined') return null;
-    const hash = window.location.hash;
-    const search = window.location.search;
-    const pathname = window.location.pathname;
+    const hash = currentUrlLocation.hash || window.location.hash || '';
+    const search = currentUrlLocation.search || window.location.search || '';
+    const pathname = currentUrlLocation.pathname || window.location.pathname || '';
 
     if (hash.includes('acompanhar/')) {
       const parts = hash.split('acompanhar/');
@@ -348,6 +370,11 @@ const MainAppContent: React.FC = () => {
   if (activeTab === 'pdv') {
     if (!hasPermission('pdv')) return <AccessDeniedView onBack={handleBackToAdmin} />;
     return <PdvPanelView onBackToAdmin={handleBackToAdmin} />;
+  }
+
+  if (activeTab === 'pdv-mobile') {
+    if (!hasPermission('pdv')) return <AccessDeniedView onBack={handleBackToAdmin} />;
+    return <MobilePdvPanelView onBackToAdmin={handleBackToAdmin} />;
   }
 
   // 4. Admin Portal Layout with Sidebar

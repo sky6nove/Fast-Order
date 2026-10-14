@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Order, OrderStatus, StoreSettings } from '../types';
+import { Order, OrderStatus, StoreSettings, PaymentMethod } from '../types';
 import {
   isScheduledOrderDueForPrep,
   getOrderDelayMinutes,
@@ -315,7 +315,7 @@ export const OrdersView: React.FC = () => {
 
   // Delivery Finish & Payment Modal State
   const [deliveryModalOrder, setDeliveryModalOrder] = useState<Order | null>(null);
-  const [delivPaymentMethod, setDelivPaymentMethod] = useState<'PIX' | 'Dinheiro' | 'Credito' | 'Debito'>('PIX');
+  const [delivPaymentMethod, setDelivPaymentMethod] = useState<PaymentMethod>('PIX');
   const [delivPaymentDetail, setDelivPaymentDetail] = useState('');
   const [delivTrocoPara, setDelivTrocoPara] = useState('');
   const [delivConfirmPaid, setDelivConfirmPaid] = useState(true);
@@ -367,7 +367,7 @@ export const OrdersView: React.FC = () => {
 
   // Edit Payment Method State
   const [isEditingPayment, setIsEditingPayment] = useState(false);
-  const [editMethod, setEditMethod] = useState<'PIX' | 'Dinheiro' | 'Credito' | 'Debito'>('PIX');
+  const [editMethod, setEditMethod] = useState<PaymentMethod>('PIX');
   const [editDetail, setEditDetail] = useState('');
   const [editTroco, setEditTroco] = useState('');
   const [editIsPaid, setEditIsPaid] = useState(false);

@@ -686,16 +686,16 @@ export const ComboBuilderView: React.FC = () => {
 
   const currentPreviewGroup = activePreviewGroups[previewStepIndex] || null;
 
-  const getStepSelectedTotal = (groupId: string) => {
-    const map = previewSelections[groupId] || {};
-    return Object.values(map).reduce((sum, qty) => sum + qty, 0);
+  const getStepSelectedTotal = (groupId: string): number => {
+    const map = (previewSelections[groupId] || {}) as Record<string, number>;
+    return Object.values(map).reduce((sum: number, qty: any): number => sum + Number(qty || 0), 0);
   };
 
   const handleChangePreviewQty = (group: ComboChoiceGroup, option: ComboChoiceOption, delta: number) => {
     setPreviewSelections((prev) => {
-      const groupMap = { ...(prev[group.id] || {}) };
-      const currentQty = groupMap[option.id] || 0;
-      const totalInGroup = Object.values(groupMap).reduce((a, b) => a + b, 0);
+      const groupMap = { ...((prev[group.id] || {}) as Record<string, number>) };
+      const currentQty = Number(groupMap[option.id] || 0);
+      const totalInGroup: number = Object.values(groupMap).reduce((a: number, b: any): number => a + Number(b || 0), 0);
 
       if (delta > 0) {
         if (group.maximo === 1 && totalInGroup >= 1) {

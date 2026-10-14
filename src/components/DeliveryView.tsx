@@ -5,7 +5,7 @@ import { getAvailableProductsForCurrentShift, getAvailableScheduleSlots } from '
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { parseAddressString, formatDeliveryAddress, extractValidCep, normalizeAddressForDistance, getDeliveryRadiusInfo, getGoogleMapsUrl, extractStoreCityAndState } from '../utils/addressUtils';
 import { formatProductDisplayPrice, getProductChannelPrice, isProductActiveInChannel, getComboOriginalSumPrice } from '../utils/productPriceUtils';
-import { formatOrderNumber } from '../utils/orderUtils';
+import { formatOrderNumber, getOrderTimestamp } from '../utils/orderUtils';
 import { getTenantStorageKey } from '../utils/tenantClient';
 import { ComboChoicesStepper } from './ComboChoicesStepper';
 import {
@@ -39,7 +39,6 @@ import {
   Info,
   Phone,
   Truck,
-  Map,
   Home,
   Compass,
   XCircle,
@@ -263,7 +262,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   // Computed: check if the created order is paid in StoreContext or via Mercado Pago
   const currentOrderInStore = useMemo(() => {
     if (!createdOrder) return null;
-    return orders.find((o) => o.id === createdOrder.id) || null;
+    return (orders || []).find((o) => o && o.id === createdOrder.id) || null;
   }, [createdOrder, orders]);
 
   // Also detect any recent active order for this customer's WhatsApp (or currentOrderInStore)
@@ -274,16 +273,16 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     if (cleanWa.length >= 10) {
       const recentMatches = (orders || [])
         .filter((o) => {
-          if (!o.whatsapp) return false;
+          if (!o || !o.whatsapp) return false;
           if (o.status === 'Cancelado' || o.status === 'Entregue') return false;
           const cleanO = o.whatsapp.replace(/\D/g, '');
           const phoneMatch = cleanO === cleanWa || (cleanO.length >= 10 && cleanWa.endsWith(cleanO.slice(-10)));
           if (!phoneMatch) return false;
-          const createdMs = Number(o.criadoEmTimestamp || 0);
+          const createdMs = getOrderTimestamp(o);
           if (createdMs && Date.now() - createdMs > 12 * 60 * 60 * 1000) return false;
           return true;
         })
-        .sort((a, b) => Number(b.criadoEmTimestamp || 0) - Number(a.criadoEmTimestamp || 0));
+        .sort((a, b) => getOrderTimestamp(b) - getOrderTimestamp(a));
       if (recentMatches.length > 0) {
         return recentMatches[0];
       }
@@ -291,17 +290,21 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     return null;
   }, [currentOrderInStore, createdOrder, customerWhatsapp, orders]);
 
+  const activeDisplayOrder = useMemo(() => {
+    return createdOrder || currentOrderInStore || activeCustomerOrder || savedActiveOrderSession?.order || null;
+  }, [createdOrder, currentOrderInStore, activeCustomerOrder, savedActiveOrderSession]);
+
   const isOrderPaid = useMemo(() => {
     if (pixStatus === 'approved') return true;
-    const target = currentOrderInStore || createdOrder;
+    const target = activeDisplayOrder;
     if (target) {
       return target.status === 'Pago' && !target.pagamentoPendente;
     }
     return false;
-  }, [pixStatus, currentOrderInStore, createdOrder]);
+  }, [pixStatus, activeDisplayOrder]);
 
   const isOrderCancelled = useMemo(() => {
-    const target = currentOrderInStore || createdOrder;
+    const target = activeDisplayOrder;
     if (target) {
       return (
         target.status === 'Cancelado' ||
@@ -310,10 +313,10 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       );
     }
     return false;
-  }, [currentOrderInStore, createdOrder]);
+  }, [activeDisplayOrder]);
 
   const isCurrentOrderAwaitingPix = useMemo(() => {
-    const target = currentOrderInStore || createdOrder;
+    const target = activeDisplayOrder;
     if (!target || isOrderPaid || isOrderCancelled) return false;
     return (
       target.status === 'Aguardando Pagamento' ||
@@ -321,7 +324,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       paymentMethod === 'PixTransferencia' ||
       target.metodoPagamento === 'PIX'
     );
-  }, [currentOrderInStore, createdOrder, isOrderPaid, isOrderCancelled, paymentMethod]);
+  }, [activeDisplayOrder, isOrderPaid, isOrderCancelled, paymentMethod]);
 
   // Persist active order & PIX QR code in localStorage so page reload or app switching to Bank App never loses state
   useEffect(() => {
@@ -955,7 +958,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   }, [complementGroups]);
 
   // Calculate Delivery Fee and Subtotals
-  const deliveryFee = orderType === 'delivery' && !radiusInfo.isOutOfZone ? radiusInfo.fee : 0;
+  const deliveryFee = Number(orderType === 'delivery' && !radiusInfo.isOutOfZone ? (radiusInfo?.fee ?? 0) : 0) || 0;
   
   const cartItemsSubtotal = cart.reduce((acc, item) => {
     const complementSum = (item.complementosSelecionados || []).reduce(
@@ -973,8 +976,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     (sum, c) => sum + Number(c?.preco || 0),
     0
   );
-  const cartSubtotal = cartItemsSubtotal + cartComplementsTotal;
-  const cartTotal = cartSubtotal + deliveryFee;
+  const cartSubtotal = Number(cartItemsSubtotal + cartComplementsTotal) || 0;
+  const cartTotal = Number(cartSubtotal + deliveryFee) || 0;
 
   const handleOpenCart = () => {
     setCheckoutError(null);
@@ -1331,7 +1334,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         if (activeOpts.length === 0) continue;
 
         const grpMap = comboChoiceSelections[grp.id] || {};
-        const selectedCount = Object.values(grpMap).reduce((a, b) => a + b, 0);
+        const selectedCount = Object.values(grpMap).reduce((a: number, b: any) => a + Number(b || 0), 0);
         const minReq = grp.obrigatorio ? Math.max(1, grp.minimo || 1) : (grp.minimo || 0);
 
         if (selectedCount < minReq) {
@@ -1608,7 +1611,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
           } : prev));
 
           if (orderId) {
-            const found = orders.find((o) => o.id === orderId);
+            const found = (orders || []).find((o) => o && o.id === orderId);
             if (found) {
               const updatedOrder = {
                 ...found,
@@ -1632,7 +1635,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     }
 
     // Fallback Simulated PIX
-    const mockPix = `00020126580014BR.GOV.BCB.PIX0136fastorder-delivery-${Date.now()}520400005303986540${amount
+    const safeAmount = Number(amount) || 0;
+    const mockPix = `00020126580014BR.GOV.BCB.PIX0136fastorder-delivery-${Date.now()}520400005303986540${safeAmount
       .toFixed(2)
       .replace('.', '')}5802BR5915${(settings.nomeLoja || 'FastOrder').slice(0, 15)}6009SAO PAULO62070503***6304`;
     setPixCopyPaste(mockPix);
@@ -1646,7 +1650,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     }
 
     // If order was already marked as paid in store (e.g. by cashier in PDV or webhook)
-    const cur = orders.find((o) => o.id === createdOrder.id);
+    const cur = (orders || []).find((o) => o && o.id === createdOrder.id);
     if (cur && cur.status === 'Pago' && !cur.pagamentoPendente) {
       if (pixStatus !== 'approved') {
         setPixStatus('approved');
@@ -1656,7 +1660,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     }
 
     const token = settings.mercadoPagoToken?.trim();
-    if (!token || !pixPaymentId || pixPaymentId.startsWith('pix-') || pixStatus === 'approved') {
+    if (!token || !pixPaymentId || String(pixPaymentId).startsWith('pix-') || pixStatus === 'approved') {
       return;
     }
 
@@ -2024,18 +2028,20 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
               cidade: finalCidade || undefined,
               cep: finalCep || undefined,
               complemento: finalComplemento || (noComplemento ? 'Sem complemento' : undefined),
-              taxaEntrega: deliveryFee,
+              taxaEntrega: Number(deliveryFee) || 0,
             }
           : undefined,
       trocoPara: paymentMethod === 'Dinheiro' && trocoPara ? trocoPara : undefined,
     };
+
+    const finalCartTotal = Number(cartTotal) || 0;
 
     try {
       const newOrder = createOrder(
         customerName,
         customerWhatsapp,
         cart,
-        cartTotal,
+        finalCartTotal,
         paymentMethodCode,
         orderOptions
       );
@@ -2045,7 +2051,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       setShowInlineChangePayment(false);
 
       if (paymentMethod === 'PIX') {
-        generatePixPayment(cartTotal, newOrder.senha, newOrder.id);
+        generatePixPayment(finalCartTotal, newOrder.senha, newOrder.id);
       }
 
       setCheckoutStep('success');
@@ -2069,11 +2075,12 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   const [gpsLocationUrl, setGpsLocationUrl] = useState<string>('');
 
   const handleSendGpsLocation = () => {
-    if (!createdOrder) return;
+    const targetOrder = createdOrder || activeDisplayOrder;
+    if (!targetOrder) return;
     setGpsLoading(true);
 
-    const fullAddr = createdOrder.enderecoEntrega
-      ? formatDeliveryAddress(createdOrder.enderecoEntrega, settings.enderecoLoja, {
+    const fullAddr = targetOrder.enderecoEntrega
+      ? formatDeliveryAddress(targetOrder.enderecoEntrega, settings.enderecoLoja, {
           includeCity: true,
           includeCep: true,
           includeComplement: true,
@@ -2081,7 +2088,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         })
       : '';
 
-    const mapsUrl = getGoogleMapsUrl(createdOrder.enderecoEntrega, settings.enderecoLoja);
+    const mapsUrl = getGoogleMapsUrl(targetOrder.enderecoEntrega, settings.enderecoLoja);
     setGpsLocationUrl(mapsUrl);
 
     if ('geolocation' in navigator) {
@@ -2092,8 +2099,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
           const liveCoordsUrl = `https://www.google.com/maps?q=${latitude},${longitude}`;
           setGpsLocationUrl(liveCoordsUrl);
 
-          let msg = `📍 *LOCALIZAÇÃO GPS PARA ENTREGA (Pedido ${formatOrderNumber(createdOrder.senha)})*\n\n`;
-          msg += `*Cliente:* ${createdOrder.cliente}\n`;
+          let msg = `📍 *LOCALIZAÇÃO GPS PARA ENTREGA (Pedido ${formatOrderNumber(targetOrder.senha)})*\n\n`;
+          msg += `*Cliente:* ${targetOrder.cliente}\n`;
           msg += `*Link Google Maps:* ${liveCoordsUrl}\n`;
           if (fullAddr) msg += `*Endereço:* ${fullAddr}\n`;
 
@@ -2104,8 +2111,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
           setGpsLoading(false);
           console.warn('Geolocation error / permission denied:', error);
 
-          let msg = `📍 *LOCALIZAÇÃO DE ENTREGA (Pedido ${formatOrderNumber(createdOrder.senha)})*\n\n`;
-          msg += `*Cliente:* ${createdOrder.cliente}\n`;
+          let msg = `📍 *LOCALIZAÇÃO DE ENTREGA (Pedido ${formatOrderNumber(targetOrder.senha)})*\n\n`;
+          msg += `*Cliente:* ${targetOrder.cliente}\n`;
           msg += `*Link Google Maps:* ${mapsUrl}\n`;
           if (fullAddr) msg += `*Endereço:* ${fullAddr}\n`;
 
@@ -2117,8 +2124,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     } else {
       setGpsLoading(false);
 
-      let msg = `📍 *LOCALIZAÇÃO DE ENTREGA (Pedido ${formatOrderNumber(createdOrder.senha)})*\n\n`;
-      msg += `*Cliente:* ${createdOrder.cliente}\n`;
+      let msg = `📍 *LOCALIZAÇÃO DE ENTREGA (Pedido ${formatOrderNumber(targetOrder.senha)})*\n\n`;
+      msg += `*Cliente:* ${targetOrder.cliente}\n`;
       msg += `*Link Google Maps:* ${mapsUrl}\n`;
       if (fullAddr) msg += `*Endereço:* ${fullAddr}\n`;
 
@@ -2170,25 +2177,25 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   };
 
   const handleSendWhatsAppConfirmation = () => {
-    if (!createdOrder) return;
-    const itemsText = createdOrder.itens
-      .map((it) => `• ${it.quantidade}x ${it.nomeProduto} (R$ ${it.precoUnitario.toFixed(2)})`)
+    const targetOrder = createdOrder || activeDisplayOrder;
+    if (!targetOrder) return;
+    const itemsText = (targetOrder.itens || [])
+      .map((it) => `• ${it.quantidade}x ${it.nomeProduto} (R$ ${Number(it.precoUnitario || 0).toFixed(2).replace('.', ',')})`)
       .join('\n');
 
     let complementsBagText = '';
-    if (createdOrder.complementosPedido && createdOrder.complementosPedido.length > 0) {
-      const groupedMap = new Map<string, { nome: string; preco: number; count: number }>();
-      for (const c of createdOrder.complementosPedido) {
+    if (targetOrder.complementosPedido && targetOrder.complementosPedido.length > 0) {
+      const groupedMap: Record<string, { nome: string; preco: number; count: number }> = {};
+      for (const c of targetOrder.complementosPedido) {
         const key = `${c.grupoId || ''}-${c.ingredienteId || c.ingredienteNome}`;
-        const existing = groupedMap.get(key);
-        if (existing) {
-          existing.count += 1;
+        if (groupedMap[key]) {
+          groupedMap[key].count += 1;
         } else {
-          groupedMap.set(key, { nome: c.ingredienteNome, preco: Number(c.preco || 0), count: 1 });
+          groupedMap[key] = { nome: c.ingredienteNome, preco: Number(c.preco || 0), count: 1 };
         }
       }
       complementsBagText = `\n*Adicionais da Sacola / Pedido:*\n` +
-        Array.from(groupedMap.values())
+        Object.values(groupedMap)
           .map((g) => {
             const totalPreco = g.preco * g.count;
             return `• ${g.count > 1 ? `${g.count}x ` : ''}${g.nome}${totalPreco > 0 ? ` (+R$ ${totalPreco.toFixed(2).replace('.', ',')})` : ' (+R$ 0,00)'}`;
@@ -2196,29 +2203,29 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
           .join('\n') + `\n`;
     }
 
-    let msg = `*🛍️ NOVO PEDIDO DELIVERY ${formatOrderNumber(createdOrder.senha)}*\n\n`;
-    msg += `*Cliente:* ${createdOrder.cliente}\n`;
-    msg += `*Telefone:* ${createdOrder.whatsapp}\n`;
-    msg += `*Tipo:* ${createdOrder.tipoPedido === 'delivery' ? 'Entrega em Casa' : 'Retirada na Loja'}\n`;
+    let msg = `*🛍️ NOVO PEDIDO DELIVERY ${formatOrderNumber(targetOrder.senha)}*\n\n`;
+    msg += `*Cliente:* ${targetOrder.cliente}\n`;
+    msg += `*Telefone:* ${targetOrder.whatsapp}\n`;
+    msg += `*Tipo:* ${targetOrder.tipoPedido === 'delivery' ? 'Entrega em Casa' : 'Retirada na Loja'}\n`;
 
-    if (createdOrder.enderecoEntrega) {
-      msg += `*Endereço:* ${createdOrder.enderecoEntrega.rua}, ${createdOrder.enderecoEntrega.numero} - ${createdOrder.enderecoEntrega.bairro}`;
-      if (createdOrder.enderecoEntrega.cidade) msg += `, ${createdOrder.enderecoEntrega.cidade}`;
-      if (createdOrder.enderecoEntrega.cep) msg += ` (CEP: ${createdOrder.enderecoEntrega.cep})`;
-      if (createdOrder.enderecoEntrega.complemento) msg += ` (${createdOrder.enderecoEntrega.complemento})`;
-      msg += `\n*Taxa de Entrega:* R$ ${createdOrder.enderecoEntrega.taxaEntrega.toFixed(2)}\n`;
+    if (targetOrder.enderecoEntrega) {
+      msg += `*Endereço:* ${targetOrder.enderecoEntrega.rua}, ${targetOrder.enderecoEntrega.numero} - ${targetOrder.enderecoEntrega.bairro}`;
+      if (targetOrder.enderecoEntrega.cidade) msg += `, ${targetOrder.enderecoEntrega.cidade}`;
+      if (targetOrder.enderecoEntrega.cep) msg += ` (CEP: ${targetOrder.enderecoEntrega.cep})`;
+      if (targetOrder.enderecoEntrega.complemento) msg += ` (${targetOrder.enderecoEntrega.complemento})`;
+      msg += `\n*Taxa de Entrega:* R$ ${Number(targetOrder.enderecoEntrega.taxaEntrega || 0).toFixed(2).replace('.', ',')}\n`;
     }
 
     msg += `\n*Itens:*\n${itemsText}\n`;
     if (complementsBagText) msg += complementsBagText;
 
     if (isOrderPaid) {
-      msg += `\n*Pagamento:* ${createdOrder.formaPagamentoDetalhe || 'PIX'} (Confirmado ✅)\n`;
+      msg += `\n*Pagamento:* ${targetOrder.formaPagamentoDetalhe || 'PIX'} (Confirmado ✅)\n`;
       msg += `*Status:* ✅ PAGO E CONFIRMADO\n`;
-    } else if (paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência') {
-      const pixChave = createdOrder.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || '';
-      const pixNome = createdOrder.pixTransferenciaInfo?.nome || settings.pixTransferenciaNome || '';
-      const pixBanco = createdOrder.pixTransferenciaInfo?.banco || settings.pixTransferenciaBanco || '';
+    } else if (paymentMethod === 'PixTransferencia' || targetOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência') {
+      const pixChave = targetOrder.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || '';
+      const pixNome = targetOrder.pixTransferenciaInfo?.nome || settings.pixTransferenciaNome || '';
+      const pixBanco = targetOrder.pixTransferenciaInfo?.banco || settings.pixTransferenciaBanco || '';
 
       msg += `\n*Pagamento:* Pagamento PIX Transferência (Aguardando Transferência ⏳)\n`;
       msg += `*Status:* ⏳ AGUARDANDO TRANSFERÊNCIA PIX\n`;
@@ -2231,15 +2238,15 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       msg += `*Status:* ⏳ AGUARDANDO PAGAMENTO DO PIX\n`;
       msg += `⚠️ *Aviso:* O pedido entrará em produção na cozinha assim que o pagamento via PIX for confirmado.\n`;
     } else {
-      msg += `\n*Pagamento:* ${createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento}\n`;
-      msg += `*Status:* A pagar na ${createdOrder.tipoPedido === 'delivery' ? 'entrega' : 'retirada'}\n`;
+      msg += `\n*Pagamento:* ${targetOrder.formaPagamentoDetalhe || targetOrder.metodoPagamento}\n`;
+      msg += `*Status:* A pagar na ${targetOrder.tipoPedido === 'delivery' ? 'entrega' : 'retirada'}\n`;
     }
 
-    msg += `*TOTAL:* R$ ${createdOrder.total.toFixed(2).replace('.', ',')}\n\n`;
+    msg += `*TOTAL:* R$ ${Number(targetOrder.total || 0).toFixed(2).replace('.', ',')}\n\n`;
 
-    const trackingUrl = createdOrder.trackingToken
-      ? `${window.location.origin}/#acompanhar/${createdOrder.trackingToken}`
-      : `${window.location.origin}/#acompanhar/${createdOrder.id}`;
+    const trackingUrl = targetOrder.trackingToken
+      ? `${window.location.origin}/#acompanhar/${targetOrder.trackingToken}`
+      : `${window.location.origin}/#acompanhar/${targetOrder.id}`;
     msg += `📍 *Link de Acompanhamento em Tempo Real:*\n${trackingUrl}\n\n`;
 
     if (isOrderPaid) {
@@ -2260,6 +2267,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       : `https://wa.me/?text=${encoded}`;
     window.open(targetUrl, '_blank');
   };
+
+  const displayOrder = createdOrder || currentOrderInStore || activeCustomerOrder;
 
   return (
     <div className="w-full min-h-full bg-[#F8F7F5] text-stone-900 pb-28 flex flex-col">
@@ -2389,7 +2398,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       </span>
                       <span className="text-sm font-serif font-extrabold text-stone-900">
                         Pedido {formatOrderNumber(activeCustomerOrder.senha)} • R${' '}
-                        {activeCustomerOrder.total.toFixed(2).replace('.', ',')}
+                        {Number(activeCustomerOrder?.total || 0).toFixed(2).replace('.', ',')}
                       </span>
                     </div>
                     {activeCustomerOrder.status === 'Aguardando Pagamento' ? (
@@ -3618,7 +3627,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                   {checkoutStep === 'review' && 'Resumo do Pedido'}
                   {checkoutStep === 'success' &&
                     (isCurrentOrderAwaitingPix
-                      ? `Finalize o PIX • Pedido ${createdOrder ? formatOrderNumber(createdOrder.senha) : ''}`
+                      ? `Finalize o PIX • Pedido ${activeDisplayOrder ? formatOrderNumber(activeDisplayOrder.senha) : ''}`
                       : 'Pedido Concluído!')}
                 </h3>
               </div>
@@ -3669,7 +3678,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       <div>
                         <p className="font-extrabold text-amber-950">
                           Você já possui o Pedido {formatOrderNumber(activeCustomerOrder.senha)} (R${' '}
-                          {activeCustomerOrder.total.toFixed(2).replace('.', ',')}) aguardando pagamento PIX!
+                          {Number(activeCustomerOrder?.total || 0).toFixed(2).replace('.', ',')}) aguardando pagamento PIX!
                         </p>
                         <p className="text-[11px] text-stone-700 mt-0.5 leading-relaxed">
                           Se você saiu da tela do QR Code sem querer, não precisa pedir de novo. Retome o pagamento do pedido anterior abaixo:
@@ -4617,7 +4626,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                                       <span>Confirmar Endereço no Mini Mapa</span>
                                     </span>
                                     <span className="flex items-center gap-1 text-[11px] text-amber-900 font-extrabold bg-amber-100 px-2.5 py-1 rounded-lg border border-amber-300 shadow-2xs">
-                                      <Map size={13} className="text-amber-700" />
+                                      <Compass size={13} className="text-amber-700" />
                                       <span>{isMiniMapOpen ? 'Ocultar Mapa' : 'Descolapsar Mapa'}</span>
                                       {isMiniMapOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                                     </span>
@@ -4916,7 +4925,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           {radiusInfo.hasAddressInput && !radiusInfo.isOutOfZone && (
                             <div className="text-[10px] font-semibold text-emerald-900 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 flex justify-between items-center mt-1">
                               <span>Tempo Estimado: <strong>~{radiusInfo.tempoMin} min</strong></span>
-                              <span>Taxa de Entrega: <strong>R$ {radiusInfo.fee.toFixed(2).replace('.', ',')}</strong></span>
+                              <span>Taxa de Entrega: <strong>R$ {Number(radiusInfo.fee || 0).toFixed(2).replace('.', ',')}</strong></span>
                             </div>
                           )}
                         </div>
@@ -5004,17 +5013,16 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           </span>
                           <div className="space-y-1 pl-1">
                             {(() => {
-                              const grouped = new Map<string, { nome: string; preco: number; count: number }>();
+                              const grouped: Record<string, { nome: string; preco: number; count: number }> = {};
                               for (const comp of cartComplements) {
                                 const key = `${comp.grupoId || ''}-${comp.ingredienteId || comp.ingredienteNome}`;
-                                const ex = grouped.get(key);
-                                if (ex) {
-                                  ex.count += 1;
+                                if (grouped[key]) {
+                                  grouped[key].count += 1;
                                 } else {
-                                  grouped.set(key, { nome: comp.ingredienteNome, preco: Number(comp.preco || 0), count: 1 });
+                                  grouped[key] = { nome: comp.ingredienteNome, preco: Number(comp.preco || 0), count: 1 };
                                 }
                               }
-                              return Array.from(grouped.values()).map((g, cIdx) => {
+                              return Object.values(grouped).map((g, cIdx) => {
                                 const totalPreco = g.preco * g.count;
                                 return (
                                   <div key={cIdx} className="flex justify-between text-stone-700 text-[11px]">
@@ -5040,18 +5048,18 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       {cartComplementsTotal > 0 && (
                         <div className="flex justify-between text-amber-300 font-medium">
                           <span>Adicionais da Sacola:</span>
-                          <span>+ R$ {cartComplementsTotal.toFixed(2).replace('.', ',')}</span>
+                          <span>+ R$ {Number(cartComplementsTotal || 0).toFixed(2).replace('.', ',')}</span>
                         </div>
                       )}
                       {orderType === 'delivery' && (
                         <div className="flex justify-between text-stone-300">
                           <span>Taxa de Entrega:</span>
-                          <span>{isFeeCalculated ? `R$ ${deliveryFee.toFixed(2).replace('.', ',')}` : 'A calcular'}</span>
+                          <span>{isFeeCalculated ? `R$ ${Number(deliveryFee || 0).toFixed(2).replace('.', ',')}` : 'A calcular'}</span>
                         </div>
                       )}
                       <div className="flex justify-between pt-1.5 border-t border-stone-800 text-sm font-extrabold text-amber-400">
                         <span>Total a Pagar:</span>
-                        <span>R$ {(isFeeCalculated || orderType === 'retirada' ? cartTotal : cartSubtotal).toFixed(2).replace('.', ',')}</span>
+                        <span>R$ {Number(isFeeCalculated || orderType === 'retirada' ? cartTotal : cartSubtotal || 0).toFixed(2).replace('.', ',')}</span>
                       </div>
                     </div>
 
@@ -5068,7 +5076,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                               </h4>
                               <p className="text-stone-700 leading-relaxed">
                                 Você já enviou o <strong>Pedido {formatOrderNumber(activeCustomerOrder.senha)}</strong> (R${' '}
-                                {activeCustomerOrder.total.toFixed(2).replace('.', ',')}) que está aguardando pagamento PIX no caixa da loja. Como deseja prosseguir?
+                                {Number(activeCustomerOrder?.total || 0).toFixed(2).replace('.', ',')}) que está aguardando pagamento PIX no caixa da loja. Como deseja prosseguir?
                               </p>
                             </div>
                           </div>
@@ -5109,27 +5117,62 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
               )}
 
               {/* Step 5: Success / Confirmation */}
-              {checkoutStep === 'success' && createdOrder && (
-                <div className="text-center py-4 space-y-5">
-                  {/* Back Button / Exit Guard Prompt when PIX is still pending */}
-                  {showBackExitPrompt && isCurrentOrderAwaitingPix && (
-                    <div
-                      id="pix-back-exit-guard-box"
-                      className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-500 text-left space-y-3 shadow-md animate-bounce-short"
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <div className="w-9 h-9 rounded-xl bg-amber-500 text-stone-950 flex items-center justify-center shrink-0 mt-0.5 font-bold">
-                          <AlertTriangle size={20} />
-                        </div>
-                        <div className="space-y-1 text-xs">
-                          <h4 className="font-extrabold text-stone-900 text-sm">
-                            Seu Pedido {formatOrderNumber(createdOrder.senha)} já foi enviado para a loja!
-                          </h4>
-                          <p className="text-stone-700 leading-relaxed">
-                            O pagamento PIX ainda não foi finalizado. <strong>Não faça o pedido novamente</strong> para não duplicar no caixa. Escolha o que deseja fazer:
-                          </p>
-                        </div>
+              {checkoutStep === 'success' && (() => {
+                const finalOrder = activeDisplayOrder || createdOrder;
+                if (!finalOrder) {
+                  return (
+                    <div className="text-center py-8 space-y-4">
+                      <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto shadow-inner ring-4 ring-emerald-50">
+                        <CheckCircle2 size={36} />
                       </div>
+                      <div>
+                        <span className="text-xs font-bold uppercase tracking-widest text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full border border-emerald-300">
+                          Pedido Registrado!
+                        </span>
+                        <h2 className="text-2xl font-serif font-extrabold text-stone-900 mt-2">
+                          Pedido Recebido com Sucesso!
+                        </h2>
+                        <p className="text-xs text-stone-600 mt-1.5 max-w-sm mx-auto leading-relaxed">
+                          Seu pedido foi registrado no sistema e já está sendo preparado pela nossa equipe.
+                        </p>
+                      </div>
+                      <div className="pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsCartOpen(false);
+                            setCheckoutStep(null);
+                          }}
+                          className="w-full py-3 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors uppercase tracking-wider cursor-pointer"
+                        >
+                          Continuar no Cardápio
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="text-center py-4 space-y-5">
+                    {/* Back Button / Exit Guard Prompt when PIX is still pending */}
+                    {showBackExitPrompt && isCurrentOrderAwaitingPix && (
+                      <div
+                        id="pix-back-exit-guard-box"
+                        className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-500 text-left space-y-3 shadow-md animate-bounce-short"
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <div className="w-9 h-9 rounded-xl bg-amber-500 text-stone-950 flex items-center justify-center shrink-0 mt-0.5 font-bold">
+                            <AlertTriangle size={20} />
+                          </div>
+                          <div className="space-y-1 text-xs">
+                            <h4 className="font-extrabold text-stone-900 text-sm">
+                              Seu Pedido {formatOrderNumber(finalOrder.senha)} já foi enviado para a loja!
+                            </h4>
+                            <p className="text-stone-700 leading-relaxed">
+                              O pagamento PIX ainda não foi finalizado. <strong>Não faça o pedido novamente</strong> para não duplicar no caixa. Escolha o que deseja fazer:
+                            </p>
+                          </div>
+                        </div>
 
                       <div className="grid grid-cols-1 gap-2 pt-1">
                         <button
@@ -5155,7 +5198,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
                         <button
                           type="button"
-                          onClick={() => handleCancelAndRestoreToCart(createdOrder)}
+                          onClick={() => handleCancelAndRestoreToCart(finalOrder)}
                           className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
                         >
                           <RotateCcw size={14} className="text-amber-700" />
@@ -5187,7 +5230,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           Pedido Cancelado
                         </span>
                         <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-2">
-                          {formatOrderNumber(createdOrder.senha)}
+                          {formatOrderNumber(finalOrder.senha)}
                         </h2>
                         <p className="text-xs text-red-700 font-semibold mt-1">
                           Este pedido foi cancelado. Nenhuma cobrança pendente.
@@ -5204,14 +5247,14 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           Pagamento Confirmado!
                         </span>
                         <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-2">
-                          {formatOrderNumber(createdOrder.senha)}
+                          {formatOrderNumber(finalOrder.senha)}
                         </h2>
                         <p className="text-xs text-emerald-800 font-semibold mt-1">
                           ✅ Pagamento aprovado! Pedido enviado para a cozinha da loja.
                         </p>
                       </div>
                     </>
-                  ) : (paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência') ? (
+                  ) : (paymentMethod === 'PixTransferencia' || finalOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência') ? (
                     <>
                       <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center mx-auto shadow-inner ring-4 ring-emerald-50">
                         <Building2 size={34} className="text-emerald-700" />
@@ -5221,7 +5264,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           Aguardando Transferência PIX
                         </span>
                         <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-2">
-                          {formatOrderNumber(createdOrder.senha)}
+                          {formatOrderNumber(finalOrder.senha)}
                         </h2>
                         <p className="text-xs text-stone-600 mt-1.5 max-w-sm mx-auto">
                           Pedido registrado no sistema! <strong>Efetue a transferência com os dados abaixo para o operador confirmar manualmente.</strong>
@@ -5238,7 +5281,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           Aguardando Pagamento PIX
                         </span>
                         <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-2">
-                          {formatOrderNumber(createdOrder.senha)}
+                          {formatOrderNumber(finalOrder.senha)}
                         </h2>
                         <p className="text-xs text-stone-600 mt-1.5 max-w-sm mx-auto">
                           Pedido registrado no sistema! <strong>Efetue o pagamento PIX abaixo para liberar o envio para a cozinha.</strong>
@@ -5255,17 +5298,17 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           Número do Pedido
                         </span>
                         <h2 className="text-4xl font-serif font-extrabold text-stone-900 mt-1">
-                          {formatOrderNumber(createdOrder.senha)}
+                          {formatOrderNumber(finalOrder.senha)}
                         </h2>
                         <p className="text-xs text-stone-600 mt-1">
-                          Pedido recebido! Pagamento na {createdOrder.tipoPedido === 'delivery' ? 'entrega' : 'retirada'}.
+                          Pedido recebido! Pagamento na {finalOrder.tipoPedido === 'delivery' ? 'entrega' : 'retirada'}.
                         </p>
                       </div>
                     </>
                   )}
 
                   {/* PIX Transferência Manual Section */}
-                  {(paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência') && (
+                  {(paymentMethod === 'PixTransferencia' || finalOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência') && (
                     <div className={`p-4 rounded-2xl border transition-all space-y-3 ${
                       isOrderCancelled
                         ? 'bg-red-50/80 border-red-200'
@@ -5291,7 +5334,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             <CheckCircle2 size={26} />
                           </div>
                           <h4 className="text-sm font-bold text-emerald-900">
-                            PIX de R$ {createdOrder.total.toFixed(2).replace('.', ',')} Confirmado pelo Operador!
+                            PIX de R$ {(Number(finalOrder.total) || 0).toFixed(2).replace('.', ',')} Confirmado pelo Operador!
                           </h4>
                           <p className="text-xs text-emerald-800">
                             O pagamento foi conferido manualmente pela equipe e seu pedido já está liberado para produção na cozinha.
@@ -5312,7 +5355,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             <div className="flex justify-between items-center pb-2 border-b border-stone-100">
                               <span className="text-stone-500 font-medium">Valor exato da transferência:</span>
                               <span className="text-base font-extrabold text-emerald-800 font-mono">
-                                R$ {createdOrder.total.toFixed(2).replace('.', ',')}
+                                R$ {(Number(finalOrder.total) || 0).toFixed(2).replace('.', ',')}
                               </span>
                             </div>
 
@@ -5323,11 +5366,11 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                               </span>
                               <div className="flex items-center gap-2">
                                 <div className="flex-1 bg-stone-50 p-2.5 rounded-lg border border-stone-200 font-mono text-xs font-bold text-stone-900 break-all select-all">
-                                  {createdOrder.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || 'Consulte a loja'}
+                                  {finalOrder.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || 'Consulte a loja'}
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => handleCopyPixTransferChave(createdOrder.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || '')}
+                                  onClick={() => handleCopyPixTransferChave(finalOrder.pixTransferenciaInfo?.chave || settings.pixTransferenciaChave || '')}
                                   className={`px-3 py-2.5 rounded-lg font-bold text-xs flex items-center gap-1.5 transition-all shadow-2xs shrink-0 cursor-pointer ${
                                     copiedPixTransferChave
                                       ? 'bg-emerald-600 text-white'
@@ -5345,13 +5388,13 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                               <div>
                                 <span className="text-stone-500 block font-medium">Nome do Favorecido:</span>
                                 <strong className="text-stone-900 font-bold block">
-                                  {createdOrder.pixTransferenciaInfo?.nome || settings.pixTransferenciaNome || settings.nomeLoja}
+                                  {finalOrder.pixTransferenciaInfo?.nome || settings.pixTransferenciaNome || settings.nomeLoja}
                                 </strong>
                               </div>
                               <div>
                                 <span className="text-stone-500 block font-medium">Banco / Instituição:</span>
                                 <strong className="text-stone-900 font-bold block">
-                                  {createdOrder.pixTransferenciaInfo?.banco || settings.pixTransferenciaBanco || 'Informado pela loja'}
+                                  {finalOrder.pixTransferenciaInfo?.banco || settings.pixTransferenciaBanco || 'Informado pela loja'}
                                 </strong>
                               </div>
                             </div>
@@ -5406,7 +5449,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             <CheckCircle2 size={26} />
                           </div>
                           <h4 className="text-sm font-bold text-emerald-900">
-                            PIX de R$ {createdOrder.total.toFixed(2).replace('.', ',')} Aprovado!
+                            PIX de R$ {(Number(finalOrder.total) || 0).toFixed(2).replace('.', ',')} Aprovado!
                           </h4>
                           <p className="text-xs text-emerald-800">
                             O pagamento foi recebido com sucesso e seu pedido já está liberado para produção na cozinha.
@@ -5485,7 +5528,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           <div className="flex items-center justify-between border-b border-stone-200 pb-2">
                             <h4 className="text-xs font-extrabold text-stone-900 uppercase tracking-wider flex items-center gap-1.5">
                               <RefreshCw size={14} className="text-amber-700" />
-                              <span>Trocar Forma de Pagamento ({formatOrderNumber(createdOrder.senha)})</span>
+                              <span>Trocar Forma de Pagamento ({formatOrderNumber(finalOrder.senha)})</span>
                             </h4>
                             <button
                               type="button"
@@ -5497,7 +5540,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           </div>
 
                           <p className="text-[11px] text-stone-600 leading-relaxed">
-                            Escolha a nova forma de pagamento abaixo. O seu <strong>Pedido {formatOrderNumber(createdOrder.senha)}</strong> será atualizado na loja sem precisar criar outro pedido:
+                            Escolha a nova forma de pagamento abaixo. O seu <strong>Pedido {formatOrderNumber(finalOrder.senha)}</strong> será atualizado na loja sem precisar criar outro pedido:
                           </p>
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -5577,7 +5620,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             className="w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs"
                           >
                             <Check size={15} />
-                            <span>Confirmar Troca de Pagamento no Pedido {formatOrderNumber(createdOrder.senha)}</span>
+                            <span>Confirmar Troca de Pagamento no Pedido {formatOrderNumber(finalOrder.senha)}</span>
                           </button>
                         </div>
                       ) : (
@@ -5596,7 +5639,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleCancelAndRestoreToCart(createdOrder)}
+                              onClick={() => handleCancelAndRestoreToCart(finalOrder)}
                               className="py-2.5 px-3 rounded-xl bg-white hover:bg-stone-50 text-stone-900 border border-stone-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
                             >
                               <RotateCcw size={14} className="text-amber-700 shrink-0" />
@@ -5612,13 +5655,13 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                   <div className="bg-stone-50 p-4 rounded-2xl border border-stone-200 text-left text-xs space-y-2">
                     <div className="flex justify-between border-b border-stone-200/80 pb-2">
                       <span className="text-stone-500 font-medium">Cliente:</span>
-                      <span className="font-bold text-stone-900">{createdOrder.cliente}</span>
+                      <span className="font-bold text-stone-900">{finalOrder.cliente}</span>
                     </div>
 
                     <div className="flex justify-between border-b border-stone-200/80 pb-2">
                       <span className="text-stone-500 font-medium">Tipo:</span>
                       <span className="font-bold text-amber-800">
-                        {createdOrder.tipoPedido === 'delivery' ? 'Entrega em Casa' : 'Retirada na Loja'}
+                        {finalOrder.tipoPedido === 'delivery' ? 'Entrega em Casa' : 'Retirada na Loja'}
                       </span>
                     </div>
 
@@ -5627,11 +5670,11 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       <span className="font-bold text-stone-900">
                         {paymentMethod === 'PIX'
                           ? (isOrderCancelled ? 'PIX Online (Cancelado)' : 'PIX Online')
-                          : (paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência')
+                          : (paymentMethod === 'PixTransferencia' || finalOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência')
                           ? (isOrderCancelled ? 'PIX Transferência (Cancelado)' : 'Pagamento PIX Transferência')
                           : (isOrderCancelled
-                              ? (createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento).replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '').trim()
-                              : createdOrder.formaPagamentoDetalhe || createdOrder.metodoPagamento)}
+                              ? (finalOrder.formaPagamentoDetalhe || finalOrder.metodoPagamento).replace(/\(?\s*Aguardando Pagamento\s*\)?/gi, '').trim()
+                              : finalOrder.formaPagamentoDetalhe || finalOrder.metodoPagamento)}
                       </span>
                     </div>
 
@@ -5642,7 +5685,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           ? 'bg-red-100 text-red-800 border border-red-300'
                           : isOrderPaid
                           ? 'bg-emerald-100 text-emerald-800'
-                          : (paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência')
+                          : (paymentMethod === 'PixTransferencia' || finalOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência')
                           ? 'bg-amber-100 text-amber-900 border border-amber-300'
                           : paymentMethod === 'PIX'
                           ? 'bg-amber-100 text-amber-900 border border-amber-300'
@@ -5652,7 +5695,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                           ? '❌ Cancelado'
                           : isOrderPaid
                           ? '✅ Pago e Confirmado'
-                          : (paymentMethod === 'PixTransferencia' || createdOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência')
+                          : (paymentMethod === 'PixTransferencia' || finalOrder.formaPagamentoDetalhe === 'Pagamento PIX Transferência')
                           ? '⏳ Aguardando Transferência e Liberação Manual'
                           : paymentMethod === 'PIX'
                           ? '⏳ Aguardando Pagamento Real'
@@ -5660,27 +5703,27 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                       </span>
                     </div>
 
-                    {createdOrder.isAgendado && (
+                    {finalOrder.isAgendado && (
                       <div className="flex justify-between border-b border-stone-200/80 pb-2 bg-amber-100/60 p-2 rounded-xl border border-amber-200">
                         <span className="text-amber-950 font-bold flex items-center gap-1">
                           <Clock size={13} className="text-amber-700" /> Pedido Agendado:
                         </span>
                         <span className="font-bold text-amber-900 font-mono">
-                          {createdOrder.agendadoPara || 'Horário de Abertura'}
+                          {finalOrder.agendadoPara || 'Horário de Abertura'}
                         </span>
                       </div>
                     )}
 
-                    {createdOrder.enderecoEntrega && (
+                    {finalOrder.enderecoEntrega && (
                       <div className="border-b border-stone-200/80 pb-2 space-y-1">
                         <div className="flex items-center justify-between">
                           <span className="text-stone-500 font-medium">Endereço de Entrega:</span>
                         </div>
                         <span className="font-semibold text-stone-900 block">
-                          {createdOrder.enderecoEntrega.rua}, {createdOrder.enderecoEntrega.numero} - {createdOrder.enderecoEntrega.bairro}
-                          {createdOrder.enderecoEntrega.cidade && `, ${createdOrder.enderecoEntrega.cidade}`}
-                          {createdOrder.enderecoEntrega.cep && ` (CEP: ${createdOrder.enderecoEntrega.cep})`}
-                          {createdOrder.enderecoEntrega.complemento && ` (${createdOrder.enderecoEntrega.complemento})`}
+                          {finalOrder.enderecoEntrega.rua}, {finalOrder.enderecoEntrega.numero} - {finalOrder.enderecoEntrega.bairro}
+                          {finalOrder.enderecoEntrega.cidade && `, ${finalOrder.enderecoEntrega.cidade}`}
+                          {finalOrder.enderecoEntrega.cep && ` (CEP: ${finalOrder.enderecoEntrega.cep})`}
+                          {finalOrder.enderecoEntrega.complemento && ` (${finalOrder.enderecoEntrega.complemento})`}
                         </span>
                       </div>
                     )}
@@ -5688,7 +5731,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     <div className="flex justify-between pt-1 font-bold text-stone-900 text-sm">
                       <span>Total do Pedido:</span>
                       <span className="font-serif text-amber-800">
-                        R$ {createdOrder.total.toFixed(2).replace('.', ',')}
+                        R$ {(Number(finalOrder.total) || 0).toFixed(2).replace('.', ',')}
                       </span>
                     </div>
                   </div>
@@ -5704,9 +5747,14 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     </button>
 
                     <a
-                      href={`#acompanhar/${createdOrder.trackingToken || createdOrder.id}`}
-                      onClick={() => setCheckoutStep(null)}
-                      className="w-full py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-xs rounded-xl border border-stone-300 transition-colors flex items-center justify-center gap-2 tracking-wide text-center"
+                      href={`#acompanhar/${finalOrder.trackingToken || finalOrder.id}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setCheckoutStep(null);
+                        setIsCartOpen(false);
+                        window.location.hash = `#acompanhar/${finalOrder.trackingToken || finalOrder.id}`;
+                      }}
+                      className="w-full py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-xs rounded-xl border border-stone-300 transition-colors flex items-center justify-center gap-2 tracking-wide text-center cursor-pointer"
                     >
                       <Compass size={15} className="text-amber-800" />
                       <span>Acompanhar Pedido em Tempo Real</span>
@@ -5727,7 +5775,8 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     </div>
                   )}
                 </div>
-              )}
+              );
+            })()}
             </div>
 
             {/* Modal Footer Actions */}

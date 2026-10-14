@@ -26,6 +26,7 @@ import {
   ChevronRight,
   Building2,
   Layers,
+  Smartphone,
 } from 'lucide-react';
 
 export type AdminTab =
@@ -114,15 +115,15 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
   const hasAnyOperationalView =
     canAccessTotem || canAccessCozinha || canAccessPainel || canAccessEntregador || canAccessDelivery || canAccessPdv;
 
-  const handleOpenOperationalLink = (module: OperationalModule | 'pdv', e?: React.MouseEvent) => {
+  const handleOpenOperationalLink = (module: OperationalModule | 'pdv' | 'pdv-mobile', e?: React.MouseEvent) => {
     if (e) {
       e.stopPropagation();
     }
-    if (module === 'pdv') {
+    if (module === 'pdv' || module === 'pdv-mobile') {
       if (props.onOpenView) {
-        props.onOpenView('pdv');
+        props.onOpenView(module);
       } else {
-        store.setActiveTab('pdv');
+        store.setActiveTab(module);
       }
       return;
     }
@@ -407,31 +408,59 @@ export const Sidebar: React.FC<SidebarProps> = (props) => {
               )}
 
               {canAccessPdv && (
-                isCollapsed ? (
-                  <button
-                    id="nav-operational-pdv"
-                    onClick={(e) => handleOpenOperationalLink('pdv', e)}
-                    className="w-full flex items-center justify-center p-2.5 text-emerald-500 rounded-xl hover:bg-stone-800 hover:text-white transition-colors group cursor-pointer"
-                    title="Abrir Painel PDV"
-                  >
-                    <Store size={18} className="text-emerald-500 group-hover:text-[#D94B2B] transition-colors" />
-                  </button>
-                ) : (
-                  <div className="flex items-center justify-between px-3 py-2 text-stone-300 rounded-lg hover:bg-stone-800/50 group">
-                    <div className="flex items-center gap-2 text-xs font-medium">
-                      <Store size={15} className="text-emerald-500 group-hover:text-[#D94B2B] transition-colors" />
-                      <span>Painel PDV</span>
-                    </div>
+                <>
+                  {isCollapsed ? (
                     <button
+                      id="nav-operational-pdv"
                       onClick={(e) => handleOpenOperationalLink('pdv', e)}
-                      className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white rounded border border-emerald-500 hover:bg-[#D94B2B] hover:border-[#D94B2B] transition-colors flex items-center gap-1 cursor-pointer"
-                      title="Abrir Painel PDV de Atendimento e Operação de Loja"
+                      className="w-full flex items-center justify-center p-2.5 text-emerald-500 rounded-xl hover:bg-stone-800 hover:text-white transition-colors group cursor-pointer"
+                      title="Abrir Painel PDV"
                     >
-                      Abrir
-                      <ExternalLink size={10} />
+                      <Store size={18} className="text-emerald-500 group-hover:text-[#D94B2B] transition-colors" />
                     </button>
-                  </div>
-                )
+                  ) : (
+                    <div className="flex items-center justify-between px-3 py-2 text-stone-300 rounded-lg hover:bg-stone-800/50 group">
+                      <div className="flex items-center gap-2 text-xs font-medium">
+                        <Store size={15} className="text-emerald-500 group-hover:text-[#D94B2B] transition-colors" />
+                        <span>Painel PDV</span>
+                      </div>
+                      <button
+                        onClick={(e) => handleOpenOperationalLink('pdv', e)}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white rounded border border-emerald-500 hover:bg-[#D94B2B] hover:border-[#D94B2B] transition-colors flex items-center gap-1 cursor-pointer"
+                        title="Abrir Painel PDV de Atendimento e Operação de Loja"
+                      >
+                        Abrir
+                        <ExternalLink size={10} />
+                      </button>
+                    </div>
+                  )}
+
+                  {isCollapsed ? (
+                    <button
+                      id="nav-operational-pdv-mobile"
+                      onClick={(e) => handleOpenOperationalLink('pdv-mobile', e)}
+                      className="w-full flex items-center justify-center p-2.5 text-cyan-400 rounded-xl hover:bg-stone-800 hover:text-white transition-colors group cursor-pointer"
+                      title="Abrir Mobile Painel PDV (Celular)"
+                    >
+                      <Smartphone size={18} className="text-cyan-400 group-hover:text-[#D94B2B] transition-colors" />
+                    </button>
+                  ) : (
+                    <div className="flex items-center justify-between px-3 py-2 text-stone-300 rounded-lg hover:bg-stone-800/50 group">
+                      <div className="flex items-center gap-2 text-xs font-medium">
+                        <Smartphone size={15} className="text-cyan-400 group-hover:text-[#D94B2B] transition-colors" />
+                        <span>Mobile Painel PDV</span>
+                      </div>
+                      <button
+                        onClick={(e) => handleOpenOperationalLink('pdv-mobile', e)}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-cyan-600 text-white rounded border border-cyan-500 hover:bg-[#D94B2B] hover:border-[#D94B2B] transition-colors flex items-center gap-1 cursor-pointer"
+                        title="Abrir Mobile Painel PDV otimizado para Celular"
+                      >
+                        Abrir
+                        <ExternalLink size={10} />
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </>

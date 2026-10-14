@@ -36,7 +36,7 @@ import { getActiveTenantSlug, setActiveTenantSlug, getTenantStorageKey } from '.
 
 interface StoreContextType {
   categories: Category[];
-  addCategory: (category: Omit<Category, 'id'>) => void;
+  addCategory: (category: Omit<Category, 'id'>) => string;
   updateCategory: (category: Category) => void;
   deleteCategory: (id: string) => void;
   reorderCategories: (orderedIds: string[]) => void;
@@ -77,6 +77,7 @@ interface StoreContextType {
       tipoPedido?: 'delivery' | 'retirada' | 'balcao';
       isAgendado?: boolean;
       agendadoPara?: string;
+      complementosPedido?: SelectedComplement[];
       enderecoEntrega?: {
         rua: string;
         numero: string;
@@ -129,7 +130,7 @@ interface StoreContextType {
 
   // Integração iFood
   syncIfoodOrders: () => Promise<{ success: boolean; newOrdersCount?: number; processedEventsCount?: number; message?: string }>;
-  testIfoodConnection: (customSettings?: any) => Promise<{ success: boolean; message: string; merchantNome?: string }>;
+  testIfoodConnection: (customSettings?: any) => Promise<{ success: boolean; message: string; merchantNome?: string; merchantId?: string }>;
   simulateIfoodOrder: () => Promise<{ success: boolean; order?: Order; message?: string }>;
   confirmIfoodOrderAction: (orderId: string) => Promise<boolean>;
   dispatchIfoodOrderAction: (orderId: string) => Promise<boolean>;
@@ -1000,13 +1001,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [getOrInitAudioContext]);
 
   // Category Actions
-  const addCategory = (categoryData: Omit<Category, 'id'>) => {
+  const addCategory = (categoryData: Omit<Category, 'id'>): string => {
     isLocalDirtyRef.current = true;
     const newCat: Category = {
       ...categoryData,
       id: 'cat-' + Date.now(),
     };
     setCategories((prev) => [...prev, newCat]);
+    return newCat.id;
   };
 
   const updateCategory = (updated: Category) => {
@@ -1309,8 +1311,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       now.getMinutes()
     ).padStart(2, '0')}`;
 
-    const nextCounter = settings.contadorSenha;
+    const nextCounter = Number(settings.contadorSenha) || 1;
     const ticketSenha = `#${String(nextCounter).padStart(3, '0')}`;
+
+    const safeTotal = Number(total) || 0;
 
     const isPendente = options?.pagamentoPendente !== undefined
       ? options.pagamentoPendente
@@ -1338,7 +1342,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       trackingToken,
       itens,
       complementosPedido: options?.complementosPedido || [],
-      total,
+      total: safeTotal,
       metodoPagamento,
       formaPagamentoDetalhe: defaultFormaDetalhe,
       pagamentoPendente: isPendente,
@@ -1360,7 +1364,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSettings((prev) => {
       const updated = {
         ...prev,
-        contadorSenha: prev.contadorSenha + 1,
+        contadorSenha: (Number(prev.contadorSenha) || 1) + 1,
       };
       try {
         localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updated));
@@ -1387,7 +1391,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         cliente: cliente.trim() || 'Cliente',
         senha: ticketSenha.toString(),
         loja: settings.nomeLoja,
-        total: total.toFixed(2).replace('.', ','),
+        total: safeTotal.toFixed(2).replace('.', ','),
         link: trackingUrl,
       });
       fetch('/api/whatsapp/send', {

@@ -468,7 +468,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     ativoMarketplace: true,
     destaque: true,
     isCombo: true,
-    itensCombo: [
+    comboItens: [
       {
         id: 'c-slot-1',
         produtoId: 'prod-1', // Smash Burger Duplo

@@ -420,6 +420,9 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
     });
   };
 
+  const handleUpdateComboSubItemComplementQty = handleToggleComboSubItemComplement;
+  const handleUpdateComplementQty = handleToggleComplement;
+
   const calculateCustomizedItemUnitPrice = () => {
     if (!customizingProduct) return 0;
     let basePrice = getProductChannelPrice(customizingProduct, 'balcao');
@@ -467,7 +470,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
         if (activeOpts.length === 0) continue;
 
         const grpMap = comboChoiceSelections[grp.id] || {};
-        const selectedCount = Object.values(grpMap).reduce((a, b) => a + b, 0);
+        const selectedCount = Object.values(grpMap).reduce((a: number, b: any) => a + Number(b || 0), 0);
         const minReq = grp.obrigatorio ? Math.max(1, grp.minimo || 1) : (grp.minimo || 0);
 
         if (selectedCount < minReq) {

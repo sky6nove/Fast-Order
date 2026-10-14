@@ -27,16 +27,16 @@ export const ComboChoicesStepper: React.FC<ComboChoicesStepperProps> = ({
   const safeStepIdx = Math.min(currentStepIdx, activeGroups.length - 1);
   const currentGroup = activeGroups[safeStepIdx];
 
-  const getGroupTotalSelected = (groupId: string) => {
-    const map = selections[groupId] || {};
-    return Object.values(map).reduce((sum, q) => sum + q, 0);
+  const getGroupTotalSelected = (groupId: string): number => {
+    const map = (selections[groupId] || {}) as Record<string, number>;
+    return Object.values(map).reduce((sum: number, q: any): number => sum + Number(q || 0), 0);
   };
 
   const handleSelectOption = (group: ComboChoiceGroup, option: ComboChoiceOption, delta: number) => {
     onChangeSelections((prev) => {
-      const groupMap = { ...(prev[group.id] || {}) };
-      const currentQty = groupMap[option.id] || 0;
-      const totalSelected = Object.values(groupMap).reduce((a, b) => a + b, 0);
+      const groupMap = { ...((prev[group.id] || {}) as Record<string, number>) };
+      const currentQty = Number(groupMap[option.id] || 0);
+      const totalSelected: number = Object.values(groupMap).reduce((a: number, b: any): number => a + Number(b || 0), 0);
 
       if (delta > 0) {
         if (group.maximo === 1 && totalSelected >= 1) {

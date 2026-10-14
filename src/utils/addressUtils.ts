@@ -714,14 +714,14 @@ export function getDeliveryRadiusInfo(
   }
 
   return {
-    distanceKm,
-    anelKm: matchedTier ? matchedTier.distanciaKm : Math.ceil(distanceKm),
+    distanceKm: Number(distanceKm || 0),
+    anelKm: matchedTier ? Number(matchedTier.distanciaKm || 0) : Math.ceil(distanceKm || 1),
     matchedTier,
     isOutOfZone,
     hasAddressInput: true,
-    fee,
-    tempoMin,
-    maxTierKm,
+    fee: Number(fee || 0),
+    tempoMin: Number(tempoMin || 30),
+    maxTierKm: Number(maxTierKm || 15),
     modoZonas,
     matchedHexagon,
     isInsideHexagon,

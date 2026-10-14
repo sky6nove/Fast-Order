@@ -1,6 +1,6 @@
 export type OrderStatus = 'Aguardando Pagamento' | 'Pago' | 'Preparando' | 'Pronto' | 'Saiu para Entrega' | 'Entregue' | 'Cancelado';
 
-export type PaymentMethod = 'PIX' | 'Caixa';
+export type PaymentMethod = 'PIX' | 'Caixa' | 'Dinheiro' | 'Credito' | 'Debito' | 'Cartao' | (string & {});
 
 export interface Category {
   id: string;
@@ -41,6 +41,8 @@ export interface ComboItemConfig {
   produtoId: string; // ID do produto já cadastrado vinculado ao combo
   quantidade: number; // Quantidade deste item no combo (ex: 1x, 2x)
   usarComplementos: boolean; // true = usa os grupos de complementos do produto vinculado; false = somente o item principal
+  obrigatorio?: boolean;
+  tituloPersonalizado?: string;
   permitirRemoverIngredientes?: boolean; // true (padrão) = permite remover ingredientes padrão do item
   gruposComplementosAtivosIds?: string[]; // Se definido, filtra quais grupos de complementos do produto vinculado serão exibidos no combo
 }
@@ -96,6 +98,7 @@ export interface Product {
   iconeEsquecimento?: ItemAlertaEsquecimentoIcone; // Ícone P&B para impressão e alerta visual
   isCombo?: boolean; // Se true, este produto é um Combo formado por outros produtos cadastrados
   comboItens?: ComboItemConfig[]; // Lista de produtos fixos que compõem este combo
+  itensCombo?: ComboItemConfig[]; // Alias legado para comboItens
   comboGrupos?: ComboChoiceGroup[]; // Etapas/Grupos de escolha onde o cliente escolhe os produtos do combo
   display_order?: number;
 }
@@ -106,6 +109,7 @@ export interface SelectedComplement {
   ingredienteId: string;
   ingredienteNome: string;
   preco: number;
+  quantidade?: number;
 }
 
 export interface SelectedComboSubItem {
@@ -170,6 +174,7 @@ export interface Order {
   codigoLocalizador?: string; // Código localizador aleatório de 8 dígitos para o entregador escanear/digitar
   cliente: string;
   whatsapp?: string;
+  telefone?: string;
   trackingToken?: string;
   itens: OrderItem[];
   complementosPedido?: SelectedComplement[]; // Complementos específicos de final de pedido / sacola (sachês, talheres, etc.)
@@ -206,6 +211,7 @@ export interface Order {
   origem?: 'cardapio' | 'ifood' | 'pdv' | 'whatsapp';
   ifoodOrderId?: string;
   ifoodDisplayId?: string;
+  ifoodStatus?: string;
   ifoodDetails?: IfoodOrderDetails;
   trocoPara?: string;
   isAgendado?: boolean;
@@ -516,9 +522,12 @@ export interface StoreSettings {
   deliveryExibirTaxaDuranteEntrega?: boolean; // Padrão global se a taxa de entrega deve ser exibida durante a rota ou apenas após conclusão
   deliveryAceitaPix?: boolean;
   deliveryAceitaPixTransferencia?: boolean;
+  whatsappNotificationNumber?: string;
+  pixTransferenciaAtivo?: boolean;
   pixTransferenciaChave?: string;
   pixTransferenciaNome?: string;
   pixTransferenciaBanco?: string;
+  imprimirAoCriar?: boolean;
   deliveryAceitaDinheiro?: boolean;
   deliveryAceitaCredito?: boolean;
   deliveryAceitaDebito?: boolean;
