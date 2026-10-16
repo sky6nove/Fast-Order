@@ -266,6 +266,13 @@ export interface DeliveryDriver {
   ativo: boolean;
   permissaoVerProntos?: boolean; // Permissão concedida pelo admin para ver pedidos prontos para coleta
   exibirTaxaDuranteEntrega?: boolean; // Se deve exibir a taxa ao entregador enquanto realiza a rota (se falso, somente no histórico após concluir)
+  ultimaLocalizacao?: {
+    lat: number;
+    lng: number;
+    timestamp: number;
+    velocidade?: number;
+    enderecoAproximado?: string;
+  };
 }
 
 export interface ShiftItem {

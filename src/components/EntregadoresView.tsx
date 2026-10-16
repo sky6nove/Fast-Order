@@ -40,6 +40,7 @@ import {
   Loader2,
   Send,
 } from 'lucide-react';
+import { PedidosNoMapaView } from './PedidosNoMapaView';
 
 export const EntregadoresView: React.FC = () => {
   const {
@@ -55,8 +56,8 @@ export const EntregadoresView: React.FC = () => {
   } = useStore();
   const drivers = settings.deliveryDrivers || [];
 
-  // Tabs: 'entregadores' | 'pedidos_delivery'
-  const [activeTab, setActiveTab] = useState<'entregadores' | 'pedidos_delivery'>('entregadores');
+  // Tabs: 'entregadores' | 'pedidos_delivery' | 'pedidos_mapa'
+  const [activeTab, setActiveTab] = useState<'entregadores' | 'pedidos_delivery' | 'pedidos_mapa'>('entregadores');
 
   // Interactive Route and Order Collapses (Solicitado: "ao clicar no entregador descolapse a rota que ele esta fazendo no momento e ao clicar em um pedido descolapse o pedido tudo na mesma tela")
   const [expandedDriverId, setExpandedDriverId] = useState<string | null>(null);
@@ -533,6 +534,25 @@ export const EntregadoresView: React.FC = () => {
           <span
             className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
               activeTab === 'pedidos_delivery' ? 'bg-[#D94B2B]/10 text-[#D94B2B]' : 'bg-stone-300/60 text-stone-700'
+            }`}
+          >
+            {activeDeliveryOrdersCount}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('pedidos_mapa')}
+          className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            activeTab === 'pedidos_mapa'
+              ? 'bg-white text-stone-900 shadow-xs border border-stone-200'
+              : 'text-stone-600 hover:text-stone-900'
+          }`}
+        >
+          <MapPin size={15} className={activeTab === 'pedidos_mapa' ? 'text-[#D94B2B]' : 'text-stone-400'} />
+          <span>Pedidos no Mapa</span>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              activeTab === 'pedidos_mapa' ? 'bg-[#D94B2B]/10 text-[#D94B2B]' : 'bg-stone-300/60 text-stone-700'
             }`}
           >
             {activeDeliveryOrdersCount}
@@ -2134,6 +2154,13 @@ export const EntregadoresView: React.FC = () => {
             })()}
           </div>
         </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* ABA 3: PEDIDOS NO MAPA (SOLICITADO: "criar aba 'pedidos no mapa'") */}
+      {/* ========================================================================= */}
+      {activeTab === 'pedidos_mapa' && (
+        <PedidosNoMapaView />
       )}
 
       {/* ========================================================================= */}

@@ -74,6 +74,7 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
     updateOrderStatus,
     markOutForDelivery,
     dispatchIfoodOrderAction,
+    updateDriverLocation,
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<'itinerario' | 'historico'>('itinerario');
@@ -147,6 +148,40 @@ export const EntregadorPortalView: React.FC<{ onBackToAdmin?: () => void }> = ({
       return next;
     });
   };
+
+  // Transmissão periódica da localização GPS do entregador para o mapa da central
+  useEffect(() => {
+    if (!selectedDriverId || selectedDriverId === 'all') return;
+    if (typeof window === 'undefined' || !navigator.geolocation) return;
+
+    let watchId: number | null = null;
+    try {
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          if (pos && pos.coords) {
+            updateDriverLocation(selectedDriverId, {
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              timestamp: Date.now(),
+              velocidade: pos.coords.speed ?? undefined,
+            });
+          }
+        },
+        (err) => {
+          console.debug('GPS watchPosition info/perm:', err.message);
+        },
+        { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 }
+      );
+    } catch {
+      // Ignorar erro se permissão negada
+    }
+
+    return () => {
+      if (watchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchId);
+      }
+    };
+  }, [selectedDriverId, updateDriverLocation]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);

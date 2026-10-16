@@ -114,6 +114,16 @@ interface StoreContextType {
   updateOrderRouteOrder: (orderId: string, routeOrder: number) => void;
   confirmOrderDelivery: (orderId: string) => void;
   markDriverDeliveriesPaid: (driverId: string) => void;
+  updateDriverLocation: (
+    driverId: string,
+    location: {
+      lat: number;
+      lng: number;
+      timestamp?: number;
+      velocidade?: number;
+      enderecoAproximado?: string;
+    }
+  ) => void;
   abrirComplementoEntrega: (
     orderId: string,
     params: {
@@ -1660,6 +1670,41 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   };
 
+  const updateDriverLocation = (
+    driverId: string,
+    location: {
+      lat: number;
+      lng: number;
+      timestamp?: number;
+      velocidade?: number;
+      enderecoAproximado?: string;
+    }
+  ) => {
+    isLocalDirtyRef.current = true;
+    setSettings((prev) => {
+      const updatedDrivers = (prev.deliveryDrivers || []).map((d) => {
+        if (d.id === driverId) {
+          return {
+            ...d,
+            ultimaLocalizacao: {
+              lat: location.lat,
+              lng: location.lng,
+              timestamp: location.timestamp || Date.now(),
+              velocidade: location.velocidade,
+              enderecoAproximado: location.enderecoAproximado,
+            },
+          };
+        }
+        return d;
+      });
+      const nextSettings = { ...prev, deliveryDrivers: updatedDrivers };
+      try {
+        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(nextSettings));
+      } catch {}
+      return nextSettings;
+    });
+  };
+
   const abrirComplementoEntrega = (
     orderId: string,
     params: {
@@ -2608,6 +2653,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateOrderRouteOrder,
         confirmOrderDelivery,
         markDriverDeliveriesPaid,
+        updateDriverLocation,
         abrirComplementoEntrega,
         deleteOrder,
         syncOrderDirectly,
