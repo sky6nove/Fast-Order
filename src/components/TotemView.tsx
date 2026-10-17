@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Product, OrderItem, SelectedComplement, SelectedComboSubItem, PaymentMethod, Order } from '../types';
 import { printOrderReceipt } from '../utils/printer';
@@ -26,6 +26,7 @@ import {
   RefreshCw,
   MessageSquare,
   Send,
+  Banknote,
   Sparkles,
   MousePointerClick,
   Utensils,
@@ -163,6 +164,40 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
   const [pixError, setPixError] = useState<string>('');
   const [pixPaymentId, setPixPaymentId] = useState<string | number | null>(null);
   const [pixStatus, setPixStatus] = useState<'pending' | 'approved' | 'rejected' | null>(null);
+  const [isSubmittingCaixa, setIsSubmittingCaixa] = useState<boolean>(false);
+  const isSubmittingOrderRef = useRef<boolean>(false);
+
+  const handleCopyPixCode = () => {
+    if (!pixCopyPaste) return;
+    let success = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(pixCopyPaste);
+        success = true;
+      }
+    } catch {
+      // fallback
+    }
+
+    if (!success) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = pixCopyPaste;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+        success = true;
+      } catch {
+        // ignore
+      }
+    }
+
+    setCopiedPix(true);
+    setTimeout(() => setCopiedPix(false), 2500);
+  };
 
   // Inactivity Timer & Screensaver (Tela de Descanso) State
   const [isScreensaverActive, setIsScreensaverActive] = useState(false);
@@ -697,36 +732,54 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
   // Process Final Order
   const handleConfirmOrder = async (paymentMethod: PaymentMethod) => {
+    if (isSubmittingOrderRef.current) return;
     if (cart.length === 0) return;
 
     if (paymentMethod === 'Caixa') {
-      const created = createOrder(
-        customerName || 'Cliente Totem',
-        customerWhatsapp,
-        cart,
-        cartTotal,
-        'Caixa',
-        {
-          formaPagamentoDetalhe: 'Pagar no Caixa',
-          pagamentoPendente: true,
-          status: 'Aguardando Pagamento',
-          tipoPedido: 'balcao',
-          complementosPedido: cartComplements,
+      if (lastCreatedOrder) {
+        setSelectedPayment('Caixa');
+        return;
+      }
+
+      isSubmittingOrderRef.current = true;
+      setIsSubmittingCaixa(true);
+      try {
+        setSelectedPayment('Caixa');
+        const created = createOrder(
+          customerName || 'Cliente Totem',
+          customerWhatsapp,
+          cart,
+          cartTotal,
+          'Caixa',
+          {
+            formaPagamentoDetalhe: 'Pagar no Caixa',
+            pagamentoPendente: true,
+            status: 'Aguardando Pagamento',
+            tipoPedido: 'balcao',
+            complementosPedido: cartComplements,
+          }
+        );
+
+        setLastCreatedOrder(created);
+        setGeneratedOrderTicket({ senha: created.senha, total: created.total });
+        // Clear cart so duplicate orders cannot be created
+        setCart([]);
+        setCartComplements([]);
+        setCheckoutStep('ticket');
+
+        // Automatic printing for Totem (Caixa)
+        if (settings.impressoras?.totem?.modo === 'automatica') {
+          printOrderReceipt(created, settings, 'totem');
         }
-      );
-
-      setLastCreatedOrder(created);
-      setGeneratedOrderTicket({ senha: created.senha, total: created.total });
-      setCheckoutStep('ticket');
-
-      // Automatic printing for Totem (Caixa)
-      if (settings.impressoras?.totem?.modo === 'automatica') {
-        printOrderReceipt(created, settings, 'totem');
+      } finally {
+        setIsSubmittingCaixa(false);
+        isSubmittingOrderRef.current = false;
       }
       return;
     }
 
     // Payment method is PIX: DO NOT create order in system until PIX is confirmed
+    setSelectedPayment('PIX');
     setLastCreatedOrder(null);
     const previewSenha = `#${String(settings.contadorSenha).padStart(3, '0')}`;
     setGeneratedOrderTicket({ senha: previewSenha, total: cartTotal });
@@ -785,6 +838,60 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
       setPixStatus(null);
     } finally {
       setPixLoading(false);
+    }
+  };
+
+  // Dedicated handler for "Pagar no Balcão e Finalizar" on the PIX screen
+  // Guarantees single-order creation, switches screen to Caixa, clears cart, and prevents duplicate clicking
+  const handlePayAtCounterAndFinalize = async () => {
+    if (isSubmittingOrderRef.current) return;
+    if (lastCreatedOrder) {
+      setSelectedPayment('Caixa');
+      return;
+    }
+    if (cart.length === 0) {
+      if (generatedOrderTicket) {
+        setSelectedPayment('Caixa');
+      }
+      return;
+    }
+
+    isSubmittingOrderRef.current = true;
+    setIsSubmittingCaixa(true);
+    try {
+      setSelectedPayment('Caixa');
+      const created = createOrder(
+        customerName || 'Cliente Totem',
+        customerWhatsapp,
+        cart,
+        cartTotal,
+        'Caixa',
+        {
+          formaPagamentoDetalhe: 'Pagar no Caixa',
+          pagamentoPendente: true,
+          status: 'Aguardando Pagamento',
+          tipoPedido: 'balcao',
+          complementosPedido: cartComplements,
+        }
+      );
+
+      setLastCreatedOrder(created);
+      setGeneratedOrderTicket({ senha: created.senha, total: created.total });
+      // Clear cart immediately so duplicate orders can never be generated
+      setCart([]);
+      setCartComplements([]);
+      setCheckoutStep('ticket');
+
+      // Stop any pending PIX polling
+      setPixPaymentId(null);
+
+      // Automatic printing for Totem (Caixa)
+      if (settings.impressoras?.totem?.modo === 'automatica') {
+        printOrderReceipt(created, settings, 'totem');
+      }
+    } finally {
+      setIsSubmittingCaixa(false);
+      isSubmittingOrderRef.current = false;
     }
   };
 
@@ -2571,46 +2678,99 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                       </div>
 
                       {pixCopyPaste && (
-                        <div className="space-y-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(pixCopyPaste);
-                              setCopiedPix(true);
-                              setTimeout(() => setCopiedPix(false), 2000);
-                            }}
-                            className="w-full py-2 px-3 bg-white hover:bg-stone-200 text-stone-800 font-semibold text-xs rounded-lg border border-stone-300 flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
-                          >
-                            <Copy size={13} />
-                            {copiedPix ? 'Código PIX Copiado!' : 'Copiar Código PIX (Copia e Cola)'}
-                          </button>
+                        <div className="space-y-3 pt-1">
+                          {/* 1. SEÇÃO EXCLUSIVA E SEPARADA: PIX COPIA E COLA */}
+                          <div className="p-3 bg-white rounded-xl border border-stone-300 shadow-2xs space-y-2 text-left">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] font-bold text-stone-800 flex items-center gap-1.5 uppercase tracking-wide">
+                                <Copy size={13} className="text-[#D94B2B]" />
+                                PIX Copia e Cola
+                              </span>
+                              <span className="text-[10px] text-stone-400 font-semibold">Código para app do banco</span>
+                            </div>
 
-                          {/* WhatsApp Sending box */}
-                          <div className="p-2.5 bg-stone-900 text-white rounded-lg border border-stone-800 space-y-2 text-left">
-                            <label className="block text-[11px] font-semibold text-stone-300 flex items-center gap-1">
-                              <MessageSquare size={13} className="text-emerald-400" /> Receber Copia e Cola via WhatsApp
-                            </label>
-                            <div className="flex gap-2">
+                            {/* Campo de exibição e seleção direta do código */}
+                            <div className="relative">
                               <input
                                 type="text"
-                                placeholder="WhatsApp (ex: 11999998888)"
+                                readOnly
+                                value={pixCopyPaste}
+                                onClick={(e) => {
+                                  (e.target as HTMLInputElement).select();
+                                  handleCopyPixCode();
+                                }}
+                                className="w-full bg-stone-50 hover:bg-stone-100 text-stone-700 text-[11px] font-mono px-2.5 py-1.5 rounded-lg border border-stone-200 cursor-pointer truncate focus:outline-none focus:ring-1 focus:ring-[#D94B2B]"
+                                title="Toque para selecionar e copiar"
+                              />
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={handleCopyPixCode}
+                              className={`w-full py-2.5 px-3 rounded-lg font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-xs cursor-pointer ${
+                                copiedPix
+                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                  : 'bg-stone-900 hover:bg-black text-white'
+                              }`}
+                            >
+                              {copiedPix ? (
+                                <>
+                                  <Check size={15} className="stroke-[3]" />
+                                  <span>Código PIX Copiado com Sucesso!</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy size={14} />
+                                  <span>Copiar Código PIX (Copia e Cola)</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+
+                          {/* 2. SEPARADOR VISUAL */}
+                          <div className="relative flex items-center justify-center py-0.5">
+                            <div className="border-t border-stone-300/80 w-full"></div>
+                            <span className="bg-stone-100 px-3 text-[10px] font-bold text-stone-500 uppercase tracking-wider shrink-0">
+                              ou no seu celular
+                            </span>
+                            <div className="border-t border-stone-300/80 w-full"></div>
+                          </div>
+
+                          {/* 3. SEÇÃO SEPARADA: RECEBER VIA WHATSAPP */}
+                          <div className="p-3 bg-stone-900 text-white rounded-xl border border-stone-800 space-y-2 text-left shadow-2xs">
+                            <div className="space-y-0.5">
+                              <label className="block text-[11px] font-bold text-emerald-400 flex items-center gap-1.5 uppercase tracking-wide">
+                                <MessageSquare size={13} className="text-emerald-400" />
+                                Receber Copia e Cola via WhatsApp
+                              </label>
+                              <p className="text-[10px] text-stone-400 leading-tight">
+                                Receba o código PIX no WhatsApp para pagar pelo aplicativo do seu celular
+                              </p>
+                            </div>
+
+                            <div className="flex gap-2 pt-0.5">
+                              <input
+                                type="text"
+                                placeholder="DDD + WhatsApp (ex: 11999998888)"
                                 value={customerWhatsapp}
                                 onChange={(e) => setCustomerWhatsapp(e.target.value)}
-                                className="flex-1 bg-stone-950 border border-stone-700 rounded-md px-2 py-1 text-xs text-white placeholder-stone-500 focus:outline-none focus:border-emerald-500 font-mono"
+                                className="flex-1 bg-stone-950 border border-stone-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-stone-500 focus:outline-none focus:border-emerald-500 font-mono"
                               />
                               <button
                                 type="button"
                                 disabled={totemSendingWa || !customerWhatsapp.trim()}
                                 onClick={handleTotemSendPixWhatsApp}
-                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs rounded-md flex items-center gap-1 transition-colors shrink-0"
+                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs rounded-lg flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer shadow-xs"
                               >
-                                {totemSendingWa ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
+                                {totemSendingWa ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
                                 <span>Enviar</span>
                               </button>
                             </div>
+
                             {totemWaMsg && (
-                              <p className="text-[10px] font-semibold text-emerald-400 text-center animate-fade-in">
-                                ✓ {totemWaMsg}
+                              <p className="text-[10px] font-semibold text-emerald-400 text-center pt-0.5 animate-fade-in flex items-center justify-center gap-1">
+                                <CheckCircle2 size={12} />
+                                <span>{totemWaMsg}</span>
                               </p>
                             )}
                           </div>
@@ -2673,10 +2833,19 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                     </button>
 
                     <button
-                      onClick={() => handleConfirmOrder('Caixa')}
-                      className="w-full py-2 text-stone-500 hover:text-stone-800 text-xs font-medium transition-colors text-center"
+                      type="button"
+                      disabled={isSubmittingCaixa || Boolean(lastCreatedOrder)}
+                      onClick={handlePayAtCounterAndFinalize}
+                      className="w-full py-2 text-stone-500 hover:text-stone-800 text-xs font-medium transition-colors text-center flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      Pagar no Balcão e Finalizar
+                      {isSubmittingCaixa ? (
+                        <>
+                          <Loader2 size={13} className="animate-spin text-stone-500" />
+                          <span>Finalizando Pedido no Balcão...</span>
+                        </>
+                      ) : (
+                        <span>Pagar no Balcão e Finalizar</span>
+                      )}
                     </button>
 
                     <button
