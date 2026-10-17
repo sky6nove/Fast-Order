@@ -447,6 +447,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const isLocalDirtyRef = useRef<boolean>(false);
   const debounceTimerRef = useRef<any>(null);
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
+  const recentOrderFingerprintRef = useRef<{ fingerprint: string; timestamp: number; order: Order } | null>(null);
 
   const getOrderStatusRank = useCallback((st?: string, saiu?: boolean): number => {
     if (st === 'Cancelado') return 6;
@@ -1362,6 +1363,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const safeTotal = Number(total) || 0;
 
+    // Validação de segurança: o pedido precisa ter itens válidos
+    const validItens = Array.isArray(itens) ? itens.filter((it) => it && it.quantidade > 0) : [];
+    if (validItens.length === 0) {
+      console.warn('Tentativa de criar pedido sem itens bloqueada.');
+      throw new Error('O pedido deve conter pelo menos um item válido.');
+    }
+
+    // Trava de segurança anti-duplicidade em curto intervalo (2.5 segundos)
+    const itemsSummary = validItens.map((it) => `${it.id || it.nomeProduto}_${it.quantidade}_${it.precoUnitario}`).join('|');
+    const orderFingerprint = `${cliente.trim().toLowerCase()}_${whatsapp.trim()}_${safeTotal.toFixed(2)}_${metodoPagamento}_${itemsSummary}`;
+
+    if (
+      recentOrderFingerprintRef.current &&
+      nowMs - recentOrderFingerprintRef.current.timestamp < 2500 &&
+      recentOrderFingerprintRef.current.fingerprint === orderFingerprint
+    ) {
+      console.warn('Bloqueada criação de pedido duplicado em rajada de cliques:', recentOrderFingerprintRef.current.order.senha);
+      return recentOrderFingerprintRef.current.order;
+    }
+
     const isPendente = options?.pagamentoPendente !== undefined
       ? options.pagamentoPendente
       : metodoPagamento === 'Caixa'
@@ -1386,7 +1407,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cliente: cliente.trim() || 'Cliente',
       whatsapp: whatsapp || '',
       trackingToken,
-      itens,
+      itens: validItens,
       complementosPedido: options?.complementosPedido || [],
       total: safeTotal,
       metodoPagamento,
@@ -1401,6 +1422,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       dataCriacao: formattedDate,
       dataAtualizacao: formattedDate,
       updatedAtMs: nowMs,
+    };
+
+    // Registra fingerprint do pedido para prevenir duplicatas imediatas
+    recentOrderFingerprintRef.current = {
+      fingerprint: orderFingerprint,
+      timestamp: nowMs,
+      order: newOrder,
     };
 
     setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);

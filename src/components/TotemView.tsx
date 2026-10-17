@@ -617,37 +617,50 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
   const cartTotal = cartItemsSubtotal + cartComplementsTotal;
   const cartItemCount = cart.reduce((acc, item) => acc + item.quantidade, 0);
 
-  // Helper to approve and create PIX order ONLY when payment is confirmed
+  // Helper to approve and create PIX order ONLY when payment is verified and confirmed
   const handleApprovePixOrder = useCallback(() => {
-    if (lastCreatedOrder) return; // already created
-    if (cart.length === 0) return;
+    // Verificações rigorosas anti-duplicidade e segurança
+    if (hasCompletedOrderSessionRef.current || isSubmittingOrderRef.current || lastCreatedOrder || cart.length === 0) {
+      return;
+    }
 
-    const created = createOrder(
-      customerName || 'Cliente Totem',
-      customerWhatsapp,
-      cart,
-      cartTotal,
-      'PIX',
-      {
-        formaPagamentoDetalhe: 'PIX Totem',
-        pagamentoPendente: false,
-        status: 'Pago',
-        tipoPedido: 'balcao',
-        complementosPedido: cartComplements,
+    hasCompletedOrderSessionRef.current = true;
+    isSubmittingOrderRef.current = true;
+
+    try {
+      const created = createOrder(
+        customerName || 'Cliente Totem',
+        customerWhatsapp,
+        cart,
+        cartTotal,
+        'PIX',
+        {
+          formaPagamentoDetalhe: 'PIX Totem (Mercado Pago Aprovado)',
+          pagamentoPendente: false,
+          status: 'Pago',
+          tipoPedido: 'balcao',
+          complementosPedido: cartComplements,
+        }
+      );
+
+      setLastCreatedOrder(created);
+      setGeneratedOrderTicket({ senha: created.senha, total: created.total });
+      setPixStatus('approved');
+      // Limpeza imediata do carrinho para prevenir qualquer reenvio ou injeção duplicada
+      setCart([]);
+      setCartComplements([]);
+      setPixPaymentId(null);
+      playCallSound?.();
+
+      if (settings.impressoras?.totem?.modo === 'automatica') {
+        printOrderReceipt(created, settings, 'totem');
       }
-    );
-
-    setLastCreatedOrder(created);
-    setGeneratedOrderTicket({ senha: created.senha, total: created.total });
-    setPixStatus('approved');
-    playCallSound?.();
-
-    if (settings.impressoras?.totem?.modo === 'automatica') {
-      printOrderReceipt(created, settings, 'totem');
+    } finally {
+      isSubmittingOrderRef.current = false;
     }
   }, [lastCreatedOrder, cart, cartComplements, customerName, customerWhatsapp, cartTotal, createOrder, playCallSound, settings]);
 
-  // Auto-polling Mercado Pago Payment Status every 3 seconds
+  // Auto-polling Mercado Pago Payment Status every 3 seconds - Apenas para pagamentos reais
   useEffect(() => {
     if (checkoutStep !== 'ticket' || selectedPayment !== 'PIX' || !pixPaymentId || pixStatus === 'approved') {
       return;
@@ -655,6 +668,11 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
     const token = settings.mercadoPagoToken?.trim();
     if (!token) return;
+
+    // Se paymentId não for numérico ou ID válido do gateway, não tenta aprovação
+    if (typeof pixPaymentId === 'string' && pixPaymentId.startsWith('pix-')) {
+      return;
+    }
 
     const interval = setInterval(async () => {
       try {
@@ -666,7 +684,8 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
         if (response.ok) {
           const data = await response.json();
-          if (data.status === 'approved') {
+          // Validação estrita: somente aprova se o status retornado pela API oficial for 'approved'
+          if (data && data.status === 'approved' && data.id) {
             handleApprovePixOrder();
             clearInterval(interval);
           } else if (data.status === 'rejected' || data.status === 'cancelled') {
@@ -2868,15 +2887,6 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                           <span>Pagar no Balcão e Finalizar</span>
                         </>
                       )}
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        handleApprovePixOrder();
-                      }}
-                      className="w-full text-[10px] text-stone-400 hover:text-emerald-700 transition-colors text-center"
-                    >
-                      Simular Aprovação (Modo Teste)
                     </button>
                   </div>
                 )

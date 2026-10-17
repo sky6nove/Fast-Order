@@ -844,6 +844,17 @@ async function startServer() {
         return res.status(400).json({ success: false, error: 'Pedido inválido.' });
       }
 
+      // Validação de segurança: o pedido precisa ter itens válidos
+      if (!order.itens || !Array.isArray(order.itens) || order.itens.length === 0) {
+        return res.status(400).json({ success: false, error: 'Pedido inválido: nenhum item informado.' });
+      }
+
+      // Verificação de segurança: bloqueia injeção de pedidos teste não autorizados
+      if (order.isSimulated || order.isTest || (typeof order.cliente === 'string' && order.cliente.toLowerCase().includes('[teste]'))) {
+        console.warn(`[API /api/orders][Tenant: ${ctx.slug}] Tentativa de injeção de pedido teste bloqueada.`);
+        return res.status(403).json({ success: false, error: 'Modo teste desativado. Pedidos simulados não são permitidos em produção.' });
+      }
+
       if (!ctx.storeState) ctx.storeState = {};
       if (!Array.isArray(ctx.storeState.orders)) ctx.storeState.orders = [];
 
@@ -863,6 +874,29 @@ async function startServer() {
         };
         ctx.storeState.orders[existingIndex] = savedOrder;
       } else {
+        // Bloqueio de duplicidade em rajada (curto intervalo de 5s) com mesmo cliente, total e número de itens
+        const duplicateRecent = ctx.storeState.orders.find((existing: any) => {
+          if (existing.id === order.id) return false;
+          const diffTs = Math.abs(nowMs - (Number(existing.updatedAtMs) || nowMs));
+          if (diffTs < 5000) {
+            const sameClient = (existing.cliente || '').trim().toLowerCase() === (order.cliente || '').trim().toLowerCase();
+            const sameTotal = Math.abs(Number(existing.total || 0) - Number(order.total || 0)) < 0.01;
+            const sameItemsLen = (existing.itens || []).length === (order.itens || []).length;
+            return sameClient && sameTotal && sameItemsLen;
+          }
+          return false;
+        });
+
+        if (duplicateRecent) {
+          console.warn(`[API /api/orders][Tenant: ${ctx.slug}] Bloqueada duplicata recente do pedido ${order.senha || order.id}`);
+          return res.json({
+            success: true,
+            order: duplicateRecent,
+            updatedAt: ctx.lastUpdated,
+            orders: ctx.storeState.orders,
+          });
+        }
+
         // Se NÃO for uma criação explícita de novo pedido (ex: cliente tentou trocar forma de pagamento ou enviar chat de um pedido antigo que já não existe no servidor), bloqueia a criação para evitar pedidos falsos!
         let orderCreationTs = nowMs;
         if (typeof order.id === 'string' && order.id.startsWith('ord-')) {
@@ -1341,6 +1375,11 @@ async function startServer() {
 
       if (!activeToken || !paymentId) {
         return res.status(400).json({ error: 'Token ou Payment ID ausente.' });
+      }
+
+      // Se for ID simulado ou fallback local (pix-...), nunca consulta API externa nem aprova
+      if (typeof paymentId === 'string' && paymentId.startsWith('pix-')) {
+        return res.json({ id: paymentId, status: 'pending' });
       }
 
       const mpResponse = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
