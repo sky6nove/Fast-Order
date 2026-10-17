@@ -954,7 +954,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
   }, [cartComplements]);
 
   const checkoutComplementGroups = useMemo(() => {
-    return complementGroups.filter((g) => g.ativo && g.finalPedido);
+    return complementGroups.filter((g) => g.ativo && g.finalPedido && g.ativoDelivery !== false);
   }, [complementGroups]);
 
   // Calculate Delivery Fee and Subtotals
@@ -3406,7 +3406,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
               {customizingProduct.gruposComplementosIds && customizingProduct.gruposComplementosIds.length > 0 && (
                 <div className="border-t border-stone-100 pt-4 space-y-4">
                   {customizingProduct.gruposComplementosIds.map((gId) => {
-                    const group = complementGroups.find((g) => g.id === gId && g.ativo);
+                    const group = complementGroups.find((g) => g.id === gId && g.ativo && g.ativoDelivery !== false);
                     if (!group) return null;
                     const groupIngs = ingredients.filter((i) => i.grupoId === group.id && i.ativo);
                     if (groupIngs.length === 0) return null;

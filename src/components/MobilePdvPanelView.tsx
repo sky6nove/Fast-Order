@@ -3362,7 +3362,7 @@ export const MobilePdvPanelView: React.FC<MobilePdvPanelViewProps> = ({ onBackTo
 
               {customizingProduct.gruposComplementosIds &&
                 customizingProduct.gruposComplementosIds.map((groupId) => {
-                  const group = complementGroups.find((g) => g.id === groupId && g.ativo);
+                  const group = complementGroups.find((g) => g.id === groupId && g.ativo && g.ativoBalcao !== false);
                   if (!group) return null;
                   const groupIngs = ingredients.filter((i) => i.ativo && i.grupoId === group.id);
                   if (groupIngs.length === 0) return null;

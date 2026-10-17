@@ -34,6 +34,7 @@ import {
   Folder,
   Clock,
   Layers,
+  Store,
 } from 'lucide-react';
 
 interface TotemViewProps {
@@ -66,7 +67,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
   const [cartComplementsError, setCartComplementsError] = useState<string | null>(null);
 
   const checkoutComplementGroups = useMemo(() => {
-    return (complementGroups || []).filter((g) => g.ativo && g.finalPedido);
+    return (complementGroups || []).filter((g) => g.ativo && g.finalPedido && g.ativoBalcao !== false);
   }, [complementGroups]);
 
   const handleToggleCartComplement = (group: any, ing: any) => {
@@ -166,6 +167,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
   const [pixStatus, setPixStatus] = useState<'pending' | 'approved' | 'rejected' | null>(null);
   const [isSubmittingCaixa, setIsSubmittingCaixa] = useState<boolean>(false);
   const isSubmittingOrderRef = useRef<boolean>(false);
+  const hasCompletedOrderSessionRef = useRef<boolean>(false);
 
   const handleCopyPixCode = () => {
     if (!pixCopyPaste) return;
@@ -227,7 +229,11 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
     setTotemSendingWa(true);
     setTotemWaMsg('');
 
-    const message = `Olá ${customerName || 'Cliente'}! 👋\n\nSegue o código PIX Copia e Cola para pagamento do seu pedido *#${generatedOrderTicket.senha}* (Valor: *R$ ${generatedOrderTicket.total.toFixed(2).replace('.', ',')}*):\n\n${pixCopyPaste}\n\nAbra o aplicativo do seu banco, escolha PIX -> Copia e Cola e cole o código acima para concluir o pagamento.`;
+    const msgIntro = `Olá ${customerName || 'Cliente'}! 👋\n\nSegue abaixo o código PIX Copia e Cola para pagamento do seu pedido *#${generatedOrderTicket.senha}* (Valor: *R$ ${generatedOrderTicket.total.toFixed(2).replace('.', ',')}*):`;
+    const msgPixCode = pixCopyPaste.trim();
+    const msgInstructions = `💡 Copie a mensagem acima com o código PIX, abra o aplicativo do seu banco, escolha PIX -> Copia e Cola e conclua o pagamento.`;
+
+    const fullMessage = `${msgIntro}\n\n${msgPixCode}\n\n${msgInstructions}`;
 
     try {
       const res = await fetch('/api/whatsapp/send', {
@@ -235,16 +241,17 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phone: customerWhatsapp,
-          message,
+          messages: [msgIntro, msgPixCode, msgInstructions],
+          message: fullMessage,
         }),
       });
 
       const data = await res.json();
       if (data.success && data.method === 'baileys') {
-        setTotemWaMsg('Enviado com sucesso via WhatsApp!');
+        setTotemWaMsg('Código PIX enviado em mensagem separada no WhatsApp!');
       } else if (data.waLink) {
         window.open(data.waLink, '_blank');
-        setTotemWaMsg('WhatsApp Web aberto para envio!');
+        setTotemWaMsg('WhatsApp aberto para envio!');
       } else {
         setTotemWaMsg('Enviado via WhatsApp!');
       }
@@ -252,8 +259,8 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
       console.error('Erro ao enviar WhatsApp:', err);
       let clean = customerWhatsapp.replace(/\D/g, '');
       if (clean.length === 10 || clean.length === 11) clean = `55${clean}`;
-      window.open(`https://wa.me/${clean}?text=${encodeURIComponent(message)}`, '_blank');
-      setTotemWaMsg('WhatsApp Web aberto!');
+      window.open(`https://wa.me/${clean}?text=${encodeURIComponent(msgPixCode)}`, '_blank');
+      setTotemWaMsg('WhatsApp aberto com código PIX!');
     } finally {
       setTotemSendingWa(false);
     }
@@ -844,19 +851,25 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
   // Dedicated handler for "Pagar no Balcão e Finalizar" on the PIX screen
   // Guarantees single-order creation, switches screen to Caixa, clears cart, and prevents duplicate clicking
   const handlePayAtCounterAndFinalize = async () => {
-    if (isSubmittingOrderRef.current) return;
+    // If already submitting or an order has already been finalized in this session, do not duplicate
+    if (isSubmittingOrderRef.current || isSubmittingCaixa || hasCompletedOrderSessionRef.current) {
+      return;
+    }
     if (lastCreatedOrder) {
       setSelectedPayment('Caixa');
+      setCheckoutStep('ticket');
       return;
     }
     if (cart.length === 0) {
       if (generatedOrderTicket) {
         setSelectedPayment('Caixa');
+        setCheckoutStep('ticket');
       }
       return;
     }
 
     isSubmittingOrderRef.current = true;
+    hasCompletedOrderSessionRef.current = true;
     setIsSubmittingCaixa(true);
     try {
       setSelectedPayment('Caixa');
@@ -889,6 +902,9 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
       if (settings.impressoras?.totem?.modo === 'automatica') {
         printOrderReceipt(created, settings, 'totem');
       }
+    } catch (err) {
+      console.error('Erro ao finalizar pedido no balcão:', err);
+      hasCompletedOrderSessionRef.current = false;
     } finally {
       setIsSubmittingCaixa(false);
       isSubmittingOrderRef.current = false;
@@ -896,6 +912,9 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
   };
 
   const handleResetTotem = () => {
+    hasCompletedOrderSessionRef.current = false;
+    isSubmittingOrderRef.current = false;
+    setLastCreatedOrder(null);
     setCart([]);
     setCartComplements([]);
     setCartComplementsError(null);
@@ -1779,7 +1798,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
               <div className="space-y-4">
                 {customizingProduct.gruposComplementosIds.map((grpId) => {
                   const grp = complementGroups.find((g) => g.id === grpId);
-                  if (!grp || !grp.ativo) return null;
+                  if (!grp || !grp.ativo || grp.ativoBalcao === false) return null;
 
                   const groupIngs = ingredients.filter((i) => i.grupoId === grp.id && i.ativo);
 
@@ -2743,8 +2762,8 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                                 <MessageSquare size={13} className="text-emerald-400" />
                                 Receber Copia e Cola via WhatsApp
                               </label>
-                              <p className="text-[10px] text-stone-400 leading-tight">
-                                Receba o código PIX no WhatsApp para pagar pelo aplicativo do seu celular
+                              <p className="text-[10px] text-stone-300 leading-tight">
+                                Receba o código PIX no WhatsApp enviado em mensagem separada para copiar com 1 toque no celular
                               </p>
                             </div>
 
@@ -2834,17 +2853,20 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
                     <button
                       type="button"
-                      disabled={isSubmittingCaixa || Boolean(lastCreatedOrder)}
+                      disabled={isSubmittingCaixa || Boolean(lastCreatedOrder) || hasCompletedOrderSessionRef.current}
                       onClick={handlePayAtCounterAndFinalize}
-                      className="w-full py-2 text-stone-500 hover:text-stone-800 text-xs font-medium transition-colors text-center flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="w-full py-3.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold text-xs shadow-sm transition-all flex items-center justify-center gap-2 uppercase tracking-wider cursor-pointer border border-stone-800 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isSubmittingCaixa ? (
                         <>
-                          <Loader2 size={13} className="animate-spin text-stone-500" />
+                          <Loader2 size={15} className="animate-spin text-amber-400" />
                           <span>Finalizando Pedido no Balcão...</span>
                         </>
                       ) : (
-                        <span>Pagar no Balcão e Finalizar</span>
+                        <>
+                          <Store size={16} className="text-amber-400" />
+                          <span>Pagar no Balcão e Finalizar</span>
+                        </>
                       )}
                     </button>
 

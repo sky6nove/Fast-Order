@@ -53,6 +53,26 @@ export function isProductActiveInChannel(
   return true;
 }
 
+/**
+ * Verifica se o grupo de complementos está ativo tanto na chave geral quanto no canal de venda específico.
+ */
+export function isComplementGroupActiveInChannel(
+  group: ComplementGroup,
+  channel: ProductChannel
+): boolean {
+  if (!group.ativo) return false;
+  if (channel === 'balcao') {
+    return group.ativoBalcao !== false;
+  }
+  if (channel === 'delivery') {
+    return group.ativoDelivery !== false;
+  }
+  if (channel === 'marketplace') {
+    return group.ativoMarketplace !== false;
+  }
+  return true;
+}
+
 export function formatProductDisplayPrice(
   product: Product,
   ingredients: Ingredient[],
@@ -72,7 +92,7 @@ export function formatProductDisplayPrice(
 
       for (const gId of product.gruposComplementosIds) {
         const group = complementGroups.find((g) => g.id === gId);
-        if (!group || !group.ativo) continue;
+        if (!group || !isComplementGroupActiveInChannel(group, channel)) continue;
 
         const groupIngs = ingredients.filter((i) => i.grupoId === gId && i.ativo);
         if (groupIngs.length === 0) continue;
@@ -108,7 +128,7 @@ export function formatProductDisplayPrice(
 
         for (const gId of activeGroupIds) {
           const group = complementGroups.find((g) => g.id === gId);
-          if (!group || !group.ativo) continue;
+          if (!group || !isComplementGroupActiveInChannel(group, channel)) continue;
           const groupIngs = ingredients.filter((i) => i.grupoId === gId && i.ativo);
           if (groupIngs.length === 0) continue;
           const minIngPrice = Math.min(...groupIngs.map((i) => i.precoAdicional || 0));

@@ -27,7 +27,10 @@ export interface ComplementGroup {
   minimo: number;
   maximo: number;
   obrigatorio: boolean;
-  ativo: boolean;
+  ativo: boolean; // Chave geral do grupo
+  ativoBalcao?: boolean; // Balcão / Totem / PDV (padrão: true)
+  ativoDelivery?: boolean; // Cardápio Delivery (padrão: true)
+  ativoMarketplace?: boolean; // Marketplace (iFood) (padrão: true)
   finalPedido?: boolean; // Se true, este grupo é oferecido na sacola / finalização do pedido (ex: Deseja talher? Deseja sachê?)
   display_order?: number;
 }

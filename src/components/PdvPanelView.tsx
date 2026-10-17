@@ -5715,7 +5715,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                 {/* Complement Groups */}
                 {customizingProduct.gruposComplementosIds &&
                   customizingProduct.gruposComplementosIds.map((groupId) => {
-                    const group = complementGroups.find((g) => g.id === groupId && g.ativo);
+                    const group = complementGroups.find((g) => g.id === groupId && g.ativo && g.ativoBalcao !== false);
                     if (!group) return null;
 
                     const groupIngs = ingredients.filter((i) => i.ativo && i.grupoId === group.id);

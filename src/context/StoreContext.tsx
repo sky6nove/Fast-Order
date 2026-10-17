@@ -53,7 +53,19 @@ interface StoreContextType {
   deleteComplementGroup: (id: string) => void;
   reorderComplementGroups: (orderedIds: string[]) => void;
   saveComplementGroupWithItems: (
-    groupData: { id?: string; nome: string; descricao?: string; minimo: number; maximo: number; obrigatorio: boolean; ativo: boolean; finalPedido?: boolean },
+    groupData: {
+      id?: string;
+      nome: string;
+      descricao?: string;
+      minimo: number;
+      maximo: number;
+      obrigatorio: boolean;
+      ativo: boolean;
+      finalPedido?: boolean;
+      ativoBalcao?: boolean;
+      ativoDelivery?: boolean;
+      ativoMarketplace?: boolean;
+    },
     items: Array<{ id?: string; nome: string; precoAdicional: number; ativo: boolean }>
   ) => void;
 
@@ -1136,7 +1148,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const saveComplementGroupWithItems = (
-    groupData: { id?: string; nome: string; descricao?: string; minimo: number; maximo: number; obrigatorio: boolean; ativo: boolean; finalPedido?: boolean },
+    groupData: {
+      id?: string;
+      nome: string;
+      descricao?: string;
+      minimo: number;
+      maximo: number;
+      obrigatorio: boolean;
+      ativo: boolean;
+      finalPedido?: boolean;
+      ativoBalcao?: boolean;
+      ativoDelivery?: boolean;
+      ativoMarketplace?: boolean;
+    },
     items: Array<{ id?: string; nome: string; precoAdicional: number; ativo: boolean }>
   ) => {
     isLocalDirtyRef.current = true;
@@ -1151,21 +1175,33 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         maximo: groupData.maximo,
         obrigatorio: groupData.obrigatorio,
         ativo: groupData.ativo,
+        ativoBalcao: groupData.ativoBalcao !== false,
+        ativoDelivery: groupData.ativoDelivery !== false,
+        ativoMarketplace: groupData.ativoMarketplace !== false,
         finalPedido: groupData.finalPedido || false,
       };
       setComplementGroups((prev) => [...prev, newGroup]);
     } else {
-      const updatedGroup: ComplementGroup = {
-        id: groupId,
-        nome: groupData.nome,
-        descricao: groupData.descricao,
-        minimo: groupData.minimo,
-        maximo: groupData.maximo,
-        obrigatorio: groupData.obrigatorio,
-        ativo: groupData.ativo,
-        finalPedido: groupData.finalPedido || false,
-      };
-      setComplementGroups((prev) => prev.map((g) => (g.id === groupId ? updatedGroup : g)));
+      setComplementGroups((prev) =>
+        prev.map((g) => {
+          if (g.id === groupId) {
+            return {
+              ...g,
+              nome: groupData.nome,
+              descricao: groupData.descricao,
+              minimo: groupData.minimo,
+              maximo: groupData.maximo,
+              obrigatorio: groupData.obrigatorio,
+              ativo: groupData.ativo,
+              ativoBalcao: groupData.ativoBalcao !== undefined ? groupData.ativoBalcao : (g.ativoBalcao !== false),
+              ativoDelivery: groupData.ativoDelivery !== undefined ? groupData.ativoDelivery : (g.ativoDelivery !== false),
+              ativoMarketplace: groupData.ativoMarketplace !== undefined ? groupData.ativoMarketplace : (g.ativoMarketplace !== false),
+              finalPedido: groupData.finalPedido || false,
+            };
+          }
+          return g;
+        })
+      );
     }
 
     // Now update ingredients for this group

@@ -37,6 +37,9 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
   const [maximo, setMaximo] = useState(1);
   const [obrigatorio, setObrigatorio] = useState(false);
   const [ativo, setAtivo] = useState(true);
+  const [ativoBalcao, setAtivoBalcao] = useState(true);
+  const [ativoDelivery, setAtivoDelivery] = useState(true);
+  const [ativoMarketplace, setAtivoMarketplace] = useState(true);
   const [finalPedido, setFinalPedido] = useState(false);
 
   // Items for the group in modal
@@ -55,10 +58,14 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
       setEditingGroup(group);
       setNome(group.nome);
       setDescricao(group.descricao || '');
-      setMinimo(group.minimo);
-      setMaximo(group.maximo);
-      setObrigatorio(group.obrigatorio);
+      const groupMin = Number(group.minimo) || 0;
+      setMinimo(groupMin);
+      setMaximo(Number(group.maximo) || 1);
+      setObrigatorio(groupMin > 0 ? true : !!group.obrigatorio);
       setAtivo(group.ativo);
+      setAtivoBalcao(group.ativoBalcao !== false);
+      setAtivoDelivery(group.ativoDelivery !== false);
+      setAtivoMarketplace(group.ativoMarketplace !== false);
       setFinalPedido(!!group.finalPedido);
 
       // Load items for this group
@@ -79,6 +86,9 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
       setMaximo(1);
       setObrigatorio(false);
       setAtivo(true);
+      setAtivoBalcao(true);
+      setAtivoDelivery(true);
+      setAtivoMarketplace(true);
       setFinalPedido(false);
       setGroupItems([]);
     }
@@ -86,6 +96,36 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
     setNewItemPrice('0,00');
     setNewItemActive(true);
     setIsModalOpen(true);
+  };
+
+  // Se Seleção Mínima maior que 0 já seleciona Obrigatório automaticamente. Se 0, desmarca Obrigatório.
+  const handleMinimoChange = (valStr: string) => {
+    const val = parseInt(valStr, 10);
+    const parsed = isNaN(val) || val < 0 ? 0 : val;
+    setMinimo(parsed);
+    if (parsed > 0) {
+      setObrigatorio(true);
+      if (maximo < parsed) {
+        setMaximo(parsed);
+      }
+    } else {
+      setObrigatorio(false);
+    }
+  };
+
+  // Se seleciona Obrigatório e o mínimo é 0, o 0 vira 1 automaticamente. Se desmarca, mínimo vira 0.
+  const handleObrigatorioChange = (checked: boolean) => {
+    setObrigatorio(checked);
+    if (checked) {
+      if (minimo === 0) {
+        setMinimo(1);
+        if (maximo < 1) {
+          setMaximo(1);
+        }
+      }
+    } else {
+      setMinimo(0);
+    }
   };
 
   const handleAddItemToGroup = (e?: React.FormEvent) => {
@@ -124,14 +164,22 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
     e.preventDefault();
     if (!nome.trim()) return;
 
+    const parsedMin = Number(minimo) || 0;
+    const isObligatory = parsedMin > 0 ? true : obrigatorio;
+    const finalMin = isObligatory ? Math.max(1, parsedMin) : 0;
+    const finalMax = Math.max(finalMin, Number(maximo) || 1);
+
     const groupData = {
       id: editingGroup ? editingGroup.id : undefined,
       nome: nome.trim(),
       descricao: descricao.trim(),
-      minimo: Number(minimo),
-      maximo: Number(maximo),
-      obrigatorio,
+      minimo: finalMin,
+      maximo: finalMax,
+      obrigatorio: isObligatory,
       ativo,
+      ativoBalcao,
+      ativoDelivery,
+      ativoMarketplace,
       finalPedido,
     };
 
@@ -238,6 +286,86 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
                   </div>
                   <div>
                     Máximo: <span className="font-serif font-bold text-stone-900">{grp.maximo}</span>
+                  </div>
+                </div>
+
+                {/* Canais de Venda: Balcão / Totem / PDV, Cardápio Delivery, Marketplace (iFood) */}
+                <div className="p-2.5 bg-[#FAF8F5] rounded-xl border border-stone-200/90 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-stone-600">
+                      Canais de Atendimento:
+                    </span>
+                    <span className="text-[10px] text-stone-400 font-medium">Toque p/ alternar</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        saveComplementGroupWithItems(
+                          { ...grp, ativoBalcao: !(grp.ativoBalcao !== false) },
+                          groupIngredients
+                        )
+                      }
+                      className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border transition-all cursor-pointer flex flex-col items-center justify-center text-center gap-0.5 ${
+                        grp.ativo && grp.ativoBalcao !== false
+                          ? 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100 shadow-2xs'
+                          : 'bg-stone-100 text-stone-400 border-stone-200 line-through hover:bg-stone-200'
+                      }`}
+                      title="Balcão / Totem / PDV: Clique para ativar ou inativar"
+                    >
+                      <span className="flex items-center gap-1 font-extrabold">🏪 Balcão/PDV</span>
+                      <span className={`text-[9px] font-semibold px-1 py-0.2 rounded ${
+                        grp.ativo && grp.ativoBalcao !== false ? 'text-emerald-700 bg-emerald-100/80' : 'text-stone-400'
+                      }`}>
+                        {grp.ativo && grp.ativoBalcao !== false ? 'Ativo' : 'Inativo'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        saveComplementGroupWithItems(
+                          { ...grp, ativoDelivery: !(grp.ativoDelivery !== false) },
+                          groupIngredients
+                        )
+                      }
+                      className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border transition-all cursor-pointer flex flex-col items-center justify-center text-center gap-0.5 ${
+                        grp.ativo && grp.ativoDelivery !== false
+                          ? 'bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100 shadow-2xs'
+                          : 'bg-stone-100 text-stone-400 border-stone-200 line-through hover:bg-stone-200'
+                      }`}
+                      title="Cardápio Delivery: Clique para ativar ou inativar"
+                    >
+                      <span className="flex items-center gap-1 font-extrabold">🛵 Delivery</span>
+                      <span className={`text-[9px] font-semibold px-1 py-0.2 rounded ${
+                        grp.ativo && grp.ativoDelivery !== false ? 'text-amber-800 bg-amber-100/80' : 'text-stone-400'
+                      }`}>
+                        {grp.ativo && grp.ativoDelivery !== false ? 'Ativo' : 'Inativo'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        saveComplementGroupWithItems(
+                          { ...grp, ativoMarketplace: !(grp.ativoMarketplace !== false) },
+                          groupIngredients
+                        )
+                      }
+                      className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border transition-all cursor-pointer flex flex-col items-center justify-center text-center gap-0.5 ${
+                        grp.ativo && grp.ativoMarketplace !== false
+                          ? 'bg-rose-50 text-rose-950 border-rose-300 hover:bg-rose-100 shadow-2xs'
+                          : 'bg-stone-100 text-stone-400 border-stone-200 line-through hover:bg-stone-200'
+                      }`}
+                      title="Marketplace (iFood): Clique para ativar ou inativar"
+                    >
+                      <span className="flex items-center gap-1 font-extrabold">🛍️ iFood/Mkt</span>
+                      <span className={`text-[9px] font-semibold px-1 py-0.2 rounded ${
+                        grp.ativo && grp.ativoMarketplace !== false ? 'text-rose-800 bg-rose-100/80' : 'text-stone-400'
+                      }`}>
+                        {grp.ativo && grp.ativoMarketplace !== false ? 'Ativo' : 'Inativo'}
+                      </span>
+                    </button>
                   </div>
                 </div>
 
@@ -459,10 +587,10 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
                       type="number"
                       min="0"
                       value={minimo}
-                      onChange={(e) => setMinimo(parseInt(e.target.value) || 0)}
+                      onChange={(e) => handleMinimoChange(e.target.value)}
                       className="w-full px-3 py-1.5 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-sm bg-white"
                     />
-                    <span className="text-[10px] text-stone-400 mt-0.5 block">0 = escolha opcional</span>
+                    <span className="text-[10px] text-stone-400 mt-0.5 block">0 = escolha opcional | &gt; 0 = obrigatório</span>
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-stone-600 uppercase tracking-wider mb-1">
@@ -472,7 +600,14 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
                       type="number"
                       min="1"
                       value={maximo}
-                      onChange={(e) => setMaximo(parseInt(e.target.value) || 1)}
+                      onChange={(e) => {
+                        const parsed = parseInt(e.target.value, 10);
+                        const val = isNaN(parsed) || parsed < 1 ? 1 : parsed;
+                        setMaximo(val);
+                        if (val < minimo) {
+                          setMinimo(val);
+                        }
+                      }}
                       className="w-full px-3 py-1.5 rounded-lg border border-stone-300 focus:outline-hidden focus:border-[#D94B2B] font-medium text-stone-900 text-sm bg-white"
                     />
                     <span className="text-[10px] text-stone-400 mt-0.5 block">Qtd máxima de opções</span>
@@ -480,13 +615,18 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
                 </div>
 
                 <div className="grid grid-cols-2 gap-4 pt-2 border-t border-stone-100">
-                  <label className="flex items-center justify-between p-2 rounded-lg bg-stone-50 border border-stone-200 cursor-pointer">
-                    <span className="text-xs font-semibold text-stone-800">Obrigatório</span>
+                  <label className="flex items-center justify-between p-2 rounded-lg bg-stone-50 border border-stone-200 cursor-pointer hover:bg-stone-100/60 transition-colors">
+                    <div>
+                      <span className="text-xs font-semibold text-stone-800 block">Obrigatório</span>
+                      <span className="text-[10px] text-stone-400">
+                        {obrigatorio ? 'Exige seleção (Mín >= 1)' : 'Opcional (Mín = 0)'}
+                      </span>
+                    </div>
                     <input
                       type="checkbox"
                       checked={obrigatorio}
-                      onChange={(e) => setObrigatorio(e.target.checked)}
-                      className="rounded text-[#D94B2B] focus:ring-[#D94B2B] h-4 w-4"
+                      onChange={(e) => handleObrigatorioChange(e.target.checked)}
+                      className="rounded text-[#D94B2B] focus:ring-[#D94B2B] h-4 w-4 cursor-pointer"
                     />
                   </label>
 
@@ -524,6 +664,68 @@ export const ComplementGroupsView: React.FC<ComplementGroupsViewProps> = ({ embe
                       </p>
                     </div>
                   </label>
+                </div>
+
+                {/* Configuração de Canais de Atendimento (Balcão / Totem / PDV, Cardápio Delivery, Marketplace iFood) */}
+                <div className="pt-3 border-t border-stone-100 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="block text-[11px] font-bold uppercase tracking-wider text-stone-700">
+                      Disponibilidade nos Canais de Venda
+                    </span>
+                    <span className="text-[10px] text-stone-400">Ative ou inative por canal</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <label className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-all ${
+                      ativoBalcao ? 'bg-emerald-50/80 border-emerald-300 ring-1 ring-emerald-400/20' : 'bg-stone-50 border-stone-200 opacity-70'
+                    }`}>
+                      <div className="space-y-0.5">
+                        <span className="text-xs font-bold text-stone-900 flex items-center gap-1">🏪 Balcão / PDV</span>
+                        <span className={`text-[10px] font-medium block ${ativoBalcao ? 'text-emerald-700 font-bold' : 'text-stone-400'}`}>
+                          {ativoBalcao ? 'Ativo no Balcão' : 'Inativo no Balcão'}
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={ativoBalcao}
+                        onChange={(e) => setAtivoBalcao(e.target.checked)}
+                        className="rounded text-emerald-600 focus:ring-emerald-500 h-4 w-4"
+                      />
+                    </label>
+
+                    <label className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-all ${
+                      ativoDelivery ? 'bg-amber-50/80 border-amber-300 ring-1 ring-amber-400/20' : 'bg-stone-50 border-stone-200 opacity-70'
+                    }`}>
+                      <div className="space-y-0.5">
+                        <span className="text-xs font-bold text-stone-900 flex items-center gap-1">🛵 Cardápio Delivery</span>
+                        <span className={`text-[10px] font-medium block ${ativoDelivery ? 'text-amber-800 font-bold' : 'text-stone-400'}`}>
+                          {ativoDelivery ? 'Ativo no Delivery' : 'Inativo no Delivery'}
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={ativoDelivery}
+                        onChange={(e) => setAtivoDelivery(e.target.checked)}
+                        className="rounded text-amber-600 focus:ring-amber-500 h-4 w-4"
+                      />
+                    </label>
+
+                    <label className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-all ${
+                      ativoMarketplace ? 'bg-rose-50/80 border-rose-300 ring-1 ring-rose-400/20' : 'bg-stone-50 border-stone-200 opacity-70'
+                    }`}>
+                      <div className="space-y-0.5">
+                        <span className="text-xs font-bold text-stone-900 flex items-center gap-1">🛍️ iFood / Mkt</span>
+                        <span className={`text-[10px] font-medium block ${ativoMarketplace ? 'text-rose-800 font-bold' : 'text-stone-400'}`}>
+                          {ativoMarketplace ? 'Ativo no iFood' : 'Inativo no iFood'}
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={ativoMarketplace}
+                        onChange={(e) => setAtivoMarketplace(e.target.checked)}
+                        className="rounded text-rose-600 focus:ring-rose-500 h-4 w-4"
+                      />
+                    </label>
+                  </div>
                 </div>
               </div>
 
