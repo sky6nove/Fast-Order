@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
-import { AppUser, SystemPermission } from '../types';
+import { AppUser, SystemPermission, ManagerAlertSettings } from '../types';
 import { ALL_SYSTEM_PERMISSIONS } from '../data/initialData';
 import {
   Users,
@@ -20,10 +20,18 @@ import {
   Check,
   AlertTriangle,
   UserCheck,
+  Phone,
+  MessageSquare,
+  Bell,
+  Send,
+  Loader2,
+  Pause,
+  ShoppingBag,
+  Banknote,
 } from 'lucide-react';
 
 export const UsersView: React.FC = () => {
-  const { users, currentUser, addUser, updateUser, deleteUser } = useStore();
+  const { users, currentUser, settings, addUser, updateUser, deleteUser } = useStore();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -36,6 +44,13 @@ export const UsersView: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState<'admin' | 'operador'>('operador');
   const [ativo, setAtivo] = useState(true);
+  const [whatsapp, setWhatsapp] = useState('');
+  const [alertasPausaTurno, setAlertasPausaTurno] = useState(false);
+  const [alertasPausaProduto, setAlertasPausaProduto] = useState(false);
+  const [alertasCancelamentoPedido, setAlertasCancelamentoPedido] = useState(false);
+  const [alertasSangriaCaixa, setAlertasSangriaCaixa] = useState(false);
+  const [testWaSending, setTestWaSending] = useState(false);
+  const [testWaFeedback, setTestWaFeedback] = useState<string | null>(null);
   const [permissoes, setPermissoes] = useState<SystemPermission[]>([
     'dashboard',
     'orders',
@@ -52,6 +67,12 @@ export const UsersView: React.FC = () => {
     setShowPassword(false);
     setRole('operador');
     setAtivo(true);
+    setWhatsapp('');
+    setAlertasPausaTurno(false);
+    setAlertasPausaProduto(false);
+    setAlertasCancelamentoPedido(false);
+    setAlertasSangriaCaixa(false);
+    setTestWaFeedback(null);
     setPermissoes(['dashboard', 'orders', 'pdv']);
     setFormError('');
     setIsModalOpen(true);
@@ -66,9 +87,45 @@ export const UsersView: React.FC = () => {
     setShowPassword(false);
     setRole(user.role);
     setAtivo(user.ativo);
+    setWhatsapp(user.whatsapp || '');
+    setAlertasPausaTurno(!!user.alertasGerente?.pausaTurno);
+    setAlertasPausaProduto(!!user.alertasGerente?.pausaProduto);
+    setAlertasCancelamentoPedido(!!user.alertasGerente?.cancelamentoPedido);
+    setAlertasSangriaCaixa(!!user.alertasGerente?.sangriaFechamentoCaixa);
+    setTestWaFeedback(null);
     setPermissoes(user.permissoes || []);
     setFormError('');
     setIsModalOpen(true);
+  };
+
+  const handleTestWhatsApp = async () => {
+    const cleanPhone = whatsapp.replace(/\D/g, '');
+    if (cleanPhone.length < 8) {
+      setTestWaFeedback('⚠️ Informe um número de WhatsApp válido com DDD para testar.');
+      return;
+    }
+    setTestWaSending(true);
+    setTestWaFeedback(null);
+    try {
+      const res = await fetch('/api/whatsapp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: cleanPhone,
+          message: `🔔 *TESTE DE ALERTA DO GERENTE - ${settings.nomeLoja || 'FastOrder'}*\n\nOlá ${nome.trim() || username.trim()}! Se você recebeu esta mensagem, o seu WhatsApp está configurado com sucesso para receber alertas do sistema (Pausa de Turno, Pausa de Produto, Cancelamento de Pedido, etc.). ✅`,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setTestWaFeedback('✅ Alerta de teste enviado com sucesso via WhatsApp!');
+      } else {
+        setTestWaFeedback(`⚠️ ${data.error || 'Não foi possível disparar WhatsApp. Verifique se o WhatsApp está conectado nas Configurações.'}`);
+      }
+    } catch (e: any) {
+      setTestWaFeedback('⚠️ Erro de rede ao disparar teste de mensagem.');
+    } finally {
+      setTestWaSending(false);
+    }
   };
 
   // Toggle permission checkbox
@@ -124,6 +181,13 @@ export const UsersView: React.FC = () => {
         ? ALL_SYSTEM_PERMISSIONS.map((p) => p.id)
         : permissoes;
 
+    const finalAlertasGerente: ManagerAlertSettings = {
+      pausaTurno: alertasPausaTurno,
+      pausaProduto: alertasPausaProduto,
+      cancelamentoPedido: alertasCancelamentoPedido,
+      sangriaFechamentoCaixa: alertasSangriaCaixa,
+    };
+
     if (editingUserId) {
       updateUser(editingUserId, {
         nome: nome.trim() || cleanUsername,
@@ -131,6 +195,8 @@ export const UsersView: React.FC = () => {
         password: password.trim(),
         role,
         ativo,
+        whatsapp: whatsapp.trim(),
+        alertasGerente: finalAlertasGerente,
         permissoes: finalPermissions,
       });
     } else {
@@ -140,6 +206,8 @@ export const UsersView: React.FC = () => {
         password: password.trim(),
         role,
         ativo,
+        whatsapp: whatsapp.trim(),
+        alertasGerente: finalAlertasGerente,
         permissoes: finalPermissions,
       });
     }
@@ -263,6 +331,7 @@ export const UsersView: React.FC = () => {
             <thead>
               <tr className="border-b border-stone-200/80 bg-stone-50/50 text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
                 <th className="py-3 px-5">Usuário / Nome</th>
+                <th className="py-3 px-4">WhatsApp & Alertas</th>
                 <th className="py-3 px-4">Perfil</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4">Áreas Permitidas</th>
@@ -273,7 +342,7 @@ export const UsersView: React.FC = () => {
             <tbody className="divide-y divide-stone-100 text-sm">
               {filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-stone-400 text-xs">
+                  <td colSpan={7} className="py-10 text-center text-stone-400 text-xs">
                     Nenhum usuário encontrado com o termo buscado.
                   </td>
                 </tr>
@@ -302,6 +371,45 @@ export const UsersView: React.FC = () => {
                             <span className="text-xs text-stone-500 font-mono">@{user.username}</span>
                           </div>
                         </div>
+                      </td>
+
+                      {/* WhatsApp & Alertas do Gerente */}
+                      <td className="py-4 px-4">
+                        {user.whatsapp ? (
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
+                              <Phone size={12} className="text-emerald-600 shrink-0" />
+                              <span>{user.whatsapp}</span>
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {user.alertasGerente?.pausaTurno && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-amber-100 text-amber-900 border border-amber-200" title="Alerta de Pausa do Turno">
+                                  ⏸️ Turno
+                                </span>
+                              )}
+                              {user.alertasGerente?.pausaProduto && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-orange-100 text-orange-900 border border-orange-200" title="Alerta de Pausa de Produto">
+                                  🍔 Produto
+                                </span>
+                              )}
+                              {user.alertasGerente?.cancelamentoPedido && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-red-100 text-red-900 border border-red-200" title="Alerta de Cancelamento de Pedido">
+                                  ❌ Cancelamento
+                                </span>
+                              )}
+                              {user.alertasGerente?.sangriaFechamentoCaixa && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-200" title="Alerta de Sangria/Caixa">
+                                  💵 Caixa
+                                </span>
+                              )}
+                              {!user.alertasGerente?.pausaTurno && !user.alertasGerente?.pausaProduto && !user.alertasGerente?.cancelamentoPedido && !user.alertasGerente?.sangriaFechamentoCaixa && (
+                                <span className="text-[10px] text-stone-400 italic">Sem alertas ativos</span>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-stone-400 italic">Sem WhatsApp</span>
+                        )}
                       </td>
 
                       {/* Role */}
@@ -513,6 +621,157 @@ export const UsersView: React.FC = () => {
                 <label htmlFor="user-status-active" className="text-xs font-bold text-stone-800 cursor-pointer">
                   Usuário Ativo (Pode fazer login no sistema)
                 </label>
+              </div>
+
+              {/* WhatsApp & Alertas do Gerente */}
+              <div className="p-4 bg-amber-50/50 border border-amber-200/90 rounded-2xl space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-200/60 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                      <Phone size={16} />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-950">
+                        Número de WhatsApp & Alertas do Gerente
+                      </h4>
+                      <p className="text-[11px] text-amber-900/80">
+                        Notificações operacionais automáticas enviadas para o WhatsApp deste usuário.
+                      </p>
+                    </div>
+                  </div>
+
+                  {whatsapp.trim().length >= 8 && (
+                    <button
+                      type="button"
+                      onClick={handleTestWhatsApp}
+                      disabled={testWaSending}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0"
+                    >
+                      {testWaSending ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
+                      <span>{testWaSending ? 'Enviando...' : 'Testar WhatsApp'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {testWaFeedback && (
+                  <div className={`p-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 ${
+                    testWaFeedback.startsWith('✅')
+                      ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                      : 'bg-amber-100 text-amber-950 border border-amber-300'
+                  }`}>
+                    <span>{testWaFeedback}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                    Número de WhatsApp (com DDD)
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-stone-400">
+                      <Phone size={14} className="text-emerald-600" />
+                    </div>
+                    <input
+                      type="tel"
+                      value={whatsapp}
+                      onChange={(e) => setWhatsapp(e.target.value)}
+                      placeholder="Ex: (11) 99999-9999 ou 11999999999"
+                      className="w-full pl-9 pr-3.5 py-2 text-sm bg-white border border-stone-200 rounded-xl focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 outline-none text-stone-900 font-mono"
+                    />
+                  </div>
+                  <p className="text-[10px] text-stone-500 mt-1">
+                    Cadastre o telefone do gerente/administrador. Os eventos marcados abaixo serão disparados para este número.
+                  </p>
+                </div>
+
+                {/* Checkboxes de Alertas */}
+                <div className="space-y-2 pt-1">
+                  <span className="text-xs font-bold text-stone-800 uppercase tracking-wider block">
+                    Eventos para Alerta no WhatsApp:
+                  </span>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {/* 1. Pausa de Turno */}
+                    <label className={`p-2.5 rounded-xl border flex items-start gap-2.5 transition-all cursor-pointer ${
+                      alertasPausaTurno ? 'bg-amber-100/70 border-amber-400 text-amber-950 font-medium' : 'bg-white border-stone-200 text-stone-700'
+                    }`}>
+                      <input
+                        type="checkbox"
+                        checked={alertasPausaTurno}
+                        onChange={(e) => setAlertasPausaTurno(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B] cursor-pointer"
+                      />
+                      <div className="text-xs">
+                        <span className="font-bold flex items-center gap-1 text-stone-900">
+                          <span>⏸️</span> Pausa de Turno
+                        </span>
+                        <span className="text-[10px] text-stone-500 block leading-tight mt-0.5">
+                          Alerta imediato quando o turno for pausado (15m, 30m, 1h, etc.) ou reaberto no PDV.
+                        </span>
+                      </div>
+                    </label>
+
+                    {/* 2. Pausa de Produto */}
+                    <label className={`p-2.5 rounded-xl border flex items-start gap-2.5 transition-all cursor-pointer ${
+                      alertasPausaProduto ? 'bg-amber-100/70 border-amber-400 text-amber-950 font-medium' : 'bg-white border-stone-200 text-stone-700'
+                    }`}>
+                      <input
+                        type="checkbox"
+                        checked={alertasPausaProduto}
+                        onChange={(e) => setAlertasPausaProduto(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B] cursor-pointer"
+                      />
+                      <div className="text-xs">
+                        <span className="font-bold flex items-center gap-1 text-stone-900">
+                          <span>🍔</span> Pausa de Produto
+                        </span>
+                        <span className="text-[10px] text-stone-500 block leading-tight mt-0.5">
+                          Alerta quando algum item for pausado/esgotado no cardápio ou reativado.
+                        </span>
+                      </div>
+                    </label>
+
+                    {/* 3. Cancelamento de Pedido */}
+                    <label className={`p-2.5 rounded-xl border flex items-start gap-2.5 transition-all cursor-pointer ${
+                      alertasCancelamentoPedido ? 'bg-red-50 border-red-300 text-red-950 font-medium' : 'bg-white border-stone-200 text-stone-700'
+                    }`}>
+                      <input
+                        type="checkbox"
+                        checked={alertasCancelamentoPedido}
+                        onChange={(e) => setAlertasCancelamentoPedido(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B] cursor-pointer"
+                      />
+                      <div className="text-xs">
+                        <span className="font-bold flex items-center gap-1 text-stone-900">
+                          <span>❌</span> Cancelamento de Pedido
+                        </span>
+                        <span className="text-[10px] text-stone-500 block leading-tight mt-0.5">
+                          Alerta quando um pedido for cancelado ou recusado pela equipe.
+                        </span>
+                      </div>
+                    </label>
+
+                    {/* 4. Sangria / Fechamento de Caixa */}
+                    <label className={`p-2.5 rounded-xl border flex items-start gap-2.5 transition-all cursor-pointer ${
+                      alertasSangriaCaixa ? 'bg-emerald-50 border-emerald-300 text-emerald-950 font-medium' : 'bg-white border-stone-200 text-stone-700'
+                    }`}>
+                      <input
+                        type="checkbox"
+                        checked={alertasSangriaCaixa}
+                        onChange={(e) => setAlertasSangriaCaixa(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 text-[#D94B2B] rounded border-stone-300 focus:ring-[#D94B2B] cursor-pointer"
+                      />
+                      <div className="text-xs">
+                        <span className="font-bold flex items-center gap-1 text-stone-900">
+                          <span>💵</span> Sangria & Fechamento
+                        </span>
+                        <span className="text-[10px] text-stone-500 block leading-tight mt-0.5">
+                          Alerta em movimentações de dinheiro ou fechamento de turno do caixa.
+                        </span>
+                      </div>
+                    </label>
+                  </div>
+                </div>
               </div>
 
               {/* Checkboxes de Permissões */}

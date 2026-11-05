@@ -1,4 +1,13 @@
-import { ShiftSettings, ShiftItem, ScheduledPause, Product, Category, ProductChannel } from '../types';
+import {
+  ShiftSettings,
+  ShiftItem,
+  ScheduledPause,
+  ShiftActivePause,
+  ShiftPauseDurationType,
+  Product,
+  Category,
+  ProductChannel,
+} from '../types';
 import { isProductActiveInChannel } from './productPriceUtils';
 
 export interface ShiftStatusResult {
@@ -7,7 +16,116 @@ export interface ShiftStatusResult {
   activeNormalShifts: ShiftItem[];
   activeSpecialShifts: ShiftItem[];
   activePause?: ScheduledPause;
+  activeShiftPause?: ShiftActivePause;
   message?: string;
+}
+
+export function calculatePauseEndTime(
+  duration: ShiftPauseDurationType,
+  startDate: Date = new Date()
+): Date | null {
+  const d = new Date(startDate);
+  switch (duration) {
+    case '15min':
+      return new Date(d.getTime() + 15 * 60 * 1000);
+    case '30min':
+      return new Date(d.getTime() + 30 * 60 * 1000);
+    case '1h':
+      return new Date(d.getTime() + 60 * 60 * 1000);
+    case '12h':
+      return new Date(d.getTime() + 12 * 60 * 60 * 1000);
+    case '24h':
+      return new Date(d.getTime() + 24 * 60 * 60 * 1000);
+    case 'indefinido':
+      return null;
+    default:
+      return null;
+  }
+}
+
+export function formatPauseDurationLabel(duration: ShiftPauseDurationType): string {
+  switch (duration) {
+    case '15min':
+      return '15 Minutos';
+    case '30min':
+      return '30 Minutos';
+    case '1h':
+      return '1 Hora';
+    case '12h':
+      return '12 Horas';
+    case '24h':
+      return '24 Horas';
+    case 'indefinido':
+      return 'Até Despausar (Indefinido)';
+    default:
+      return duration;
+  }
+}
+
+export function getPauseRemainingFormatted(
+  pause?: ShiftActivePause | null,
+  now: Date = new Date()
+): {
+  label: string;
+  isExpired: boolean;
+  remainingSecs: number;
+  isPaused: boolean;
+  isIndefinite: boolean;
+  formattedRemaining: string;
+} {
+  if (!pause || !pause.ativo) {
+    return {
+      label: 'Inativo',
+      isExpired: true,
+      remainingSecs: 0,
+      isPaused: false,
+      isIndefinite: false,
+      formattedRemaining: '0s',
+    };
+  }
+  if (!pause.terminaEm || pause.tipoDuracao === 'indefinido') {
+    return {
+      label: 'Pausado até despausar manualmente',
+      isExpired: false,
+      remainingSecs: Infinity,
+      isPaused: true,
+      isIndefinite: true,
+      formattedRemaining: 'Até despausar',
+    };
+  }
+
+  const endMs = new Date(pause.terminaEm).getTime();
+  const diffMs = endMs - now.getTime();
+
+  if (diffMs <= 0) {
+    return {
+      label: 'Tempo de pausa esgotado',
+      isExpired: true,
+      remainingSecs: 0,
+      isPaused: false,
+      isIndefinite: false,
+      formattedRemaining: 'Expirado',
+    };
+  }
+
+  const totalSecs = Math.floor(diffMs / 1000);
+  const hours = Math.floor(totalSecs / 3600);
+  const mins = Math.floor((totalSecs % 3600) / 60);
+  const secs = totalSecs % 60;
+
+  const shortFmt =
+    hours > 0
+      ? `${hours}h ${mins.toString().padStart(2, '0')}m`
+      : `${mins}m ${secs.toString().padStart(2, '0')}s`;
+
+  return {
+    label: `${shortFmt} restantes`,
+    isExpired: false,
+    remainingSecs: totalSecs,
+    isPaused: true,
+    isIndefinite: false,
+    formattedRemaining: shortFmt,
+  };
 }
 
 /**
@@ -133,6 +251,25 @@ export function getCurrentShiftStatus(
       activeNormalShifts: [],
       activeSpecialShifts: [],
     };
+  }
+
+  // 0. Verifica pausa rápida do turno (acionada via PDV: 15min, 30min, 1h, 12h, 24h, até despausar)
+  if (shiftSettings.pausaAtual && shiftSettings.pausaAtual.ativo) {
+    const isExpired = shiftSettings.pausaAtual.terminaEm
+      ? new Date(shiftSettings.pausaAtual.terminaEm).getTime() <= referenceDate.getTime()
+      : false;
+
+    if (!isExpired) {
+      const remaining = getPauseRemainingFormatted(shiftSettings.pausaAtual, referenceDate);
+      return {
+        isShiftActive: false,
+        mode: 'pausado',
+        activeNormalShifts: [],
+        activeSpecialShifts: [],
+        activeShiftPause: shiftSettings.pausaAtual,
+        message: `Turno Pausado (${remaining.label})`,
+      };
+    }
   }
 
   // 1. Verifica pausa programada

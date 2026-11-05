@@ -1225,7 +1225,7 @@ export const OrdersView: React.FC = () => {
 
                                 {/* Items List (Visible when expanded) */}
                                 {isExpanded && (
-                                  <div className="py-1.5 border-y border-stone-100 space-y-1 text-xs max-h-[120px] overflow-y-auto">
+                                  <div className="py-1.5 border-y border-stone-100 space-y-1 text-xs max-h-[160px] overflow-y-auto">
                                     {ord.itens.map((it) => (
                                       <div key={it.id} className="flex justify-between text-stone-700 text-[11px]">
                                         <span className="font-medium line-clamp-1">
@@ -1236,6 +1236,25 @@ export const OrdersView: React.FC = () => {
                                         </span>
                                       </div>
                                     ))}
+                                    {ord.complementosPedido && ord.complementosPedido.length > 0 && (
+                                      <div className="pt-1 mt-1 border-t border-dashed border-stone-200">
+                                        <span className="text-[10px] font-bold text-amber-900 block mb-0.5">
+                                          🛍️ Adicionais de Sacola:
+                                        </span>
+                                        {ord.complementosPedido.map((c, cIdx) => {
+                                          const qty = Number(c.quantidade) || 1;
+                                          const price = Number(c.preco) || 0;
+                                          return (
+                                            <div key={cIdx} className="flex justify-between text-[10px] text-stone-600">
+                                              <span>+ {qty > 1 ? `${qty}x ` : ''}{c.ingredienteNome || c.nome}</span>
+                                              <span className="font-mono text-stone-500">
+                                                {price > 0 ? `R$ ${(price * qty).toFixed(2).replace('.', ',')}` : 'Grátis'}
+                                              </span>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
                                   </div>
                                 )}
 
@@ -1808,6 +1827,37 @@ export const OrdersView: React.FC = () => {
                 ))}
               </div>
             </div>
+
+            {selectedOrder.complementosPedido && selectedOrder.complementosPedido.length > 0 && (
+              <div className="space-y-1.5 p-3 rounded-xl bg-amber-50/70 border border-amber-200/80">
+                <h4 className="text-xs font-bold text-amber-950 flex items-center gap-1.5 uppercase tracking-wide">
+                  <span>🛍️ Complementos da Sacola / Final do Pedido</span>
+                </h4>
+                <div className="divide-y divide-amber-200/50">
+                  {selectedOrder.complementosPedido.map((c, cIdx) => {
+                    const qty = Number(c.quantidade) || 1;
+                    const price = Number(c.preco) || 0;
+                    return (
+                      <div key={cIdx} className="py-1.5 flex justify-between items-center text-xs">
+                        <div className="space-y-0.5">
+                          <span className="font-semibold text-stone-900">
+                            {qty > 1 ? `${qty}x ` : ''}{c.ingredienteNome || c.nome}
+                          </span>
+                          {c.grupoNome && (
+                            <span className="text-[10px] text-stone-500 block">
+                              Grupo: {c.grupoNome}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-mono font-medium text-stone-700">
+                          {price > 0 ? `R$ ${(price * qty).toFixed(2).replace('.', ',')}` : 'Grátis'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="flex justify-between items-center text-sm font-serif font-bold text-stone-900 pt-2 border-t border-stone-200">
               <span>Total do Pedido:</span>

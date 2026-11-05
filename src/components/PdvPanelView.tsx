@@ -11,7 +11,13 @@ import {
   isOrderOlderThan48Hours,
   normalizeForgottenOrderAfter24h,
 } from '../utils/orderUtils';
-import { getAvailableProductsForCurrentShift, getCurrentShiftStatus } from '../utils/shiftUtils';
+import {
+  getAvailableProductsForCurrentShift,
+  getCurrentShiftStatus,
+  getPauseRemainingFormatted,
+  formatPauseDurationLabel,
+} from '../utils/shiftUtils';
+import { ShiftPauseModal } from './ShiftPauseModal';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { getDeliveryRadiusInfo } from '../utils/addressUtils';
 import { formatProductDisplayPrice, getProductChannelPrice, isProductActiveInChannel } from '../utils/productPriceUtils';
@@ -23,6 +29,8 @@ import {
   Calendar,
   CheckCircle2,
   Bike,
+  Pause,
+  Play,
   Plus,
   Minus,
   Search,
@@ -119,6 +127,10 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
     dispatchIfoodOrderAction,
     cancelIfoodOrderAction,
     syncIfoodOrders,
+    users,
+    currentUser,
+    pauseShift,
+    unpauseShift,
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<'novo' | 'ativo' | 'agendados' | 'historico'>('novo');
@@ -127,6 +139,22 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
   const [pixSoundAlertEnabled, setPixSoundAlertEnabled] = useState<boolean>(() => {
     return settings.alertaSonoroPixPendente ?? true;
   });
+
+  // Shift Pause Modal State (User Request: 15m, 30m, 1h, 12h, 24h, ate despausar)
+  const [showShiftPauseModal, setShowShiftPauseModal] = useState<boolean>(false);
+  const [nowTimeTick, setNowTimeTick] = useState<Date>(new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowTimeTick(new Date());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const pauseRemaining = useMemo(() => {
+    if (!settings.turno?.pausaAtual?.ativo) return null;
+    return getPauseRemainingFormatted(settings.turno.pausaAtual, nowTimeTick);
+  }, [settings.turno?.pausaAtual, nowTimeTick]);
 
   // Central Messages & Customer Interactions Modal State (User Request)
   const [showCentralMessagesModal, setShowCentralMessagesModal] = useState<boolean>(false);
@@ -1728,6 +1756,46 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
               <div className="w-3.5 h-3.5 bg-white rounded-full shadow-md" />
             </button>
           </div>
+
+          {/* Shift Pause Status Button */}
+          {settings.turno?.pausaAtual?.ativo ? (
+            <button
+              type="button"
+              onClick={() => setShowShiftPauseModal(true)}
+              className="mt-2.5 w-full p-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500 text-amber-300 flex items-center justify-between transition-all cursor-pointer shadow-sm animate-pulse"
+              title="Turno atualmente pausado. Clique para alterar ou despausar."
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Pause size={16} className="text-amber-400 shrink-0" />
+                <div className="text-left leading-tight truncate">
+                  <span className="text-[11px] font-black uppercase tracking-wider block text-amber-300">
+                    Turno Pausado
+                  </span>
+                  <span className="text-[10px] text-amber-200/90 font-mono">
+                    {pauseRemaining?.label || 'Pausado'}
+                  </span>
+                </div>
+              </div>
+              <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-500 text-stone-950 uppercase shrink-0">
+                Pausado
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowShiftPauseModal(true)}
+              className="mt-2.5 w-full p-2 rounded-xl bg-stone-800/80 hover:bg-stone-800 border border-stone-700/80 text-stone-300 hover:text-white flex items-center justify-between transition-all cursor-pointer"
+              title="Pausar recebimento de pedidos no turno"
+            >
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="text-xs font-semibold">Turno em Atendimento</span>
+              </div>
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-stone-700 text-stone-300 flex items-center gap-1">
+                <Pause size={10} /> Pausar
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Tab Navigation */}
@@ -2038,6 +2106,53 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
 
       {/* MAIN CONTENT AREA */}
       <main className="flex-1 flex flex-col h-full overflow-hidden bg-[#F4F4F5] relative">
+        {/* SHIFT PAUSED BANNER IN MAIN AREA (User Request) */}
+        {settings.turno?.pausaAtual?.ativo && (
+          <div className="bg-amber-500 text-stone-950 px-4 py-2.5 shadow-md flex flex-wrap items-center justify-between gap-3 shrink-0 border-b-2 border-amber-600 animate-in fade-in duration-150 z-20">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-stone-950 text-amber-400 flex items-center justify-center shrink-0 font-bold shadow-2xs">
+                <Pause size={18} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-black uppercase tracking-wider bg-stone-950 text-amber-300 px-2 py-0.5 rounded shadow-2xs">
+                    TURNO PAUSADO
+                  </span>
+                  <span className="text-xs font-extrabold text-stone-950">
+                    {formatPauseDurationLabel(settings.turno.pausaAtual.tipoDuracao)}
+                  </span>
+                  <span className="text-xs font-mono font-black bg-stone-950/10 px-2 py-0.5 rounded border border-amber-700/30">
+                    ⏳ {pauseRemaining?.label}
+                  </span>
+                </div>
+                {settings.turno.pausaAtual.motivo && (
+                  <div className="text-[11px] font-semibold text-stone-950/90 mt-0.5">
+                    Motivo: "{settings.turno.pausaAtual.motivo}"
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => unpauseShift(currentUser?.nome || 'Operador')}
+                className="py-1.5 px-3.5 bg-stone-950 hover:bg-black text-white font-extrabold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-sm uppercase tracking-wider active:scale-95"
+              >
+                <Play size={13} className="fill-white" />
+                <span>Despausar Turno Agora</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowShiftPauseModal(true)}
+                className="py-1.5 px-3 bg-amber-600/30 hover:bg-amber-600/50 text-stone-950 font-bold text-xs rounded-xl transition-all cursor-pointer border border-stone-950/20 active:scale-95"
+              >
+                Alterar Tempo
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* DRAFT MANUAL ORDER WORKSPACE (INTEGRATED 2-COLUMN LAYOUT) */}
         {activeDraftId !== null && activeDraft ? (
           <div className="flex flex-1 h-full overflow-hidden animate-in fade-in duration-150">
@@ -4607,16 +4722,26 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                                         {/* Sacola / Complementos de Pedido */}
                                         {ord.complementosPedido && ord.complementosPedido.length > 0 && (
                                           <div className="pt-2">
-                                            <div className="text-[11px] font-bold text-stone-700 mb-1">
-                                              Itens Adicionais de Sacola:
+                                            <div className="text-[11px] font-bold text-amber-900 mb-1 flex items-center gap-1">
+                                              <span>🛍️ Itens Adicionais de Sacola:</span>
                                             </div>
                                             <div className="pl-3 space-y-0.5 text-[11px] text-stone-600">
-                                              {ord.complementosPedido.map((c, cIdx) => (
-                                                <div key={cIdx} className="flex justify-between">
-                                                  <span>+ {c.ingredienteNome} ({c.quantidade}x)</span>
-                                                  <span className="font-mono">R$ {(c.preco * c.quantidade).toFixed(2)}</span>
-                                                </div>
-                                              ))}
+                                              {ord.complementosPedido.map((c, cIdx) => {
+                                                const qty = Number(c.quantidade) || 1;
+                                                const price = Number(c.preco) || 0;
+                                                const total = price * qty;
+                                                return (
+                                                  <div key={cIdx} className="flex justify-between items-center">
+                                                    <span>
+                                                      + {qty > 1 ? `${qty}x ` : ''}{c.ingredienteNome || c.nome || 'Complemento'}
+                                                      {c.grupoNome && <span className="text-[10px] text-stone-400 font-normal"> ({c.grupoNome})</span>}
+                                                    </span>
+                                                    <span className="font-mono text-stone-700">
+                                                      {price > 0 ? `R$ ${total.toFixed(2).replace('.', ',')}` : 'Grátis'}
+                                                    </span>
+                                                  </div>
+                                                );
+                                              })}
                                             </div>
                                           </div>
                                         )}
@@ -6268,6 +6393,22 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
           );
         })()}
       </main>
+
+      {/* Modal de Pausa do Turno */}
+      <ShiftPauseModal
+        isOpen={showShiftPauseModal}
+        onClose={() => setShowShiftPauseModal(false)}
+        currentPause={settings.turno?.pausaAtual}
+        onApplyPause={(duration, motivo) => {
+          pauseShift(duration, motivo, currentUser?.nome || currentUser?.username || 'Operador PDV');
+        }}
+        onUnpause={() => {
+          unpauseShift(currentUser?.nome || currentUser?.username || 'Operador PDV');
+        }}
+        operatorName={currentUser?.nome || currentUser?.username || 'Operador PDV'}
+        hasManagersWithAlert={(users || []).some((u) => u.ativo && u.whatsapp && u.alertasGerente?.pausaTurno)}
+      />
     </div>
   );
 };
+

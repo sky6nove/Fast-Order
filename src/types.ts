@@ -113,6 +113,7 @@ export interface SelectedComplement {
   ingredienteNome: string;
   preco: number;
   quantidade?: number;
+  nome?: string;
 }
 
 export interface SelectedComboSubItem {
@@ -309,6 +310,17 @@ export interface ScheduledPause {
   ativo: boolean;
 }
 
+export type ShiftPauseDurationType = '15min' | '30min' | '1h' | '12h' | '24h' | 'indefinido';
+
+export interface ShiftActivePause {
+  ativo: boolean;
+  tipoDuracao: ShiftPauseDurationType;
+  iniciadoEm: string; // ISO string
+  terminaEm?: string | null; // ISO string (null if 'indefinido')
+  motivo?: string;
+  pausadoPor?: string;
+}
+
 export interface ShiftSettings {
   ativo: boolean;
   horarioInicio: string; // e.g. "18:30"
@@ -324,6 +336,7 @@ export interface ShiftSettings {
   };
   turnos?: ShiftItem[];
   pausasProgramadas?: ScheduledPause[];
+  pausaAtual?: ShiftActivePause | null; // Pausa rápida iniciada nos PDVs
 }
 
 export interface TotemPrinterSettings {
@@ -449,6 +462,13 @@ export interface ServerPerformanceStats {
   platform: string;
 }
 
+export interface ManagerAlertSettings {
+  pausaTurno?: boolean;
+  pausaProduto?: boolean;
+  cancelamentoPedido?: boolean;
+  sangriaFechamentoCaixa?: boolean;
+}
+
 export interface AppUser {
   id: string;
   nome: string;
@@ -459,6 +479,8 @@ export interface AppUser {
   permissoes: SystemPermission[];
   criadoEm: string;
   ultimoAcesso?: string;
+  whatsapp?: string; // Número de WhatsApp para contato e alertas operacionais
+  alertasGerente?: ManagerAlertSettings; // Checkboxes de alertas automáticos do gerente
 }
 
 export interface DeliveryRadiusTier {

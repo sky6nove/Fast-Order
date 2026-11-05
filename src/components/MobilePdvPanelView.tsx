@@ -21,12 +21,13 @@ import {
   isOrderOlderThan48Hours,
   normalizeForgottenOrderAfter24h,
 } from '../utils/orderUtils';
-import { getAvailableProductsForCurrentShift, getCurrentShiftStatus } from '../utils/shiftUtils';
+import { getAvailableProductsForCurrentShift, getCurrentShiftStatus, getPauseRemainingFormatted, formatPauseDurationLabel } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { getDeliveryRadiusInfo } from '../utils/addressUtils';
 import { formatProductDisplayPrice, getProductChannelPrice, isProductActiveInChannel } from '../utils/productPriceUtils';
 import { ComboChoicesStepper } from './ComboChoicesStepper';
 import { DraftOrder } from './PdvPanelView';
+import { ShiftPauseModal } from './ShiftPauseModal';
 import {
   Smartphone,
   Store,
@@ -71,6 +72,8 @@ import {
   Layers,
   SlidersHorizontal,
   Receipt,
+  Pause,
+  Play,
 } from 'lucide-react';
 
 interface MobilePdvPanelViewProps {
@@ -102,6 +105,10 @@ export const MobilePdvPanelView: React.FC<MobilePdvPanelViewProps> = ({ onBackTo
     dispatchIfoodOrderAction,
     cancelIfoodOrderAction,
     syncIfoodOrders,
+    users,
+    currentUser,
+    pauseShift,
+    unpauseShift,
   } = useStore();
 
   // Bottom Navigation Tabs: 'novo' | 'ativo' | 'lancar' | 'agendados' | 'historico'
@@ -111,6 +118,21 @@ export const MobilePdvPanelView: React.FC<MobilePdvPanelViewProps> = ({ onBackTo
   const [pixSoundAlertEnabled, setPixSoundAlertEnabled] = useState<boolean>(() => {
     return settings.alertaSonoroPixPendente ?? true;
   });
+
+  // Shift Pause Modal State (15m, 30m, 1h, 12h, 24h, ate despausar)
+  const [showShiftPauseModal, setShowShiftPauseModal] = useState<boolean>(false);
+  const [nowTimeTick, setNowTimeTick] = useState<Date>(new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowTimeTick(new Date());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const pauseRemaining = useMemo(() => {
+    return getPauseRemainingFormatted(settings.turno?.pausaAtual);
+  }, [settings.turno?.pausaAtual, nowTimeTick]);
 
   // Mobile Sub-Step inside 'lancar' (Manual POS Order Builder): 'cardapio' vs 'sacola'
   const [mobileDraftStep, setMobileDraftStep] = useState<'cardapio' | 'sacola'>('cardapio');
@@ -1469,18 +1491,53 @@ export const MobilePdvPanelView: React.FC<MobilePdvPanelViewProps> = ({ onBackTo
                 {settings.nomeLoja || 'Mobile PDV'}
               </h1>
             </div>
-            <div className="flex items-center gap-1.5 text-[10px] text-stone-400 font-semibold">
-              <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>PDV Celular</span>
-              {shiftStatus.mode === 'especial' && (
-                <span className="text-amber-400 font-bold">• ⭐ Turno Especial</span>
+            <button
+              type="button"
+              onClick={() => setShowShiftPauseModal(true)}
+              className="flex items-center gap-1.5 text-[10px] text-stone-400 font-semibold cursor-pointer text-left hover:underline"
+              title="Clique para gerenciar a pausa do turno"
+            >
+              {pauseRemaining.isPaused ? (
+                <>
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+                  <span className="text-amber-400 font-extrabold">
+                    ⏸️ Pausado ({pauseRemaining.isIndefinite ? 'Indefinido' : pauseRemaining.formattedRemaining})
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>PDV Celular</span>
+                  {shiftStatus.mode === 'especial' && (
+                    <span className="text-amber-400 font-bold">• ⭐ Turno Especial</span>
+                  )}
+                </>
               )}
-            </div>
+            </button>
           </div>
         </div>
 
-        {/* Quick Top Right Actions: Sound, Chat Alerts, iFood, Settings */}
+        {/* Quick Top Right Actions: Shift Pause, Chat Alerts, Sound, iFood, Settings */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {/* Shift Pause Trigger Button */}
+          <button
+            type="button"
+            onClick={() => setShowShiftPauseModal(true)}
+            className={`h-9 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
+              pauseRemaining.isPaused
+                ? 'bg-amber-500/20 border-amber-500 text-amber-300 animate-pulse'
+                : 'bg-stone-800/90 border-stone-700/70 text-stone-300 hover:text-white'
+            }`}
+            title={pauseRemaining.isPaused ? 'Turno Pausado - Clique para gerenciar' : 'Pausar Turno'}
+          >
+            <Pause size={14} className={pauseRemaining.isPaused ? 'fill-amber-400 text-amber-400' : ''} />
+            <span className="font-extrabold text-[11px]">
+              {pauseRemaining.isPaused
+                ? (pauseRemaining.isIndefinite ? 'Pausado' : pauseRemaining.formattedRemaining)
+                : 'Pausar'}
+            </span>
+          </button>
+
           {settings.ifood?.ativo && (
             <button
               type="button"
@@ -1535,6 +1592,44 @@ export const MobilePdvPanelView: React.FC<MobilePdvPanelViewProps> = ({ onBackTo
           </button>
         </div>
       </header>
+
+      {/* SHIFT PAUSED BANNER (PROMINENT NOTIFICATION & DIRECT ACTIONS) */}
+      {pauseRemaining.isPaused && (
+        <div className="w-full px-3.5 py-2.5 bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 font-bold text-xs flex items-center justify-between gap-2 shadow-md shrink-0 z-10 border-b border-amber-600/30">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-ping shrink-0" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 leading-tight">
+                <span className="font-black uppercase tracking-wider text-[11px]">⏸️ Turno Pausado</span>
+                <span className="bg-stone-950 text-amber-300 text-[10px] px-1.5 py-0.5 rounded font-extrabold shrink-0">
+                  {pauseRemaining.isIndefinite ? 'Até despausar' : `Restam ${pauseRemaining.formattedRemaining}`}
+                </span>
+              </div>
+              {settings.turno?.pausaAtual?.motivo && (
+                <p className="text-[10px] text-stone-900 truncate font-medium">
+                  Motivo: {settings.turno.pausaAtual.motivo}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => unpauseShift(currentUser?.nome || currentUser?.username || 'Operador Mobile')}
+              className="px-2.5 py-1 bg-stone-950 hover:bg-stone-900 active:scale-95 text-amber-400 text-[10px] font-black rounded-lg transition-all shadow-sm cursor-pointer"
+            >
+              Despausar
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowShiftPauseModal(true)}
+              className="px-2 py-1 bg-amber-600/30 hover:bg-amber-600/40 active:scale-95 text-stone-950 text-[10px] font-bold rounded-lg border border-amber-600/50 cursor-pointer"
+            >
+              Ajustar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* INTERACTION ALERT BANNER IF ANY UNSEEN PAYMENT CHANGE OR CANCELLATION */}
       {totalAlertsCount > 0 && (
@@ -2785,6 +2880,25 @@ export const MobilePdvPanelView: React.FC<MobilePdvPanelViewProps> = ({ onBackTo
                                 <span className="font-mono">R$ {(it.precoUnitario * it.quantidade).toFixed(2)}</span>
                               </div>
                             ))}
+                            {ord.complementosPedido && ord.complementosPedido.length > 0 && (
+                              <div className="pt-1 border-t border-dashed border-stone-800">
+                                <span className="text-[10px] font-bold text-amber-400 block mb-0.5">
+                                  🛍️ Itens da Sacola:
+                                </span>
+                                {ord.complementosPedido.map((c, cIdx) => {
+                                  const qty = Number(c.quantidade) || 1;
+                                  const price = Number(c.preco) || 0;
+                                  return (
+                                    <div key={cIdx} className="flex justify-between text-[11px] text-stone-400">
+                                      <span>+ {qty > 1 ? `${qty}x ` : ''}{c.ingredienteNome || c.nome}</span>
+                                      <span className="font-mono text-stone-300">
+                                        {price > 0 ? `R$ ${(price * qty).toFixed(2)}` : 'Grátis'}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                           <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-800">
                             <button
@@ -3015,6 +3129,31 @@ export const MobilePdvPanelView: React.FC<MobilePdvPanelViewProps> = ({ onBackTo
                     </div>
                   ))}
                 </div>
+
+                {selectedOrder.complementosPedido && selectedOrder.complementosPedido.length > 0 && (
+                  <div className="p-3 bg-stone-900/90 border border-stone-800 rounded-xl space-y-1.5 mt-2">
+                    <span className="text-[11px] font-bold text-amber-400 block uppercase tracking-wide">
+                      🛍️ Itens Adicionais de Sacola / Checkout:
+                    </span>
+                    <div className="space-y-1">
+                      {selectedOrder.complementosPedido.map((c, cIdx) => {
+                        const qty = Number(c.quantidade) || 1;
+                        const price = Number(c.preco) || 0;
+                        return (
+                          <div key={cIdx} className="flex justify-between items-center text-xs text-stone-300">
+                            <span>
+                              + {qty > 1 ? `${qty}x ` : ''}{c.ingredienteNome || c.nome}
+                              {c.grupoNome && <span className="text-[10px] text-stone-500 font-normal"> ({c.grupoNome})</span>}
+                            </span>
+                            <span className="font-mono text-stone-400">
+                              {price > 0 ? `R$ ${(price * qty).toFixed(2)}` : 'Grátis'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Quick Operational Utilities Grid */}
@@ -3220,6 +3359,36 @@ export const MobilePdvPanelView: React.FC<MobilePdvPanelViewProps> = ({ onBackTo
                   className="px-3 py-1.5 rounded-xl bg-stone-800 text-amber-400 font-bold border border-stone-700 cursor-pointer"
                 >
                   Alternar
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-stone-900 border border-stone-800 flex items-center justify-between">
+                <div>
+                  <span className="font-bold text-white block">Pausa Operacional do Turno</span>
+                  <span className="text-[11px] text-stone-400">
+                    Status:{' '}
+                    {pauseRemaining.isPaused ? (
+                      <span className="text-amber-400 font-bold">
+                        ⏸️ Pausado ({pauseRemaining.isIndefinite ? 'Até despausar' : `Restam ${pauseRemaining.formattedRemaining}`})
+                      </span>
+                    ) : (
+                      <span className="text-emerald-400 font-bold">🟢 Turno em Andamento</span>
+                    )}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSettingsSheet(false);
+                    setShowShiftPauseModal(true);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl font-bold border cursor-pointer ${
+                    pauseRemaining.isPaused
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                      : 'bg-stone-800 text-stone-200 border-stone-700'
+                  }`}
+                >
+                  {pauseRemaining.isPaused ? 'Gerenciar' : 'Pausar'}
                 </button>
               </div>
             </div>
@@ -3939,6 +4108,21 @@ export const MobilePdvPanelView: React.FC<MobilePdvPanelViewProps> = ({ onBackTo
           </button>
         </div>
       </nav>
+
+      {/* Modal de Pausa do Turno */}
+      <ShiftPauseModal
+        isOpen={showShiftPauseModal}
+        onClose={() => setShowShiftPauseModal(false)}
+        currentPause={settings.turno?.pausaAtual}
+        onApplyPause={(duration, motivo) => {
+          pauseShift(duration, motivo, currentUser?.nome || currentUser?.username || 'Operador Mobile');
+        }}
+        onUnpause={() => {
+          unpauseShift(currentUser?.nome || currentUser?.username || 'Operador Mobile');
+        }}
+        operatorName={currentUser?.nome || currentUser?.username || 'Operador Mobile'}
+        hasManagersWithAlert={(users || []).some((u) => u.ativo && u.whatsapp && u.alertasGerente?.pausaTurno)}
+      />
     </div>
   );
 };

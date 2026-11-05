@@ -352,6 +352,30 @@ export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
                   ))}
                 </div>
 
+                {ord.complementosPedido && ord.complementosPedido.length > 0 && (
+                  <div className="p-2.5 bg-amber-50 border-2 border-amber-300 rounded-lg text-xs space-y-1">
+                    <span className="font-extrabold text-amber-950 flex items-center gap-1 uppercase tracking-wide text-[11px]">
+                      🛍️ Itens da Sacola / Final do Pedido:
+                    </span>
+                    <div className="space-y-1">
+                      {ord.complementosPedido.map((c, cIdx) => {
+                        const qty = Number(c.quantidade) || 1;
+                        return (
+                          <div key={cIdx} className="text-stone-900 font-bold flex items-center gap-1.5 text-xs">
+                            <span className="text-amber-800 font-black">•</span>
+                            <span>{qty > 1 ? `${qty}x ` : ''}{c.ingredienteNome || c.nome}</span>
+                            {c.grupoNome && (
+                              <span className="text-[10px] text-stone-500 font-normal">
+                                ({c.grupoNome})
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* Action Buttons */}
                 <div className="space-y-2">
                   {settings.impressoras?.cozinha?.modo !== 'desativado' && (
@@ -478,6 +502,30 @@ export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
                     </div>
                   ))}
                 </div>
+
+                {ord.complementosPedido && ord.complementosPedido.length > 0 && (
+                  <div className="p-2.5 bg-amber-50 border-2 border-amber-300 rounded-lg text-xs space-y-1">
+                    <span className="font-extrabold text-amber-950 flex items-center gap-1 uppercase tracking-wide text-[11px]">
+                      🛍️ Itens da Sacola / Final do Pedido:
+                    </span>
+                    <div className="space-y-1">
+                      {ord.complementosPedido.map((c, cIdx) => {
+                        const qty = Number(c.quantidade) || 1;
+                        return (
+                          <div key={cIdx} className="text-stone-900 font-bold flex items-center gap-1.5 text-xs">
+                            <span className="text-amber-800 font-black">•</span>
+                            <span>{qty > 1 ? `${qty}x ` : ''}{c.ingredienteNome || c.nome}</span>
+                            {c.grupoNome && (
+                              <span className="text-[10px] text-stone-500 font-normal">
+                                ({c.grupoNome})
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Action Buttons */}
                 <div className="space-y-2">

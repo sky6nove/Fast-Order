@@ -17,6 +17,8 @@ import {
   MotivoComplemento,
   ComplementoInfo,
   TenantCompany,
+  ShiftActivePause,
+  ShiftPauseDurationType,
 } from '../types';
 import {
   INITIAL_CATEGORIES,
@@ -31,8 +33,11 @@ import {
   generateCodigoLocalizador,
   getOrderCodigoLocalizador,
   normalizeAllForgottenOrdersAfter24h,
+  formatOrderNumber,
 } from '../utils/orderUtils';
 import { getActiveTenantSlug, setActiveTenantSlug, getTenantStorageKey } from '../utils/tenantClient';
+import { calculatePauseEndTime, formatPauseDurationLabel } from '../utils/shiftUtils';
+import { notifyManagersOnEvent } from '../utils/managerAlerts';
 
 interface StoreContextType {
   categories: Category[];
@@ -161,6 +166,8 @@ interface StoreContextType {
   settings: StoreSettings;
   updateSettings: (newSettings: Partial<StoreSettings>) => void;
   resetTicketCounter: () => void;
+  pauseShift: (duration: ShiftPauseDurationType, motivo?: string, operatorName?: string) => Promise<void>;
+  unpauseShift: (operatorName?: string) => Promise<void>;
 
   // Grupos de Pausa
   addPauseGroup: (group: Omit<PauseGroup, 'id' | 'criadoEm'>) => void;
@@ -1235,6 +1242,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateProduct = (updated: Product) => {
     isLocalDirtyRef.current = true;
+    const oldProd = products.find((p) => p.id === updated.id);
+    if (oldProd && oldProd.ativo !== updated.ativo) {
+      const isNowPaused = !updated.ativo;
+      notifyManagersOnEvent(
+        'pausaProduto',
+        {
+          titulo: isNowPaused ? `Produto Pausado: ${updated.nome}` : `Produto Reativado: ${updated.nome}`,
+          descricao: isNowPaused
+            ? `O item "${updated.nome}" foi pausado (esgotado) no cardápio.`
+            : `O item "${updated.nome}" foi reativado e voltou a ficar disponível.`,
+          operador: currentUser?.nome || currentUser?.username || 'Equipe',
+        },
+        users,
+        settings.nomeLoja || 'FastOrder'
+      ).catch((err) => console.warn('Erro ao disparar alerta WhatsApp pausa de produto:', err));
+    }
     setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
   };
 
@@ -1591,6 +1614,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }),
         }).catch((err) => console.error('Erro WhatsApp status update:', err));
       }
+    }
+
+    if (status === 'Cancelado' && targetOrder) {
+      const orderNum = formatOrderNumber(targetOrder.senha);
+      const motivo = extraProps?.motivoCancelamento || targetOrder.motivoCancelamento || 'Não informado';
+      notifyManagersOnEvent(
+        'cancelamentoPedido',
+        {
+          titulo: `Pedido ${orderNum} Cancelado`,
+          descricao: `Pedido de ${targetOrder.cliente || 'Cliente'} foi cancelado. Motivo: "${motivo}". Valor: R$ ${(Number(targetOrder.total) || 0).toFixed(2).replace('.', ',')}`,
+          operador: currentUser?.nome || currentUser?.username || 'Caixa / PDV',
+          infoExtra: `Tipo: ${targetOrder.tipoPedido === 'delivery' ? 'Delivery' : 'Balcão/Mesa'} | Pagamento: ${targetOrder.formaPagamentoDetalhe || targetOrder.metodoPagamento}`,
+        },
+        users,
+        settings.nomeLoja || 'FastOrder'
+      ).catch((err) => console.warn('Erro ao disparar alerta WhatsApp cancelamento:', err));
     }
   };
 
@@ -2473,6 +2512,95 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     updateSettings({ contadorSenha: 1 });
   };
 
+  const pauseShift = async (
+    duration: ShiftPauseDurationType,
+    motivo: string = '',
+    operatorName: string = ''
+  ) => {
+    isLocalDirtyRef.current = true;
+    const now = new Date();
+    const endTime = calculatePauseEndTime(duration, now);
+    const activePause: ShiftActivePause = {
+      ativo: true,
+      tipoDuracao: duration,
+      iniciadoEm: now.toISOString(),
+      terminaEm: endTime ? endTime.toISOString() : null,
+      motivo: motivo || undefined,
+      pausadoPor: operatorName || currentUser?.nome || currentUser?.username || 'Operador',
+    };
+
+    updateSettings({
+      turno: {
+        ...(settings.turno || {
+          ativo: true,
+          horarioInicio: '18:30',
+          horarioFim: '00:30',
+          diasSemana: {
+            domingo: true,
+            segunda: true,
+            terca: true,
+            quarta: true,
+            quinta: true,
+            sexta: true,
+            sabado: true,
+          },
+        }),
+        pausaAtual: activePause,
+      },
+    });
+
+    const labelDuracao = formatPauseDurationLabel(duration);
+    await notifyManagersOnEvent(
+      'pausaTurno',
+      {
+        titulo: `Turno Pausado (${labelDuracao})`,
+        descricao: motivo
+          ? `O turno foi pausado no PDV por ${labelDuracao}. Motivo: "${motivo}".`
+          : `O turno de atendimento foi pausado no PDV por ${labelDuracao}.`,
+        operador: operatorName || currentUser?.nome || currentUser?.username || 'Operador',
+        infoExtra: endTime
+          ? `Término previsto: ${endTime.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+          : 'Pausa manual (permanece até despausar)',
+      },
+      users,
+      settings.nomeLoja || 'FastOrder'
+    );
+  };
+
+  const unpauseShift = async (operatorName: string = '') => {
+    isLocalDirtyRef.current = true;
+    updateSettings({
+      turno: {
+        ...(settings.turno || {
+          ativo: true,
+          horarioInicio: '18:30',
+          horarioFim: '00:30',
+          diasSemana: {
+            domingo: true,
+            segunda: true,
+            terca: true,
+            quarta: true,
+            quinta: true,
+            sexta: true,
+            sabado: true,
+          },
+        }),
+        pausaAtual: null,
+      },
+    });
+
+    await notifyManagersOnEvent(
+      'pausaTurno',
+      {
+        titulo: 'Turno Despausado (Atendimento Reaberto)',
+        descricao: 'O turno de trabalho foi despausado no PDV e o recebimento de pedidos está reaberto normalmente.',
+        operador: operatorName || currentUser?.nome || currentUser?.username || 'Operador',
+      },
+      users,
+      settings.nomeLoja || 'FastOrder'
+    );
+  };
+
   // Database Management Actions
   const clearOrders = () => {
     setOrders([]);
@@ -2738,6 +2866,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         settings,
         updateSettings,
         resetTicketCounter,
+        pauseShift,
+        unpauseShift,
         addPauseGroup,
         updatePauseGroup,
         deletePauseGroup,

@@ -5727,6 +5727,43 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                         </span>
                       </div>
                     )}
+                    {/* Itens do Pedido */}
+                    <div className="border-b border-stone-200/80 pb-2 space-y-1">
+                      <span className="text-stone-500 font-medium block">Itens do Pedido:</span>
+                      <div className="space-y-0.5">
+                        {(finalOrder.itens || []).map((it, idx) => (
+                          <div key={idx} className="flex justify-between text-stone-800 text-[11px]">
+                            <span>{it.quantidade}x {it.nomeProduto}</span>
+                            <span className="font-mono text-stone-600">
+                              R$ {(Number(it.precoUnitario || 0) * Number(it.quantidade || 1)).toFixed(2).replace('.', ',')}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Complementos da Sacola / Checkout */}
+                    {finalOrder.complementosPedido && finalOrder.complementosPedido.length > 0 && (
+                      <div className="border-b border-stone-200/80 pb-2 space-y-1">
+                        <span className="text-amber-900 font-bold block flex items-center gap-1">
+                          🛍️ Opções Selecionadas na Sacola:
+                        </span>
+                        <div className="space-y-0.5">
+                          {finalOrder.complementosPedido.map((c, idx) => {
+                            const qty = Number(c.quantidade) || 1;
+                            const price = Number(c.preco) || 0;
+                            return (
+                              <div key={idx} className="flex justify-between text-stone-800 text-[11px]">
+                                <span>+ {qty > 1 ? `${qty}x ` : ''}{c.ingredienteNome || c.nome} {c.grupoNome && <span className="text-stone-400 text-[10px]">({c.grupoNome})</span>}</span>
+                                <span className="font-mono text-stone-600">
+                                  {price > 0 ? `R$ ${(price * qty).toFixed(2).replace('.', ',')}` : 'Grátis'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="flex justify-between pt-1 font-bold text-stone-900 text-sm">
                       <span>Total do Pedido:</span>

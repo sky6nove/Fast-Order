@@ -120,6 +120,47 @@ export async function printOrderReceipt(
     })
     .join('');
 
+  const groupedComplements = (order.complementosPedido || []).reduce((acc: Record<string, { nome: string; grupoNome: string; preco: number; count: number }>, c) => {
+    const key = `${c.grupoId || ''}_${c.ingredienteId || c.ingredienteNome || c.nome}`;
+    const name = c.ingredienteNome || c.nome || 'Complemento';
+    const qty = Number(c.quantidade) || 1;
+    const price = Number(c.preco) || 0;
+    if (!acc[key]) {
+      acc[key] = {
+        nome: name,
+        grupoNome: c.grupoNome || 'Adicional da Sacola',
+        preco: price,
+        count: qty,
+      };
+    } else {
+      acc[key].count += qty;
+    }
+    return acc;
+  }, {});
+
+  const groupedComplementsList = Object.values(groupedComplements);
+
+  let complementosPedidoHtml = '';
+  if (groupedComplementsList.length > 0) {
+    complementosPedidoHtml = `
+      <div style="border: 2px dashed #000; padding: 6px; margin: 8px 0; background: #fafafa;">
+        <div style="font-size: 11px; font-weight: 900; text-transform: uppercase; border-bottom: 1.5px solid #000; padding-bottom: 3px; margin-bottom: 4px;">
+          🛍️ COMPLEMENTOS DA SACOLA / FINAL DO PEDIDO:
+        </div>
+        ${groupedComplementsList
+          .map(
+            (c) => `
+          <div style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 900; margin-top: 3px;">
+            <span>• ${c.count > 1 ? `${c.count}x ` : ''}${c.nome} <span style="font-size: 9px; font-weight: normal; color: #444;">(${c.grupoNome})</span></span>
+            ${!hideValues ? `<span>${c.preco > 0 ? `R$ ${(c.preco * c.count).toFixed(2).replace('.', ',')}` : 'Grátis'}</span>` : ''}
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    `;
+  }
+
   const isPaid = isOrderFullyPaid(order);
 
   const paymentMethodText = order.formaPagamentoDetalhe || order.metodoPagamento || 'A combinar';
@@ -304,11 +345,11 @@ export async function printOrderReceipt(
         </div>
 
         ${
-          attentionItems.length > 0
+          attentionItems.length > 0 || groupedComplementsList.length > 0
             ? `
           <div class="attention-box">
             <div class="attention-header">
-              <span>⚠️ NÃO ESQUECER (${attentionItems.length}):</span>
+              <span>⚠️ NÃO ESQUECER (${attentionItems.length + groupedComplementsList.length}):</span>
               <span style="background: #000; color: #fff; padding: 1px 4px; border-radius: 2px; font-size: 9px;">CONFERIR</span>
             </div>
             <div style="font-size: 11px; font-weight: 900; line-height: 1.4;">
@@ -318,6 +359,16 @@ export async function printOrderReceipt(
                 <div style="display: flex; align-items: center; gap: 4px; margin-top: 2px;">
                   <span>[  ]</span>
                   <span><strong>${att.item.quantidade}x ${att.item.nomeProduto}</strong></span>
+                </div>
+              `
+                )
+                .join('')}
+              ${groupedComplementsList
+                .map(
+                  (c) => `
+                <div style="display: flex; align-items: center; gap: 4px; margin-top: 2px;">
+                  <span>[  ]</span>
+                  <span><strong>${c.count > 1 ? `${c.count}x ` : ''}${c.nome}</strong> (${c.grupoNome})</span>
                 </div>
               `
                 )
@@ -358,6 +409,7 @@ export async function printOrderReceipt(
         </div>
         <div class="items-title">ITENS DO PEDIDO:</div>
         ${itemsHtml}
+        ${complementosPedidoHtml}
         ${
           !hideValues
             ? `<div class="total">TOTAL: R$ ${order.total.toFixed(2).replace('.', ',')}</div>`
