@@ -603,6 +603,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
   lojaLon: -46.620615,
   pdvAdicionarSemVariacaoUmClique: false,
   alertaSonoroCozinha: true,
+  tipoAlertaSonoro: 'chime_classico',
   regraCalculoMeiaMeia: 'maior_valor',
   impressoras: {
     totem: {

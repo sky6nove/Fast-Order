@@ -19,6 +19,7 @@ import {
   TenantCompany,
   ShiftActivePause,
   ShiftPauseDurationType,
+  OrderSoundAlertType,
 } from '../types';
 import {
   INITIAL_CATEGORIES,
@@ -38,6 +39,7 @@ import {
 import { getActiveTenantSlug, setActiveTenantSlug, getTenantStorageKey } from '../utils/tenantClient';
 import { calculatePauseEndTime, formatPauseDurationLabel } from '../utils/shiftUtils';
 import { notifyManagersOnEvent } from '../utils/managerAlerts';
+import { synthesizeOrderSound } from '../utils/soundAlerts';
 
 interface StoreContextType {
   categories: Category[];
@@ -199,7 +201,7 @@ interface StoreContextType {
   soundEnabled: boolean;
   setSoundEnabled: (enabled: boolean) => void;
 
-  playCallSound: () => void;
+  playCallSound: (tipoOverride?: OrderSoundAlertType) => void;
   playPixAlertSound: () => void;
   playChime: () => void;
 
@@ -955,36 +957,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [getOrInitAudioContext]);
 
-  // Audio synthesizer chime sound for TV calling panel and new orders
-  const playCallSound = useCallback(() => {
+  // Audio synthesizer chime sound for TV calling panel and new orders (supports 4 order sound types)
+  const playCallSound = useCallback((tipoOverride?: OrderSoundAlertType) => {
     try {
       const ctx = getOrInitAudioContext();
       if (!ctx) return;
 
+      const alertType = tipoOverride || settings.tipoAlertaSonoro || 'chime_classico';
+
       const fireChime = () => {
-        const now = ctx.currentTime;
-
-        const osc1 = ctx.createOscillator();
-        const gain1 = ctx.createGain();
-        osc1.type = 'sine';
-        osc1.frequency.setValueAtTime(587.33, now); // D5
-        gain1.gain.setValueAtTime(0.35, now);
-        gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
-        osc1.connect(gain1);
-        gain1.connect(ctx.destination);
-        osc1.start(now);
-        osc1.stop(now + 0.8);
-
-        const osc2 = ctx.createOscillator();
-        const gain2 = ctx.createGain();
-        osc2.type = 'sine';
-        osc2.frequency.setValueAtTime(880, now + 0.25); // A5
-        gain2.gain.setValueAtTime(0.45, now + 0.25);
-        gain2.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
-        osc2.connect(gain2);
-        gain2.connect(ctx.destination);
-        osc2.start(now + 0.25);
-        osc2.stop(now + 1.2);
+        synthesizeOrderSound(ctx, alertType, ctx.currentTime);
       };
 
       if (ctx.state === 'suspended') {
@@ -995,7 +977,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {
       // Audio context might be restricted before user gesture
     }
-  }, [getOrInitAudioContext]);
+  }, [getOrInitAudioContext, settings.tipoAlertaSonoro]);
 
   // Alerta sonoro DIFERENCIADO para pedidos com PIX pendente de confirmação ou troca de pagamento (toque contínuo e pulsante de 2 segundos)
   const playPixAlertSound = useCallback(() => {

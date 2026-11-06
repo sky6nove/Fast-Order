@@ -580,6 +580,7 @@ export interface StoreSettings {
   pdvBuscarClientePorNomeEmBranco?: boolean;
   alertaSonoroCozinha?: boolean;
   alertaSonoroPixPendente?: boolean;
+  tipoAlertaSonoro?: OrderSoundAlertType; // 'chime_classico' | 'ding_dong' | 'marimba_delivery' | 'telefone_antigo'
   imprimirAutoPdv?: boolean;
   regraCalculoMeiaMeia?: 'maior_valor' | 'media'; // Como calcular o preço da pizza 2 sabores
   turno?: ShiftSettings;
@@ -587,6 +588,8 @@ export interface StoreSettings {
   gruposPausa?: PauseGroup[];
   ifood?: IfoodSettings;
 }
+
+export type OrderSoundAlertType = 'chime_classico' | 'ding_dong' | 'marimba_delivery' | 'telefone_antigo' | 'bip_urgente';
 
 export interface IfoodSettings {
   ativo: boolean;

@@ -55,6 +55,7 @@ import {
   Send,
   Building2,
   ShoppingBag,
+  Volume2,
 } from 'lucide-react';
 import {
   TotemPrinterSettings,
@@ -63,9 +64,11 @@ import {
   ShiftItem,
   ScheduledPause,
   DeliveryRadiusTier,
+  OrderSoundAlertType,
 } from '../types';
 import { DEFAULT_DELIVERY_TIERS } from '../data/initialData';
 import { generateSecureToken, getOperationalUrl, OperationalModule } from '../utils/securityTokens';
+import { ORDER_SOUND_ALERT_OPTIONS } from '../utils/soundAlerts';
 
 const SAMPLE_LOGOS = [
   { label: 'Hambúrguer', url: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=300&auto=format&fit=crop&q=80' },
@@ -97,6 +100,7 @@ export const SettingsView: React.FC = () => {
     testIfoodConnection,
     syncIfoodOrders,
     simulateIfoodOrder,
+    playCallSound,
   } = useStore();
 
   const [nomeLoja, setNomeLoja] = useState(settings.nomeLoja);
@@ -440,6 +444,19 @@ export const SettingsView: React.FC = () => {
   const [cozinhaAlertaSonoro, setCozinhaAlertaSonoro] = useState<boolean>(
     settings.alertaSonoroCozinha ?? settings.impressoras?.cozinha?.alertaSonoro ?? true
   );
+  const [tipoAlertaSonoro, setTipoAlertaSonoro] = useState<OrderSoundAlertType>(
+    settings.tipoAlertaSonoro ?? 'chime_classico'
+  );
+  const [previewingSoundId, setPreviewingSoundId] = useState<OrderSoundAlertType | null>(null);
+
+  const handlePreviewSound = (soundId: OrderSoundAlertType) => {
+    setPreviewingSoundId(soundId);
+    playCallSound(soundId);
+    const duration = soundId === 'telefone_antigo' ? 2250 : 1300;
+    setTimeout(() => {
+      setPreviewingSoundId((prev) => (prev === soundId ? null : prev));
+    }, duration);
+  };
 
   // Turno Settings State
   const [turnoAtivo, setTurnoAtivo] = useState(settings.turno?.ativo ?? true);
@@ -902,6 +919,9 @@ export const SettingsView: React.FC = () => {
       if (settings.impressoras.cozinha.ocultarValores !== undefined) setCozinhaOcultarValores(settings.impressoras.cozinha.ocultarValores);
       if (settings.impressoras.cozinha.alertaSonoro !== undefined) setCozinhaAlertaSonoro(settings.impressoras.cozinha.alertaSonoro);
     }
+    if (settings.tipoAlertaSonoro !== undefined) {
+      setTipoAlertaSonoro(settings.tipoAlertaSonoro);
+    }
 
     if (settings.turno) {
       if (settings.turno.ativo !== undefined) setTurnoAtivo(settings.turno.ativo);
@@ -1047,6 +1067,7 @@ export const SettingsView: React.FC = () => {
       deliveryMinutosAposAberto: Number(deliveryMinutosAposAberto) || 0,
       deliveryMinutosAntesFechar: Number(deliveryMinutosAntesFechar) || 0,
       alertaSonoroCozinha: cozinhaAlertaSonoro,
+      tipoAlertaSonoro,
       imprimirAutoPdv: pedidosImprimirAutoPdv,
       impressoras: {
         totem: { modo: totemModo, impressora: totemImpressora },
@@ -2667,6 +2688,9 @@ export const SettingsView: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-amber-800 bg-amber-100/90 border border-amber-300 px-2.5 py-1 rounded-md hidden md:inline-block">
+                🔊 Toque: {ORDER_SOUND_ALERT_OPTIONS.find((o) => o.id === tipoAlertaSonoro)?.nome || 'Campainha Suave'}
+              </span>
               <span className="text-[11px] font-semibold text-stone-500 bg-stone-100 px-2.5 py-1 rounded-md hidden sm:inline-block">
                 Cozinha: {cozinhaModo === 'automatica' ? 'Auto' : cozinhaModo === 'botao' ? 'Botão' : 'Off'}
               </span>
@@ -2678,6 +2702,114 @@ export const SettingsView: React.FC = () => {
 
           {openSections.impressoras && (
             <div className="p-6 pt-2 border-t border-stone-100 space-y-6">
+              {/* Toque de Alerta de Novos Pedidos (4 Opções) */}
+              <div className="p-4 sm:p-5 bg-gradient-to-br from-amber-50/80 via-white to-orange-50/40 rounded-xl border border-amber-200/90 space-y-3.5 shadow-2xs">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-800 border border-amber-300/80 flex items-center justify-center shrink-0 shadow-2xs">
+                      <Volume2 size={18} className="text-amber-800" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs sm:text-sm font-serif font-bold text-stone-900 flex items-center gap-2">
+                        <span>Toque de Alerta Sonoro de Novos Pedidos</span>
+                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 border border-amber-300">
+                          4 Opções
+                        </span>
+                      </h3>
+                      <p className="text-[11px] text-stone-600 leading-relaxed">
+                        Escolha o efeito sonoro tocado automaticamente ao receber novos pedidos no PDV, Balcão, Cozinha e Painel de TV:
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  {ORDER_SOUND_ALERT_OPTIONS.map((opcao) => {
+                    const isSelected = tipoAlertaSonoro === opcao.id;
+                    const isPreviewing = previewingSoundId === opcao.id;
+
+                    return (
+                      <div
+                        key={opcao.id}
+                        onClick={() => {
+                          setTipoAlertaSonoro(opcao.id);
+                          handlePreviewSound(opcao.id);
+                        }}
+                        className={`relative p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                          isSelected
+                            ? 'bg-white border-amber-500 ring-2 ring-amber-500/30 shadow-sm'
+                            : 'bg-white/80 border-stone-200 hover:border-amber-300 hover:bg-white'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-2 mb-1.5">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xl shrink-0">{opcao.icone}</span>
+                              <div className="min-w-0">
+                                <span className="block text-xs font-bold text-stone-900 truncate">
+                                  {opcao.nome}
+                                </span>
+                                <span className="block text-[10px] font-medium text-stone-500 truncate">
+                                  {opcao.subtitulo}
+                                </span>
+                              </div>
+                            </div>
+                            <span
+                              className={`text-[9px] font-bold px-2 py-0.5 rounded-full border shrink-0 uppercase tracking-wider ${
+                                isSelected
+                                  ? 'bg-amber-100 text-amber-900 border-amber-300 font-extrabold'
+                                  : 'bg-stone-100 text-stone-600 border-stone-200'
+                              }`}
+                            >
+                              {isSelected ? '✓ Selecionado' : opcao.tag}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-stone-600 leading-relaxed mb-3">
+                            {opcao.descricao}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-2 border-t border-stone-100">
+                          <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="tipoAlertaSonoro"
+                              value={opcao.id}
+                              checked={isSelected}
+                              onChange={() => {
+                                setTipoAlertaSonoro(opcao.id);
+                                handlePreviewSound(opcao.id);
+                              }}
+                              className="text-amber-600 focus:ring-amber-500 cursor-pointer"
+                            />
+                            <span className="text-[11px] font-bold">
+                              {isSelected ? 'Toque Ativo' : 'Escolher este'}
+                            </span>
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handlePreviewSound(opcao.id);
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs ${
+                              isPreviewing
+                                ? 'bg-amber-600 text-white animate-pulse'
+                                : 'bg-stone-100 hover:bg-amber-100 text-stone-700 hover:text-amber-900 border border-stone-200 hover:border-amber-300'
+                            }`}
+                            title="Tocar demonstração do som"
+                          >
+                            <Volume2 size={13} className={isPreviewing ? 'animate-bounce' : ''} />
+                            <span>{isPreviewing ? 'Tocando...' : 'Ouvir Som'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Totem Section */}
               <div className="p-4 bg-[#FAF8F5] rounded-xl border border-stone-200/80 space-y-3">
                 <div className="flex items-center justify-between">

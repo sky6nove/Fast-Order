@@ -59,7 +59,7 @@ const playNewOrderAlertSound = () => {
 };
 
 export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
-  const { orders, updateOrderStatus, settings, updateSettings } = useStore();
+  const { orders, updateOrderStatus, settings, updateSettings, playCallSound } = useStore();
   const printedOrderIdsRef = useRef<Set<string>>(new Set());
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
   const isInitialRenderRef = useRef<boolean>(true);
@@ -82,7 +82,7 @@ export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
       },
     });
     if (nextVal) {
-      playNewOrderAlertSound();
+      playCallSound();
     }
   };
 
@@ -132,11 +132,11 @@ export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
     }
 
     if (hasNewOrder && isAudioAlertEnabled) {
-      playNewOrderAlertSound();
+      playCallSound();
     }
 
     knownOrderIdsRef.current = currentIds;
-  }, [novosPedidos, isAudioAlertEnabled]);
+  }, [novosPedidos, isAudioAlertEnabled, playCallSound]);
 
   // Automatic Printing for Kitchen if Cozinha Printer Mode is 'automatica'
   useEffect(() => {
@@ -216,9 +216,9 @@ export const CozinhaView: React.FC<CozinhaViewProps> = ({ onBackToAdmin }) => {
 
             {isAudioAlertEnabled && (
               <button
-                onClick={playNewOrderAlertSound}
+                onClick={() => playCallSound()}
                 title="Testar som de notificação"
-                className="px-2 py-1.5 text-stone-300 hover:text-white bg-stone-700 hover:bg-stone-600 rounded-md text-[11px] font-semibold transition-colors flex items-center gap-1"
+                className="px-2 py-1.5 text-stone-300 hover:text-white bg-stone-700 hover:bg-stone-600 rounded-md text-[11px] font-semibold transition-colors flex items-center gap-1 cursor-pointer"
               >
                 <Volume2 size={13} />
                 <span className="hidden md:inline">Testar</span>
