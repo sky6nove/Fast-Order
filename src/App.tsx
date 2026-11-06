@@ -21,7 +21,7 @@ import { LoginView } from './components/LoginView';
 import { CustomerTrackingView } from './components/CustomerTrackingView';
 import { MultiTenantAdminView } from './components/MultiTenantAdminView';
 import { SystemPermission } from './types';
-import { ShieldAlert, ArrowLeft, Lock, KeyRound, Monitor, ChefHat, Bell, Bike } from 'lucide-react';
+import { ShieldAlert, ArrowLeft, Lock, KeyRound, Monitor, ChefHat, Bell, Bike, Loader2, RefreshCw } from 'lucide-react';
 import { checkOperationalTokenAccess } from './utils/securityTokens';
 
 const AccessDeniedView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
@@ -41,6 +41,32 @@ const AccessDeniedView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         <ArrowLeft size={16} />
         <span>Voltar ao Início</span>
       </button>
+    </div>
+  );
+};
+
+const OperationalLoadingView: React.FC<{
+  moduleName?: string;
+}> = ({ moduleName }) => {
+  return (
+    <div className="min-h-screen w-full bg-[#18181B] flex flex-col items-center justify-center p-6 text-center select-none text-stone-200">
+      <div className="relative mb-6">
+        <div className="w-20 h-20 rounded-3xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500 shadow-xl shadow-amber-500/5 ring-4 ring-amber-500/10">
+          <Loader2 size={38} className="animate-spin text-amber-500" />
+        </div>
+        <div className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-stone-900 border border-stone-700 flex items-center justify-center">
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+        </div>
+      </div>
+      <h2 className="text-xl sm:text-2xl font-serif font-bold text-white mb-2">
+        Carregando {moduleName || 'o Cardápio Digital'}...
+      </h2>
+      <p className="text-sm text-stone-400 max-w-sm mb-6 leading-relaxed">
+        Conectando com o restaurante e sincronizando o cardápio atualizado. Aguarde um instante...
+      </p>
+      <div className="w-52 h-1.5 bg-stone-800 rounded-full overflow-hidden">
+        <div className="w-full h-full bg-gradient-to-r from-amber-500 via-orange-500 to-[#D94B2B] rounded-full animate-pulse" />
+      </div>
     </div>
   );
 };
@@ -71,6 +97,17 @@ const InvalidOperationalTokenView: React.FC<{
       )}
       <div className="flex flex-wrap items-center justify-center gap-3">
         <button
+          onClick={() => {
+            if (typeof window !== 'undefined') {
+              window.location.reload();
+            }
+          }}
+          className="inline-flex items-center gap-2 bg-stone-800 hover:bg-stone-700 text-stone-200 px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer border border-stone-700"
+        >
+          <RefreshCw size={16} />
+          <span>Tentar Novamente</span>
+        </button>
+        <button
           onClick={onGoToLogin}
           className="inline-flex items-center gap-2 bg-[#D94B2B] hover:bg-[#b83b1e] text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer shadow-md"
         >
@@ -97,7 +134,18 @@ const InvalidOperationalTokenView: React.FC<{
 };
 
 const MainAppContent: React.FC = () => {
-  const { currentUser, activeTab, setActiveTab, hasPermission, settings, tenantBlocked, tenantInfo, isSuperAdmin, activeTenantSlug } = useStore();
+  const {
+    currentUser,
+    activeTab,
+    setActiveTab,
+    hasPermission,
+    settings,
+    tenantBlocked,
+    tenantInfo,
+    isSuperAdmin,
+    activeTenantSlug,
+    initialStateLoaded,
+  } = useStore();
   const [forceAdminLoginMode, setForceAdminLoginMode] = useState(false);
   const [currentUrlLocation, setCurrentUrlLocation] = useState(() => ({
     hash: typeof window !== 'undefined' ? window.location.hash : '',
@@ -322,23 +370,34 @@ const MainAppContent: React.FC = () => {
       if (tokenAccess.module === 'entregador') {
         return <EntregadorPortalView onBackToAdmin={() => setForceAdminLoginMode(true)} />;
       }
-    } else {
-      // Direct token access attempted, but token is missing, invalid or expired
-      const moduleTitles: Record<string, string> = {
-        totem: 'Totem de Autoatendimento',
-        cozinha: 'Painel da Cozinha (KDS)',
-        painel: 'Painel de Chamada de Senhas',
-        delivery: 'Cardápio Delivery para Clientes',
-        entregador: 'Área do Entregador',
-      };
+    }
+
+    // Se o token ainda não é válido, mas os dados do servidor ainda estão carregando (2 a 5 segundos de sincronização inicial):
+    // Mostre a tela de carregamento amigável e segura, sem exibir botões que fecham o cardápio!
+    const moduleTitles: Record<string, string> = {
+      totem: 'Totem de Autoatendimento',
+      cozinha: 'Painel da Cozinha (KDS)',
+      painel: 'Painel de Chamada de Senhas',
+      delivery: 'o Cardápio Digital',
+      entregador: 'Área do Entregador',
+    };
+
+    if (!initialStateLoaded) {
       return (
-        <InvalidOperationalTokenView
+        <OperationalLoadingView
           moduleName={tokenAccess.module ? moduleTitles[tokenAccess.module] : undefined}
-          error={tokenAccess.error}
-          onGoToLogin={() => setForceAdminLoginMode(true)}
         />
       );
     }
+
+    // Direct token access attempted, but server state already loaded and token is truly missing, invalid or expired
+    return (
+      <InvalidOperationalTokenView
+        moduleName={tokenAccess.module ? moduleTitles[tokenAccess.module] : undefined}
+        error={tokenAccess.error}
+        onGoToLogin={() => setForceAdminLoginMode(true)}
+      />
+    );
   }
 
   // 2. If not logged in, render the Login view

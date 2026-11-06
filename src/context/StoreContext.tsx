@@ -217,6 +217,7 @@ interface StoreContextType {
   tenantBlocked: boolean;
   tenantInfo: TenantCompany | null;
   switchTenant: (slug: string) => void;
+  initialStateLoaded: boolean;
 }
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
@@ -445,6 +446,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.removeEventListener('hashchange', handleHashChange);
     };
   }, []);
+
+  // Flag indicating whether the initial server state (/api/store/state) has finished loading
+  const [initialStateLoaded, setInitialStateLoaded] = useState<boolean>(false);
 
   // Synchronization state and refs
   const lastSyncTimestampRef = useRef<number>(0);
@@ -742,6 +746,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } finally {
       isSyncingRef.current = false;
       hasInitializedServerRef.current = true;
+      setInitialStateLoaded(true);
     }
   }, [mergeOrderLists]);
 
@@ -749,7 +754,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     purgeBrowserOrderStorage();
     fetchServerState(true);
-  }, []);
+
+    // Safeguard: guarantee that initialStateLoaded becomes true even if server is slow or fails
+    const fallbackTimer = setTimeout(() => {
+      setInitialStateLoaded(true);
+    }, 6000);
+    return () => clearTimeout(fallbackTimer);
+  }, [fetchServerState]);
 
   // Periodic check (every 30s) to auto-complete forgotten orders >= 24h old with chosen payment method
   useEffect(() => {
@@ -2897,6 +2908,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         tenantBlocked,
         tenantInfo,
         switchTenant,
+        initialStateLoaded,
       }}
     >
       {children}
