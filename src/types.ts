@@ -587,6 +587,15 @@ export interface StoreSettings {
   impressoras?: PrinterSettings;
   gruposPausa?: PauseGroup[];
   ifood?: IfoodSettings;
+  ifoodExtension?: IfoodExtensionSettings;
+}
+
+export interface IfoodExtensionSettings {
+  connected?: boolean;
+  lastSyncAt?: number;
+  totalCaptured?: number;
+  lastOrderId?: string;
+  lastDisplayId?: string;
 }
 
 export type OrderSoundAlertType = 'chime_classico' | 'ding_dong' | 'marimba_delivery' | 'telefone_antigo' | 'bip_urgente';

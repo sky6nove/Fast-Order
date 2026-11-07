@@ -1,0 +1,55 @@
+{
+  "manifest_version": 3,
+  "name": "Fast-Order: Integrador Gestor iFood",
+  "version": "1.0.0",
+  "description": "Sincronização automática em tempo real de pedidos do Gestor de Pedidos iFood para o Fast-Order PDV / Cozinha.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://gestordepedidos.ifood.com.br/*",
+    "http://*/*",
+    "https://*/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Fast-Order: Gestor iFood",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://gestordepedidos.ifood.com.br/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "injected.js",
+        "icons/icon16.png",
+        "icons/icon48.png"
+      ],
+      "matches": [
+        "https://gestordepedidos.ifood.com.br/*"
+      ]
+    }
+  ]
+}

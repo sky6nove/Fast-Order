@@ -49,6 +49,17 @@ async function startServer() {
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
+  // CORS support for Chrome Extension and external integrations
+  app.use((req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-tenant-slug');
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(200);
+    }
+    next();
+  });
+
   // Helper to resolve current tenant context from request
   const getReqTenant = (req: express.Request): TenantRuntimeContext => {
     const slug = resolveRequestTenantSlug(req);
@@ -1656,6 +1667,107 @@ async function startServer() {
       });
     } catch (error: any) {
       return res.status(500).json({ success: false, error: error?.message || 'Erro ao simular pedido iFood' });
+    }
+  });
+
+  // ==========================================
+  // EXTENSÃO CHROME: GESTOR DE PEDIDOS IFOOD WEB
+  // ==========================================
+
+  // Endpoint de ping da extensão do Chrome para validar status de conexão
+  app.get('/api/ifood/extension/ping', (req, res) => {
+    try {
+      const ctx = getReqTenant(req);
+      const storeName = ctx.storeState?.settings?.nomeLoja || 'Fast-Order';
+      return res.json({
+        success: true,
+        online: true,
+        tenant: ctx.slug,
+        storeName,
+        timestamp: Date.now(),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // Endpoint que recebe pedidos capturados pela extensão do Chrome
+  app.post('/api/ifood/extension/order', async (req, res) => {
+    try {
+      const ctx = getReqTenant(req);
+      if (!ctx.storeState) ctx.storeState = {};
+      if (!Array.isArray(ctx.storeState.orders)) ctx.storeState.orders = [];
+
+      const { rawOrder, source } = req.body || {};
+      if (!rawOrder) {
+        return res.status(400).json({ success: false, error: 'Dados do pedido não fornecidos.' });
+      }
+
+      // Converte o pedido do formato do iFood para o formato interno do Fast-Order
+      const mappedOrder = mapIfoodOrderToAppOrder(rawOrder, ctx.storeState.products);
+
+      // Verifica duplicidade pelo ID ou Display ID recente
+      const orderId = mappedOrder.ifoodOrderId || rawOrder.id;
+      const displayId = mappedOrder.ifoodDisplayId || rawOrder.displayId;
+
+      const existingIndex = ctx.storeState.orders.findIndex(
+        (o: any) =>
+          (orderId && (o.ifoodOrderId === orderId || o.id === `ifood-${orderId}`)) ||
+          (displayId && o.ifoodDisplayId === displayId && Math.abs(new Date(o.dataCriacao || 0).getTime() - Date.now()) < 1000 * 60 * 60 * 12)
+      );
+
+      if (existingIndex >= 0) {
+        // Pedido já registrado anteriormente
+        const existingOrder = ctx.storeState.orders[existingIndex];
+        return res.json({
+          success: true,
+          duplicated: true,
+          orderId: existingOrder.id,
+          displayId: existingOrder.ifoodDisplayId,
+          message: `Pedido #${existingOrder.ifoodDisplayId} já havia sido sincronizado anteriormente.`,
+        });
+      }
+
+      // Adiciona o pedido no topo da lista
+      ctx.storeState.orders.unshift(mappedOrder);
+
+      // Atualiza métricas da extensão nas configurações
+      if (!ctx.storeState.settings) ctx.storeState.settings = {};
+      const currentStats = ctx.storeState.settings.ifoodExtension || {};
+      ctx.storeState.settings.ifoodExtension = {
+        lastSyncAt: Date.now(),
+        totalCaptured: ((currentStats.totalCaptured || 0) + 1),
+        lastDisplayId: displayId,
+        lastOrderId: mappedOrder.id,
+        connected: true,
+      };
+
+      ctx.lastUpdated = Date.now();
+      await saveTenantStateToDisk(ctx);
+
+      console.log(`[iFood Extension] Novo pedido importado: #${mappedOrder.ifoodDisplayId || mappedOrder.senha} - ${mappedOrder.cliente} (${mappedOrder.itens?.length || 0} itens)`);
+
+      return res.json({
+        success: true,
+        duplicated: false,
+        orderId: mappedOrder.id,
+        displayId: mappedOrder.ifoodDisplayId,
+        total: mappedOrder.total,
+        message: `Pedido #${mappedOrder.ifoodDisplayId} sincronizado com sucesso no Fast-Order!`,
+      });
+    } catch (error: any) {
+      console.error('[iFood Extension] Erro ao processar pedido capturado:', error);
+      return res.status(500).json({ success: false, error: error?.message || 'Erro ao processar pedido da extensão.' });
+    }
+  });
+
+  // Download do arquivo zip da extensão
+  app.get('/api/ifood/extension/download', (req, res) => {
+    const zipPath = path.join(process.cwd(), 'public', 'Fast-Order-Extension.zip');
+    if (fs.existsSync(zipPath)) {
+      res.download(zipPath, 'Fast-Order-Extension.zip');
+    } else {
+      res.status(404).send('Arquivo da extensão não encontrado.');
     }
   });
 
