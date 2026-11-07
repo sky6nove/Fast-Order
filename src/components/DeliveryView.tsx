@@ -47,6 +47,7 @@ import {
   AlertTriangle,
   RotateCcw,
   Layers,
+  Star,
 } from 'lucide-react';
 
 interface DeliveryViewProps {
@@ -808,6 +809,18 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
       return true;
     });
   }, [shiftProducts, activeCategoryIds, selectedCategoryId, searchTerm]);
+
+  // Vitrine de Destaques: Produtos em alta (estilo carrossel/grid de referência)
+  const destaqueProducts = useMemo(() => {
+    if (searchTerm.trim() !== '' || selectedCategoryId !== 'all') return [];
+    const directDestaques = shiftProducts.filter(
+      (p) => isProductActiveInChannel(p, 'delivery') && activeCategoryIds.has(p.categoriaId) && p.destaque
+    );
+    if (directDestaques.length > 0) return directDestaques.slice(0, 6);
+    return shiftProducts
+      .filter((p) => isProductActiveInChannel(p, 'delivery') && activeCategoryIds.has(p.categoriaId))
+      .slice(0, 4);
+  }, [shiftProducts, activeCategoryIds, searchTerm, selectedCategoryId]);
 
   // Active visible category tracking during scroll
   const [activeVisibleCatId, setActiveVisibleCatId] = useState<string>('all');
@@ -2272,85 +2285,103 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
 
   return (
     <div className="w-full min-h-full bg-[#F8F7F5] text-stone-900 pb-28 flex flex-col">
-      {/* Hero Welcome Banner */}
-      <div className="relative overflow-hidden shadow-inner bg-stone-900 text-white min-h-[140px] flex items-center">
+      {/* Cover Photo Banner & Rating */}
+      <div className="relative w-full h-36 sm:h-44 md:h-52 bg-stone-900 overflow-hidden">
         {settings.bannerUrl ? (
-          <div className="absolute inset-0 z-0">
-            <img
-              src={settings.bannerUrl}
-              alt={settings.nomeLoja || 'Banner da Loja'}
-              className="w-full h-full object-cover opacity-85 scale-100"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/20" />
-          </div>
+          <img
+            src={settings.bannerUrl}
+            alt={settings.nomeLoja || 'Banner da Loja'}
+            className="w-full h-full object-cover opacity-90"
+          />
         ) : (
-          <div className="absolute inset-0 z-0 bg-gradient-to-r from-amber-900 via-stone-900 to-amber-950" />
+          <div className="w-full h-full bg-gradient-to-r from-amber-900 via-stone-900 to-amber-950 flex items-center justify-center">
+            <span className="text-4xl opacity-25">🍔</span>
+          </div>
         )}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/30" />
 
-        <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-6 w-full flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+        {/* Rating Badge in Top-Right Corner */}
+        <div className="absolute top-3 right-4 z-10 flex items-center gap-1 bg-black/60 backdrop-blur-md text-amber-300 font-bold px-2.5 py-1 rounded-full text-xs shadow-sm border border-white/10">
+          <Star size={12} className="fill-amber-400 text-amber-400" />
+          <span>5.0</span>
+        </div>
+
+        {/* Floating Cart Button in Header (if cart > 0) */}
+        {cart.length > 0 && (
+          <button
+            type="button"
+            onClick={handleOpenCart}
+            className="absolute top-3 left-4 z-10 flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold px-3 py-1 rounded-full text-xs shadow-md transition-all active:scale-95 cursor-pointer"
+          >
+            <ShoppingBag size={13} />
+            <span>Sacola ({cart.reduce((a, b) => a + Number(b.quantidade || 1), 0)})</span>
+          </button>
+        )}
+      </div>
+
+      {/* Floating Store Profile Card */}
+      <div className="max-w-xl mx-auto w-full px-4 -mt-10 sm:-mt-12 relative z-10">
+        <div className="bg-white rounded-3xl shadow-md border border-stone-200/80 p-4 pt-0 text-center flex flex-col items-center">
+          {/* Centered Circular Logo */}
+          <div className="-mt-10 w-20 h-20 rounded-full border-4 border-white shadow-md overflow-hidden bg-white flex items-center justify-center shrink-0">
             {settings.logoUrl ? (
               <img
                 src={settings.logoUrl}
-                alt="Logo da Loja"
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover border-2 border-amber-400 shadow-xl shrink-0 bg-stone-800"
+                alt={settings.nomeLoja || 'Logo'}
+                className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-amber-500 text-stone-950 flex items-center justify-center font-serif font-extrabold text-xl shadow-xl shrink-0 border-2 border-amber-400">
+              <div className="w-full h-full bg-amber-500 text-stone-950 flex items-center justify-center font-serif font-black text-xl">
                 {settings.nomeLoja ? settings.nomeLoja.slice(0, 2).toUpperCase() : 'HL'}
               </div>
             )}
-            <div>
-              <h2 className="text-xl sm:text-2xl font-serif font-bold text-amber-100 flex items-center gap-2 drop-shadow-md">
-                {settings.nomeLoja || 'Faça seu pedido em casa'} <Sparkles size={20} className="text-amber-400 shrink-0" />
-              </h2>
-              <p className="text-stone-200 text-xs sm:text-sm mt-1 max-w-xl drop-shadow-sm font-medium">
-                Escolha seus lanches, personalize do seu jeito e pague na entrega ou via PIX!
-              </p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAboutModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 bg-stone-900/80 hover:bg-black/90 px-3 py-1.5 rounded-xl border border-amber-500/40 hover:border-amber-400 transition-all cursor-pointer shadow-sm backdrop-blur-xs active:scale-95"
-                >
-                  <MapPin size={13} className="text-amber-400" />
-                  <span>Sobre a Loja & Endereço</span>
-                  <ChevronRight size={13} className="text-amber-400" />
-                </button>
-
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-200 bg-stone-900/80 px-3 py-1.5 rounded-xl border border-amber-500/40 shadow-sm backdrop-blur-xs">
-                  <ShoppingBag size={13} className="text-amber-400 shrink-0" />
-                  <span>
-                    {(settings.pedidoMinimo ?? 0) > 0
-                      ? `Pedido Mínimo: R$ ${(settings.pedidoMinimo ?? 0).toFixed(2).replace('.', ',')}`
-                      : 'Sem Pedido Mínimo'}
-                  </span>
-                </div>
-
-                {cart.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleOpenCart}
-                    className="inline-flex items-center gap-1.5 text-xs font-extrabold text-stone-950 bg-amber-400 hover:bg-amber-300 px-3.5 py-1.5 rounded-xl border border-amber-300 transition-all cursor-pointer shadow-md active:scale-95"
-                  >
-                    <ShoppingBag size={13} className="text-stone-950 shrink-0" />
-                    <span>
-                      Ver Sacola ({cart.reduce((a, b) => a + Number(b.quantidade || 1), 0)}) • R${' '}
-                      {cartSubtotal.toFixed(2).replace('.', ',')}
-                    </span>
-                    <ChevronRight size={13} />
-                  </button>
-                )}
-              </div>
-            </div>
           </div>
 
-          {settings.deliveryModoRetiradaAtivo && (
-            <div className="bg-stone-900/80 backdrop-blur-xs px-3.5 py-2 rounded-xl border border-amber-500/30 text-xs text-amber-200 flex items-center gap-2 shrink-0 shadow-sm">
-              <Store size={16} className="text-amber-400" />
-              <span>Opção de <strong>Retirada na Loja</strong> disponível</span>
+          {/* Store Name */}
+          <h1 className="text-xl sm:text-2xl font-bold text-stone-900 mt-2 font-serif tracking-tight">
+            {settings.nomeLoja || 'Hora do Lanche'}
+          </h1>
+
+          {/* Opening Status & Schedule Line */}
+          <button
+            type="button"
+            onClick={() => setIsAboutModalOpen(true)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold mt-1 cursor-pointer hover:opacity-85 transition-opacity"
+          >
+            <span className={`w-2 h-2 rounded-full shrink-0 ${shiftStatus.isShiftActive ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-rose-500 ring-2 ring-rose-200'}`}></span>
+            <span className={shiftStatus.isShiftActive ? 'text-emerald-700 font-bold' : 'text-rose-700 font-bold'}>
+              {shiftStatus.isShiftActive
+                ? `Aberto até às ${settings.turno?.horarioFim || '23:00'}`
+                : `Loja Fechada ${settings.deliveryAceitaAgendamento !== false ? '• Aceitando Agendamentos' : ''}`}
+            </span>
+            <ChevronRight size={13} className="text-stone-400" />
+          </button>
+
+          {/* Delivery & Takeout row with top hairline border */}
+          <div
+            onClick={() => setIsAboutModalOpen(true)}
+            className="w-full mt-3 pt-2.5 border-t border-stone-100 flex items-center justify-between text-xs text-stone-600 hover:text-stone-900 cursor-pointer px-2 transition-colors"
+          >
+            <div className="flex items-center gap-2 font-medium">
+              <span>🛵 Entrega</span>
+              <span className="text-stone-300">•</span>
+              <span>🏬 Retirada</span>
             </div>
-          )}
+            <div className="flex items-center gap-0.5 text-[11px] text-stone-400 font-medium">
+              <span>Sobre a loja</span>
+              <ChevronRight size={13} />
+            </div>
+          </div>
+        </div>
+
+        {/* Promotional / Minimum Order Strip */}
+        <div className="mt-2.5 bg-amber-400/95 text-stone-950 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-2xs">
+          <span>🛍️</span>
+          <span>
+            {(settings.pedidoMinimo ?? 0) > 0
+              ? `Pedido Mínimo: R$ ${(settings.pedidoMinimo ?? 0).toFixed(2).replace('.', ',')}`
+              : 'Sem valor mínimo de pedido! Monte seu lanche com facilidade.'}
+          </span>
         </div>
       </div>
 
@@ -2470,94 +2501,160 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
             </div>
           )}
 
-        {/* Banner de Status de Turno / Loja Fechada & Agendamento */}
+        {/* Banner de Status de Turno / Loja Fechada & Agendamento (Clean & Discreto) */}
         {!shiftStatus.isShiftActive ? (
-          <div className="bg-stone-900 text-white p-4 rounded-2xl shadow-md border border-stone-800 space-y-2">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="p-2 rounded-xl bg-amber-500/20 text-amber-300 text-lg border border-amber-500/30">
-                  🏪
+          <div className="bg-amber-50/90 border border-amber-200/90 text-amber-950 p-3.5 rounded-2xl flex items-center justify-between gap-3 text-xs shadow-2xs">
+            <div className="flex items-center gap-2.5">
+              <span className="text-xl shrink-0">📅</span>
+              <div>
+                <strong className="block font-bold text-amber-950">Loja Fechada no Momento</strong>
+                <span className="text-[11px] text-amber-800">
+                  {shiftStatus.message}.
+                  {settings.deliveryAceitaAgendamento !== false
+                    ? ' Você pode escolher seus produtos e agendar a entrega para quando a loja abrir!'
+                    : ' No momento a loja não está recebendo novos pedidos.'}
                 </span>
-                <div>
-                  <h3 className="font-bold text-sm text-white flex items-center gap-2">
-                    Loja Fechada no Momento
-                    {settings.deliveryAceitaAgendamento !== false && (
-                      <span className="bg-amber-500/20 text-amber-300 text-[10px] px-2 py-0.5 rounded-full border border-amber-500/30 font-semibold uppercase tracking-wider">
-                        📅 Aceitando Agendamentos
-                      </span>
-                    )}
-                  </h3>
-                  <p className="text-xs text-stone-300 mt-0.5 leading-relaxed">
-                    {shiftStatus.message}.
-                    {settings.deliveryAceitaAgendamento !== false
-                      ? ' Você pode fazer seu pedido agora e escolher o horário para entrega/retirada quando a loja abrir!'
-                      : ' No momento a loja não está recebendo novos pedidos.'}
-                  </p>
-                </div>
               </div>
             </div>
           </div>
         ) : shiftStatus.mode === 'especial' ? (
-          <div className="bg-amber-500 text-stone-950 p-3.5 sm:p-4 rounded-2xl shadow-sm border border-amber-400 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <span className="text-2xl">⭐</span>
-              <div>
-                <strong className="font-bold text-sm text-stone-950">Turno Especial</strong>
-              </div>
+          <div className="bg-amber-500 text-stone-950 p-3 sm:p-3.5 rounded-2xl shadow-2xs border border-amber-400 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="text-xl">⭐</span>
+              <strong className="font-bold text-xs sm:text-sm text-stone-950">Turno Especial Ativo</strong>
             </div>
-            <span className="bg-white text-amber-950 px-3 py-1.5 rounded-xl font-extrabold text-xs uppercase tracking-wider shrink-0 shadow-2xs">
+            <span className="bg-white text-amber-950 px-2.5 py-1 rounded-lg font-extrabold text-[10px] uppercase tracking-wider shrink-0 shadow-2xs">
               CARDÁPIO ESPECIAL
             </span>
           </div>
         ) : null}
 
-        {/* Search & Categories Bar */}
-        <div className="space-y-4">
+        {/* Vitrine de Destaques (Estilo Imagem de Referência - 2 Colunas) */}
+        {destaqueProducts.length > 0 && (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base sm:text-lg font-bold text-stone-900 font-serif tracking-tight">
+                Destaques
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {destaqueProducts.map((prod) => (
+                <div
+                  key={`destaque-${prod.id}`}
+                  onClick={() => handleOpenCustomization(prod)}
+                  className="bg-white rounded-2xl border border-stone-200/80 shadow-2xs overflow-hidden flex flex-col justify-between hover:border-amber-300 hover:shadow-xs transition-all cursor-pointer group"
+                >
+                  <div className="w-full h-28 sm:h-32 bg-stone-100 overflow-hidden relative">
+                    {prod.imagem ? (
+                      <img
+                        src={prod.imagem}
+                        alt={prod.nome}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        onError={(e) => {
+                          (e.target as HTMLElement).style.display = 'none';
+                        }}
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-stone-300 text-2xl font-serif">
+                        🍔
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-2.5 flex-1 flex flex-col justify-between">
+                    <div>
+                      <h3 className="text-xs sm:text-sm font-semibold text-stone-900 line-clamp-1 group-hover:text-amber-800">
+                        {prod.nome}
+                      </h3>
+                      <p className="text-[11px] text-stone-500 line-clamp-1 mt-0.5 leading-snug">
+                        {prod.descricao || 'Item preparado na hora com ingredientes selecionados'}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-stone-100">
+                      <span className="text-xs sm:text-sm font-bold text-emerald-600 font-mono tabular-nums">
+                        {formatProductDisplayPrice(prod, ingredients, complementGroups, 'delivery', products)}
+                      </span>
+                      <span className="w-6 h-6 rounded-lg bg-stone-100 group-hover:bg-amber-500 group-hover:text-white text-stone-600 flex items-center justify-center transition-colors">
+                        <Plus size={13} />
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Setores & Barra de Navegação Clean */}
+        <div className="space-y-2.5 pt-1">
+          {/* Dropdown "Selecionar um setor" (Fiel à Imagem de Referência) */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <select
+                value={selectedCategoryId}
+                onChange={(e) => handleCategoryNavClick(e.target.value)}
+                className="w-full appearance-none bg-white border border-stone-200/90 rounded-xl px-4 py-2.5 pr-9 text-xs sm:text-sm font-semibold text-stone-700 shadow-2xs cursor-pointer focus:outline-none focus:border-amber-500"
+              >
+                <option value="all">Selecionar um setor (Todos os Produtos)</option>
+                {categories
+                  .filter((c) => c.ativa && activeCategoryIds.has(c.id))
+                  .sort((a, b) => a.display_order - b.display_order)
+                  .map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.nome}
+                    </option>
+                  ))}
+              </select>
+              <ChevronDown size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-stone-400 pointer-events-none" />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleScrollToTop}
+              className="p-2.5 rounded-xl bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 shadow-2xs shrink-0 cursor-pointer active:scale-95"
+              title="Voltar ao topo"
+            >
+              <ArrowUp size={15} />
+            </button>
+          </div>
+
+          {/* Busca Rápida de Produtos */}
           <div className="relative">
-            <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Digite para buscar um item..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-stone-300 bg-white text-stone-900 text-sm font-medium focus:outline-none focus:border-amber-600 shadow-2xs"
+              className="w-full pl-9 pr-8 py-2 rounded-xl border border-stone-200 bg-white text-stone-900 text-xs sm:text-sm font-medium focus:outline-none focus:border-amber-500 shadow-2xs"
             />
             {searchTerm && (
               <button
                 onClick={() => setSearchTerm('')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700"
               >
-                <X size={16} />
+                <X size={15} />
               </button>
             )}
           </div>
 
-          {/* Category Tabs */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1.5 scrollbar-none">
-            <button
-              type="button"
-              onClick={handleScrollToTop}
-              className="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap bg-stone-100 text-stone-800 border border-stone-200 hover:bg-stone-200 transition-all cursor-pointer flex items-center gap-1.5 shrink-0 shadow-2xs active:scale-95"
-              title="Voltar ao topo do cardápio"
-            >
-              <ArrowUp size={13} className="text-stone-600" />
-              <span>Topo</span>
-            </button>
-
+          {/* Chips horizontais de navegação rápida por setor */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
             <button
               type="button"
               onClick={() => handleCategoryNavClick('all')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 active:scale-95 ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                 selectedCategoryId === 'all' && activeVisibleCatId === 'all'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-100'
+                  ? 'bg-stone-900 text-white shadow-xs'
+                  : 'bg-white text-stone-600 border border-stone-200/80 hover:bg-stone-100'
               }`}
             >
-              Todos os Produtos
+              Todos
             </button>
 
             {categories
-              .filter((c) => c.ativa)
+              .filter((c) => c.ativa && activeCategoryIds.has(c.id))
               .sort((a, b) => a.display_order - b.display_order)
               .map((cat) => {
                 const isActive = activeVisibleCatId === cat.id;
@@ -2566,10 +2663,10 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     key={cat.id}
                     type="button"
                     onClick={() => handleCategoryNavClick(cat.id)}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 active:scale-95 ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                       isActive
                         ? 'bg-amber-600 text-white shadow-xs'
-                        : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-100'
+                        : 'bg-white text-stone-600 border border-stone-200/80 hover:bg-stone-100'
                     }`}
                   >
                     {cat.nome}
@@ -2580,28 +2677,31 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
         </div>
 
         {/* Product Sections Grouped by Category */}
-        <div id="products-section-container" className="space-y-8 pb-12">
+        <div id="products-section-container" className="space-y-8 pb-12 pt-2">
           {groupedCategories.map(({ category: cat, products: catProds }) => (
             <section
               key={cat.id}
               id={`cat-section-${cat.id}`}
-              className="space-y-3.5 scroll-mt-28"
+              className="space-y-3 scroll-mt-28"
             >
-              {/* 1. Divisão da Categoria: Barra de Título Centralizada */}
-              <div className="w-full bg-stone-100 border border-stone-200/90 rounded-xl py-2 sm:py-2.5 px-4 text-center shadow-2xs">
-                <h2 className="text-sm sm:text-base font-bold text-stone-900 tracking-wide">
+              {/* Título do Setor: Limpo e Editorial (Fiel à Imagem 2, sem caixa cinza pesada) */}
+              <div className="flex items-center justify-between pt-1">
+                <h2 className="text-base sm:text-lg font-bold text-stone-900 font-serif tracking-tight">
                   {cat.nome}
                 </h2>
+                <span className="text-[11px] text-stone-400 font-medium">
+                  {catProds.length} {catProds.length === 1 ? 'item' : 'itens'}
+                </span>
               </div>
 
-              {/* 2. Banner com a Imagem da Categoria (se houver imagem) */}
+              {/* Banner com a Imagem da Categoria (se houver imagem) */}
               {cat.imagem && cat.imagem.trim() !== '' && (
-                <div className="w-full rounded-2xl overflow-hidden border border-stone-200/90 shadow-2xs bg-stone-100">
+                <div className="w-full rounded-2xl overflow-hidden border border-stone-200/80 shadow-2xs bg-stone-100">
                   <img
                     src={cat.imagem}
                     alt={`Banner da categoria ${cat.nome}`}
                     loading="lazy"
-                    className="w-full h-44 sm:h-56 md:h-64 object-cover hover:scale-[1.008] transition-transform duration-300"
+                    className="w-full h-32 sm:h-40 md:h-44 object-cover"
                     onError={(e) => {
                       const parent = (e.currentTarget.parentElement as HTMLElement);
                       if (parent) parent.style.display = 'none';
@@ -2621,104 +2721,106 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     <div
                       key={prod.id}
                       onClick={() => handleOpenCustomization(prod)}
-                      className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs overflow-hidden flex flex-col justify-between hover:border-amber-300 hover:shadow-md transition-all group cursor-pointer"
+                      className="bg-white rounded-2xl border border-stone-200/80 shadow-2xs overflow-hidden p-3.5 flex items-center justify-between gap-3.5 hover:border-amber-300 hover:shadow-xs transition-all group cursor-pointer"
                     >
-                      <div className="p-4 flex gap-3.5 items-start">
-                        {prod.imagem && (
-                          <img
-                            src={prod.imagem}
-                            alt={prod.nome}
-                            className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-cover shrink-0 border border-stone-100 bg-stone-50"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).style.display = 'none';
-                            }}
-                          />
-                        )}
-                        <div className="flex-1 min-w-0 flex flex-col justify-between self-stretch">
-                          <div>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <h3 className="text-sm sm:text-base font-bold text-stone-900 group-hover:text-amber-800 transition-colors line-clamp-1">
-                                {prod.nome}
-                              </h3>
-                              {prod.isCombo && (
-                                <span className="bg-violet-700 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded uppercase tracking-wider flex items-center gap-0.5 shrink-0">
-                                  <Layers size={9} /> Combo
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-xs text-stone-500 line-clamp-2 mt-1 leading-relaxed">
-                              {prod.descricao}
-                            </p>
-                            {prod.isCombo && prod.comboItens && prod.comboItens.length > 0 && (
-                              <div className="flex flex-wrap gap-1 mt-1.5">
-                                {prod.comboItens.map((ci) => {
-                                  const sp = products.find((p) => p.id === ci.produtoId);
-                                  if (!sp) return null;
-                                  return (
-                                    <span
-                                      key={ci.id}
-                                      className="text-[9px] font-bold bg-violet-50 text-violet-800 border border-violet-200 px-1.5 py-0.5 rounded"
-                                    >
-                                      {ci.quantidade}x {sp.nome}
-                                    </span>
-                                  );
-                                })}
-                              </div>
+                      <div className="flex-1 min-w-0 flex flex-col justify-between self-stretch">
+                        <div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <h3 className="text-sm font-bold text-stone-900 group-hover:text-amber-800 transition-colors line-clamp-1">
+                              {prod.nome}
+                            </h3>
+                            {prod.isCombo && (
+                              <span className="bg-violet-700 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded uppercase tracking-wider flex items-center gap-0.5 shrink-0">
+                                <Layers size={9} /> Combo
+                              </span>
                             )}
                           </div>
-
-                          <div className="flex items-center justify-between gap-2 mt-3 pt-1">
-                            <div className="text-amber-800 font-serif font-bold text-base">
-                              {formatProductDisplayPrice(prod, ingredients, complementGroups, 'delivery', products)}
+                          <p className="text-xs text-stone-500 line-clamp-2 mt-1 leading-snug">
+                            {prod.descricao || 'Item preparado com ingredientes frescos e selecionados.'}
+                          </p>
+                          {prod.isCombo && prod.comboItens && prod.comboItens.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1.5">
+                              {prod.comboItens.map((ci) => {
+                                const sp = products.find((p) => p.id === ci.produtoId);
+                                if (!sp) return null;
+                                return (
+                                  <span
+                                    key={ci.id}
+                                    className="text-[9px] font-bold bg-violet-50 text-violet-800 border border-violet-200 px-1.5 py-0.5 rounded"
+                                  >
+                                    {ci.quantidade}x {sp.nome}
+                                  </span>
+                                );
+                              })}
                             </div>
+                          )}
+                        </div>
 
-                            {prodQty > 0 && !hasRequiredComplements(prod) ? (
-                              <div
-                                onClick={(e) => e.stopPropagation()}
-                                className="flex items-center gap-1 bg-amber-50 p-0.5 rounded-xl border border-amber-200 shrink-0"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleQuickDecrease(prod);
-                                  }}
-                                  title="Diminuir quantidade"
-                                  className="w-7 h-7 rounded-lg bg-white hover:bg-amber-100 text-amber-900 flex items-center justify-center border border-amber-200/60 shadow-2xs cursor-pointer active:scale-95 transition-all"
-                                >
-                                  <Minus size={13} />
-                                </button>
-                                <span className="text-xs font-extrabold text-amber-950 px-1.5 min-w-[20px] text-center">
-                                  {prodQty}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleQuickIncrease(prod);
-                                  }}
-                                  title="Aumentar quantidade"
-                                  className="w-7 h-7 rounded-lg bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center shadow-2xs cursor-pointer active:scale-95 transition-all"
-                                >
-                                  <Plus size={13} />
-                                </button>
-                              </div>
-                            ) : (
+                        <div className="flex items-center justify-between gap-2 mt-3 pt-1">
+                          <div className="text-emerald-600 font-bold font-mono text-sm sm:text-base">
+                            {formatProductDisplayPrice(prod, ingredients, complementGroups, 'delivery', products)}
+                          </div>
+
+                          {prodQty > 0 && !hasRequiredComplements(prod) ? (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="flex items-center gap-1 bg-amber-50 p-0.5 rounded-xl border border-amber-200 shrink-0"
+                            >
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  handleQuickAddOrCustomize(prod);
+                                  handleQuickDecrease(prod);
                                 }}
-                                title={hasRequiredComplements(prod) ? 'Personalizar item' : 'Adicionar ao pedido'}
-                                className="w-8 h-8 rounded-xl bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center shadow-2xs transition-all active:scale-95 cursor-pointer shrink-0"
+                                title="Diminuir quantidade"
+                                className="w-6 h-6 rounded-lg bg-white hover:bg-amber-100 text-amber-900 flex items-center justify-center border border-amber-200/60 shadow-2xs cursor-pointer active:scale-95 transition-all"
                               >
-                                <Plus size={16} />
+                                <Minus size={12} />
                               </button>
-                            )}
-                          </div>
+                              <span className="text-xs font-bold text-amber-950 px-1 min-w-[18px] text-center">
+                                {prodQty}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleQuickIncrease(prod);
+                                }}
+                                title="Aumentar quantidade"
+                                className="w-6 h-6 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-950 flex items-center justify-center shadow-2xs cursor-pointer active:scale-95 transition-all"
+                              >
+                                <Plus size={12} />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleQuickAddOrCustomize(prod);
+                              }}
+                              title={hasRequiredComplements(prod) ? 'Personalizar item' : 'Adicionar ao pedido'}
+                              className="w-7 h-7 rounded-lg bg-stone-100 hover:bg-amber-500 hover:text-white text-stone-700 flex items-center justify-center shadow-2xs transition-all active:scale-95 cursor-pointer shrink-0"
+                            >
+                              <Plus size={14} />
+                            </button>
+                          )}
                         </div>
                       </div>
+
+                      {prod.imagem && (
+                        <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden shrink-0 border border-stone-100 bg-stone-50">
+                          <img
+                            src={prod.imagem}
+                            alt={prod.nome}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).style.display = 'none';
+                            }}
+                          />
+                        </div>
+                      )}
                     </div>
                   );
                 })}
