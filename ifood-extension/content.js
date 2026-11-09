@@ -1,6 +1,6 @@
 /**
  * Fast-Order: Content Script da Extensão Gestor de Pedidos iFood
- * Gerencia a comunicação entre o script injetado, o storage e o servidor local do Fast-Order.
+ * Suporte Multi-Lojas / Multi-Tenant (ex: horadolanche)
  */
 
 // 1. Injeta injected.js no contexto da página
@@ -18,8 +18,8 @@ injectScript('injected.js');
 
 // 2. Estado local da extensão
 let config = {
-  serverUrl: 'http://localhost:3000',
-  tenantSlug: 'default',
+  serverUrl: 'https://fastorder.vendabella.uk',
+  tenantSlug: 'horadolanche',
   autoSync: true,
   soundAlert: true,
 };
@@ -29,14 +29,59 @@ let stats = {
   lastSyncAt: null,
   lastOrderDisplayId: null,
   connected: false,
+  storeName: '',
+  tenant: '',
 };
+
+// Decompõe inteligentemente a URL configurada
+function getResolvedConfig() {
+  let raw = (config.serverUrl || '').trim();
+  if (!raw.startsWith('http://') && !raw.startsWith('https://')) {
+    if (raw.includes('localhost') || raw.match(/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/)) {
+      raw = `http://${raw}`;
+    } else {
+      raw = `https://${raw}`;
+    }
+  }
+
+  let origin = raw;
+  let detectedSlug = '';
+  try {
+    const parsed = new URL(raw);
+    origin = parsed.origin;
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    if (parts.length > 0) {
+      if (['loja', 'empresa', 'tenant'].includes(parts[0].toLowerCase()) && parts[1]) {
+        detectedSlug = parts[1].toLowerCase();
+      } else if (!['api', 'assets', 'src'].includes(parts[0].toLowerCase())) {
+        detectedSlug = parts[0].toLowerCase();
+      }
+    }
+  } catch {}
+
+  const finalSlug = (detectedSlug || config.tenantSlug || 'default').toLowerCase().trim();
+  const cleanOrigin = origin.replace(/\/+$/, '');
+
+  return {
+    origin: cleanOrigin,
+    slug: finalSlug,
+    pingUrls: [
+      `${cleanOrigin}/${finalSlug}/api/ifood/extension/ping`,
+      `${cleanOrigin}/api/ifood/extension/ping?tenant=${encodeURIComponent(finalSlug)}`,
+    ],
+    orderUrls: [
+      `${cleanOrigin}/${finalSlug}/api/ifood/extension/order`,
+      `${cleanOrigin}/api/ifood/extension/order?tenant=${encodeURIComponent(finalSlug)}`,
+    ],
+  };
+}
 
 // Carrega configurações salvas no storage
 function loadConfig(callback) {
   if (chrome.storage && chrome.storage.local) {
     chrome.storage.local.get(['serverUrl', 'tenantSlug', 'autoSync', 'soundAlert', 'stats'], (res) => {
-      if (res.serverUrl) config.serverUrl = res.serverUrl.replace(/\/+$/, '');
-      if (res.tenantSlug) config.tenantSlug = res.tenantSlug;
+      if (res.serverUrl) config.serverUrl = res.serverUrl.trim();
+      if (res.tenantSlug) config.tenantSlug = res.tenantSlug.trim();
       if (typeof res.autoSync === 'boolean') config.autoSync = res.autoSync;
       if (typeof res.soundAlert === 'boolean') config.soundAlert = res.soundAlert;
       if (res.stats) stats = { ...stats, ...res.stats };
@@ -61,21 +106,33 @@ if (chrome.storage && chrome.storage.onChanged) {
 
 // 3. Teste de conexão periódica com o Fast-Order
 async function checkServerConnection() {
-  try {
-    const res = await fetch(`${config.serverUrl}/api/ifood/extension/ping`, {
-      method: 'GET',
-      headers: {
-        'x-tenant-slug': config.tenantSlug,
-      },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      stats.connected = true;
-      stats.storeName = data.storeName || 'Fast-Order';
-    } else {
-      stats.connected = false;
-    }
-  } catch (err) {
+  const resolved = getResolvedConfig();
+  const headers = {
+    'x-tenant-slug': resolved.slug,
+    'x-tenant-id': resolved.slug,
+    'x-tenant': resolved.slug,
+    'x-store-slug': resolved.slug,
+  };
+
+  let isOnline = false;
+  for (const url of resolved.pingUrls) {
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        headers,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        stats.connected = true;
+        stats.storeName = data.storeName || 'Fast-Order';
+        stats.tenant = data.tenant || resolved.slug;
+        isOnline = true;
+        break;
+      }
+    } catch (err) {}
+  }
+
+  if (!isOnline) {
     stats.connected = false;
   }
   updateHud();
@@ -83,45 +140,70 @@ async function checkServerConnection() {
 
 setInterval(checkServerConnection, 15000);
 
-// 4. Envio de pedido capturado para o servidor Fast-Order
+// 4. Envio de pedido capturado para o servidor Fast-Order na loja correta
 async function sendOrderToFastOrder(orderPayload, source) {
   if (!config.autoSync) {
     console.log('[Fast-Order Extensão] Sincronização pausada pelo operador.');
     return;
   }
 
-  try {
-    const res = await fetch(`${config.serverUrl}/api/ifood/extension/order`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-tenant-slug': config.tenantSlug,
-      },
-      body: JSON.stringify({
-        rawOrder: orderPayload,
-        source: source || 'gestor_web_extension',
-        capturedAt: new Date().toISOString(),
-      }),
-    });
+  const resolved = getResolvedConfig();
+  const headers = {
+    'Content-Type': 'application/json',
+    'x-tenant-slug': resolved.slug,
+    'x-tenant-id': resolved.slug,
+    'x-tenant': resolved.slug,
+    'x-store-slug': resolved.slug,
+  };
 
-    const data = await res.json();
-    if (data.success) {
-      stats.connected = true;
-      stats.syncCount += 1;
-      stats.lastSyncAt = new Date().toLocaleTimeString();
-      stats.lastOrderDisplayId = data.displayId || orderPayload.displayId || orderPayload.id;
+  const bodyData = JSON.stringify({
+    rawOrder: orderPayload,
+    source: source || 'gestor_web_extension',
+    tenantSlug: resolved.slug,
+    tenant: resolved.slug,
+    capturedAt: new Date().toISOString(),
+  });
 
-      // Salva estatísticas
-      if (chrome.storage && chrome.storage.local) {
-        chrome.storage.local.set({ stats });
+  let success = false;
+  let lastResponseData = null;
+
+  for (const url of resolved.orderUrls) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: bodyData,
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          success = true;
+          lastResponseData = data;
+          break;
+        }
       }
-
-      playNotificationSound();
-      showToastNotification(`Pedido iFood #${stats.lastOrderDisplayId} sincronizado no Fast-Order!`);
-      updateHud();
+    } catch (err) {
+      console.warn(`[Fast-Order Extensão] Tentativa em ${url} falhou, tentando rota alternativa...`);
     }
-  } catch (err) {
-    console.error('[Fast-Order Extensão] Erro ao enviar pedido ao servidor Fast-Order:', err);
+  }
+
+  if (success && lastResponseData) {
+    stats.connected = true;
+    stats.syncCount += 1;
+    stats.lastSyncAt = new Date().toLocaleTimeString();
+    stats.lastOrderDisplayId = lastResponseData.displayId || orderPayload.displayId || orderPayload.id;
+
+    if (chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ stats });
+    }
+
+    playNotificationSound();
+    const storeLabel = lastResponseData.storeName || resolved.slug;
+    showToastNotification(`Pedido iFood #${stats.lastOrderDisplayId} sincronizado na loja [${storeLabel}]!`);
+    updateHud();
+  } else {
+    console.error('[Fast-Order Extensão] Erro ao enviar pedido ao servidor Fast-Order.');
     stats.connected = false;
     updateHud();
   }
@@ -224,7 +306,7 @@ function createHud() {
   hud.title = 'Clique para testar conexão com o Fast-Order';
   hud.onclick = () => {
     checkServerConnection();
-    showToastNotification(stats.connected ? 'Fast-Order Conectado e Ativo!' : 'Falha ao conectar no Fast-Order.');
+    showToastNotification(stats.connected ? `Fast-Order [${stats.tenant || getResolvedConfig().slug}] Conectado e Ativo!` : 'Falha ao conectar no Fast-Order.');
   };
 
   document.body.appendChild(hud);
@@ -238,9 +320,11 @@ function updateHud() {
     return;
   }
 
+  const resolved = getResolvedConfig();
+  const currentSlug = stats.tenant || resolved.slug;
   const dotColor = stats.connected ? '#10B981' : '#EF4444';
-  const statusText = stats.connected ? 'Fast-Order Conectado' : 'Fast-Order Desconectado';
-  const countBadge = stats.syncCount > 0 ? ` (${stats.syncCount} pedidos)` : '';
+  const statusText = stats.connected ? `Fast-Order (${currentSlug})` : 'Fast-Order Desconectado';
+  const countBadge = stats.syncCount > 0 ? ` • ${stats.syncCount} ped.` : '';
 
   hud.innerHTML = `
     <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${dotColor}; box-shadow: 0 0 8px ${dotColor};"></span>

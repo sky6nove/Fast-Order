@@ -53,7 +53,7 @@ async function startServer() {
   app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-tenant-slug');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-tenant-slug, x-tenant-id, x-tenant, x-store-slug');
     if (req.method === 'OPTIONS') {
       return res.sendStatus(200);
     }
@@ -1674,8 +1674,8 @@ async function startServer() {
   // EXTENSÃO CHROME: GESTOR DE PEDIDOS IFOOD WEB
   // ==========================================
 
-  // Endpoint de ping da extensão do Chrome para validar status de conexão
-  app.get('/api/ifood/extension/ping', (req, res) => {
+  // Endpoint de ping da extensão do Chrome para validar status de conexão (suporta raiz, /:tenantSlug e /loja/:tenantSlug)
+  app.get(['/api/ifood/extension/ping', '/:tenantSlug/api/ifood/extension/ping', '/loja/:tenantSlug/api/ifood/extension/ping'], (req, res) => {
     try {
       const ctx = getReqTenant(req);
       const storeName = ctx.storeState?.settings?.nomeLoja || 'Fast-Order';
@@ -1683,6 +1683,7 @@ async function startServer() {
         success: true,
         online: true,
         tenant: ctx.slug,
+        slug: ctx.slug,
         storeName,
         timestamp: Date.now(),
       });
@@ -1691,8 +1692,8 @@ async function startServer() {
     }
   });
 
-  // Endpoint que recebe pedidos capturados pela extensão do Chrome
-  app.post('/api/ifood/extension/order', async (req, res) => {
+  // Endpoint que recebe pedidos capturados pela extensão do Chrome (suporta raiz, /:tenantSlug e /loja/:tenantSlug)
+  app.post(['/api/ifood/extension/order', '/:tenantSlug/api/ifood/extension/order', '/loja/:tenantSlug/api/ifood/extension/order'], async (req, res) => {
     try {
       const ctx = getReqTenant(req);
       if (!ctx.storeState) ctx.storeState = {};
@@ -1722,13 +1723,14 @@ async function startServer() {
         return res.json({
           success: true,
           duplicated: true,
+          tenant: ctx.slug,
           orderId: existingOrder.id,
           displayId: existingOrder.ifoodDisplayId,
-          message: `Pedido #${existingOrder.ifoodDisplayId} já havia sido sincronizado anteriormente.`,
+          message: `Pedido #${existingOrder.ifoodDisplayId} já havia sido sincronizado anteriormente na loja ${ctx.slug}.`,
         });
       }
 
-      // Adiciona o pedido no topo da lista
+      // Adiciona o pedido no topo da lista da loja correta
       ctx.storeState.orders.unshift(mappedOrder);
 
       // Atualiza métricas da extensão nas configurações
@@ -1745,15 +1747,17 @@ async function startServer() {
       ctx.lastUpdated = Date.now();
       await saveTenantStateToDisk(ctx);
 
-      console.log(`[iFood Extension] Novo pedido importado: #${mappedOrder.ifoodDisplayId || mappedOrder.senha} - ${mappedOrder.cliente} (${mappedOrder.itens?.length || 0} itens)`);
+      console.log(`[iFood Extension] Pedido importado para a loja [${ctx.slug}]: #${mappedOrder.ifoodDisplayId || mappedOrder.senha} - ${mappedOrder.cliente} (${mappedOrder.itens?.length || 0} itens, Total R$ ${mappedOrder.total})`);
 
       return res.json({
         success: true,
         duplicated: false,
+        tenant: ctx.slug,
+        storeName: ctx.storeState?.settings?.nomeLoja || ctx.slug,
         orderId: mappedOrder.id,
         displayId: mappedOrder.ifoodDisplayId,
         total: mappedOrder.total,
-        message: `Pedido #${mappedOrder.ifoodDisplayId} sincronizado com sucesso no Fast-Order!`,
+        message: `Pedido #${mappedOrder.ifoodDisplayId} sincronizado com sucesso na loja [${ctx.slug}]!`,
       });
     } catch (error: any) {
       console.error('[iFood Extension] Erro ao processar pedido capturado:', error);

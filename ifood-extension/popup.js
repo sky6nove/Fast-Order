@@ -1,5 +1,5 @@
 /**
- * Fast-Order: Script do Popup da Extensão
+ * Fast-Order: Script do Popup da Extensão com Suporte Multi-Lojas
  */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -20,13 +20,60 @@ document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => {
       feedback.textContent = '';
       feedback.className = 'feedback';
-    }, 4000);
+    }, 4500);
   }
+
+  // Decompõe inteligentemente qualquer URL digitada pelo usuário
+  function parseServerAndSlug(rawUrl, existingSlug) {
+    let clean = (rawUrl || '').trim();
+    if (!clean) return { origin: 'http://localhost:3000', slug: (existingSlug || 'default').trim() };
+
+    if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
+      if (clean.includes('localhost') || clean.match(/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/)) {
+        clean = `http://${clean}`;
+      } else {
+        clean = `https://${clean}`;
+      }
+    }
+
+    try {
+      const parsed = new URL(clean);
+      const origin = parsed.origin;
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      let detectedSlug = '';
+
+      if (parts.length > 0) {
+        if (['loja', 'empresa', 'tenant'].includes(parts[0].toLowerCase()) && parts[1]) {
+          detectedSlug = parts[1].toLowerCase();
+        } else if (!['api', 'assets', 'src'].includes(parts[0].toLowerCase())) {
+          detectedSlug = parts[0].toLowerCase();
+        }
+      }
+
+      return {
+        origin,
+        slug: detectedSlug || (existingSlug || 'default').trim(),
+      };
+    } catch {
+      return { origin: clean.replace(/\/+$/, ''), slug: (existingSlug || 'default').trim() };
+    }
+  }
+
+  // Auto-preenche o slug se o usuário colar o link completo da loja
+  serverUrlInput.addEventListener('input', () => {
+    const val = serverUrlInput.value.trim();
+    if (val.includes('/') && (val.includes('http') || val.includes('.uk') || val.includes('.com') || val.includes('.br'))) {
+      const parsed = parseServerAndSlug(val, tenantSlugInput.value);
+      if (parsed.slug && parsed.slug !== 'default' && (!tenantSlugInput.value || tenantSlugInput.value === 'default')) {
+        tenantSlugInput.value = parsed.slug;
+      }
+    }
+  });
 
   // Carregar dados salvos
   chrome.storage.local.get(['serverUrl', 'tenantSlug', 'autoSync', 'soundAlert', 'stats'], (res) => {
-    serverUrlInput.value = res.serverUrl || 'http://localhost:3000';
-    tenantSlugInput.value = res.tenantSlug || 'default';
+    serverUrlInput.value = res.serverUrl || 'https://fastorder.vendabella.uk';
+    tenantSlugInput.value = res.tenantSlug || 'horadolanche';
     autoSyncCheckbox.checked = res.autoSync !== false;
     soundAlertCheckbox.checked = res.soundAlert !== false;
 
@@ -38,38 +85,66 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   async function testConnection(url, slug) {
-    const cleanUrl = url.trim().replace(/\/+$/, '');
+    const parsed = parseServerAndSlug(url, slug);
+    const cleanOrigin = parsed.origin;
+    const finalSlug = (parsed.slug || 'default').toLowerCase().trim();
+
     statusDot.className = 'dot';
-    statusText.textContent = 'Conectando...';
+    statusText.textContent = 'Conectando ao Fast-Order...';
 
-    try {
-      const response = await fetch(`${cleanUrl}/api/ifood/extension/ping`, {
-        method: 'GET',
-        headers: {
-          'x-tenant-slug': slug.trim() || 'default',
-        },
-      });
+    // Headers multi-tenant completos
+    const headers = {
+      'x-tenant-slug': finalSlug,
+      'x-tenant-id': finalSlug,
+      'x-tenant': finalSlug,
+      'x-store-slug': finalSlug,
+    };
 
-      if (response.ok) {
-        const data = await response.json();
-        statusDot.className = 'dot connected';
-        statusText.textContent = `Online (${data.storeName || 'Fast-Order'})`;
-        return true;
-      } else {
-        statusDot.className = 'dot disconnected';
-        statusText.textContent = `Erro (${response.status})`;
-        return false;
+    // Tenta primeiro via rota prefixada direta da loja (ex: /horadolanche/api/...)
+    // depois via rota padrão com header e query (?tenant=horadolanche)
+    const endpointsToTry = [
+      `${cleanOrigin}/${finalSlug}/api/ifood/extension/ping`,
+      `${cleanOrigin}/api/ifood/extension/ping?tenant=${encodeURIComponent(finalSlug)}`,
+    ];
+
+    for (const endpoint of endpointsToTry) {
+      try {
+        const response = await fetch(endpoint, {
+          method: 'GET',
+          headers,
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          const confirmedStore = data.storeName || 'Loja';
+          const confirmedTenant = data.tenant || finalSlug;
+
+          statusDot.className = 'dot connected';
+          statusText.textContent = `Online: ${confirmedStore} (${confirmedTenant})`;
+          return { ok: true, storeName: confirmedStore, tenant: confirmedTenant };
+        }
+      } catch (err) {
+        // Tenta próximo endpoint
       }
-    } catch (err) {
-      statusDot.className = 'dot disconnected';
-      statusText.textContent = 'Offline / Servidor não responde';
-      return false;
     }
+
+    statusDot.className = 'dot disconnected';
+    statusText.textContent = 'Offline / Servidor não responde';
+    return { ok: false };
   }
 
   btnSaveTest.addEventListener('click', async () => {
-    const serverUrl = serverUrlInput.value.trim().replace(/\/+$/, '');
-    const tenantSlug = tenantSlugInput.value.trim() || 'default';
+    const rawUrl = serverUrlInput.value.trim();
+    const rawSlug = tenantSlugInput.value.trim();
+    const parsed = parseServerAndSlug(rawUrl, rawSlug);
+
+    const serverUrl = parsed.origin;
+    const tenantSlug = parsed.slug;
+
+    // Atualiza os inputs com os valores formatados
+    serverUrlInput.value = serverUrl;
+    tenantSlugInput.value = tenantSlug;
+
     const autoSync = autoSyncCheckbox.checked;
     const soundAlert = soundAlertCheckbox.checked;
 
@@ -80,11 +155,11 @@ document.addEventListener('DOMContentLoaded', () => {
       soundAlert,
     });
 
-    const ok = await testConnection(serverUrl, tenantSlug);
-    if (ok) {
-      showFeedback('Configuração salva! Conectado com sucesso.', true);
+    const result = await testConnection(serverUrl, tenantSlug);
+    if (result.ok) {
+      showFeedback(`Conectado à loja [${result.tenant}] com sucesso! 🎉`, true);
     } else {
-      showFeedback('Configuração salva, mas o servidor não respondeu.', false);
+      showFeedback(`Configuração salva, mas o servidor não respondeu em ${serverUrl}. Verifique a URL e a conexão.`, false);
     }
   });
 

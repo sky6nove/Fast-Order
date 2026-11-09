@@ -21,11 +21,13 @@ Esta extensão do Google Chrome permite sincronizar pedidos do **Gestor de Pedid
 ## ⚙️ Como Configurar
 
 1. Clique no ícone do **Fast-Order** na barra de ferramentas do Chrome.
-2. Em **Servidor Fast-Order (IP / URL)**, insira o endereço do seu servidor Fast-Order:
-   - Se for na mesma máquina: `http://localhost:3000`
-   - Se for na sua rede local (ex: CT107): `http://192.168.0.7:3000`
-3. Em **Identificador da Loja (Tenant)**, deixe `default` (ou o nome do seu tenant se usar multi-lojas).
-4. Clique em **"Salvar & Testar Conexão"**. A luz verde acenderá informando **Online**.
+2. Em **Servidor ou Link da Loja**, você pode inserir:
+   - O link completo da sua loja: `https://fastorder.vendabella.uk/horadolanche`
+   - Ou o endereço base do servidor: `https://fastorder.vendabella.uk` ou `http://localhost:3000`
+3. Em **Identificador da Loja (Tenant)**:
+   - Digite o slug da sua loja, por exemplo: `horadolanche` (ou `default` para a matriz).
+   *(Se você colou o link completo no passo 2, a extensão preenche automaticamente o slug da loja!)*
+4. Clique em **"Salvar & Testar Conexão"**. A luz verde acenderá informando **Online: Hora do Lanche (horadolanche)**.
 
 ---
 

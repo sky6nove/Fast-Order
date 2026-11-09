@@ -69,6 +69,7 @@ import {
 import { DEFAULT_DELIVERY_TIERS } from '../data/initialData';
 import { generateSecureToken, getOperationalUrl, OperationalModule } from '../utils/securityTokens';
 import { ORDER_SOUND_ALERT_OPTIONS } from '../utils/soundAlerts';
+import { getActiveTenantSlug } from '../utils/tenantClient';
 
 const SAMPLE_LOGOS = [
   { label: 'Hambúrguer', url: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=300&auto=format&fit=crop&q=80' },
@@ -269,6 +270,7 @@ export const SettingsView: React.FC = () => {
   const [simulateResult, setSimulateResult] = useState<{ success: boolean; message: string } | null>(null);
   const [ifoodModoIntegracao, setIfoodModoIntegracao] = useState<'extensao' | 'api'>('extensao');
   const [copiedExtensionUrl, setCopiedExtensionUrl] = useState(false);
+  const [copiedExtensionSlug, setCopiedExtensionSlug] = useState(false);
 
   const handleTestIfood = async () => {
     setTestingIfood(true);
@@ -3911,31 +3913,77 @@ export const SettingsView: React.FC = () => {
 
                           <div className="flex items-start gap-2.5">
                             <span className="w-5 h-5 rounded-full bg-stone-900 text-white flex items-center justify-center font-bold text-[11px] shrink-0 mt-0.5">3</span>
-                            <div className="space-y-1.5 w-full">
+                            <div className="space-y-2.5 w-full">
                               <div>
-                                <strong>Configure o endereço do servidor:</strong> Clique no ícone do Fast-Order na barra do Chrome e confirme a URL abaixo:
+                                <strong>Configure o endereço na extensão:</strong> Abra o ícone do Fast-Order na barra de extensões do Chrome e cole o link da sua loja ou o identificador abaixo:
                               </div>
-                              <div className="flex items-center gap-2 max-w-md">
-                                <input
-                                  type="text"
-                                  readOnly
-                                  value={typeof window !== 'undefined' ? `${window.location.origin}` : 'http://192.168.0.7:3000'}
-                                  className="w-full px-3 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono text-stone-800"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                                      navigator.clipboard.writeText(typeof window !== 'undefined' ? `${window.location.origin}` : 'http://192.168.0.7:3000');
-                                      setCopiedExtensionUrl(true);
-                                      setTimeout(() => setCopiedExtensionUrl(false), 2500);
+
+                              {/* URL da Loja */}
+                              <div className="space-y-1">
+                                <label className="text-[10px] uppercase font-bold text-stone-500 tracking-wider">
+                                  Link da sua Loja (Servidor + Loja)
+                                </label>
+                                <div className="flex items-center gap-2 max-w-lg">
+                                  <input
+                                    type="text"
+                                    readOnly
+                                    value={
+                                      typeof window !== 'undefined'
+                                        ? `${window.location.origin}${getActiveTenantSlug() !== 'default' ? `/${getActiveTenantSlug()}` : ''}`
+                                        : 'https://fastorder.vendabella.uk/horadolanche'
                                     }
-                                  }}
-                                  className="px-3 py-1.5 bg-stone-800 hover:bg-stone-700 text-white text-xs font-bold rounded-lg shrink-0 flex items-center gap-1 cursor-pointer transition-all"
-                                >
-                                  {copiedExtensionUrl ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-                                  <span>{copiedExtensionUrl ? 'Copiado!' : 'Copiar'}</span>
-                                </button>
+                                    className="w-full px-3 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono text-stone-800 select-all"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                                        const urlToCopy = typeof window !== 'undefined'
+                                          ? `${window.location.origin}${getActiveTenantSlug() !== 'default' ? `/${getActiveTenantSlug()}` : ''}`
+                                          : 'https://fastorder.vendabella.uk/horadolanche';
+                                        navigator.clipboard.writeText(urlToCopy);
+                                        setCopiedExtensionUrl(true);
+                                        setTimeout(() => setCopiedExtensionUrl(false), 2500);
+                                      }
+                                    }}
+                                    className="px-3 py-1.5 bg-stone-800 hover:bg-stone-700 text-white text-xs font-bold rounded-lg shrink-0 flex items-center gap-1 cursor-pointer transition-all"
+                                  >
+                                    {copiedExtensionUrl ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                                    <span>{copiedExtensionUrl ? 'Copiado!' : 'Copiar Link'}</span>
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Identificador / Tenant Slug */}
+                              <div className="space-y-1">
+                                <label className="text-[10px] uppercase font-bold text-stone-500 tracking-wider">
+                                  Identificador da Loja (Tenant Slug)
+                                </label>
+                                <div className="flex items-center gap-2 max-w-xs">
+                                  <input
+                                    type="text"
+                                    readOnly
+                                    value={getActiveTenantSlug()}
+                                    className="w-full px-3 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono font-bold text-stone-800 select-all"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                                        navigator.clipboard.writeText(getActiveTenantSlug());
+                                        setCopiedExtensionSlug(true);
+                                        setTimeout(() => setCopiedExtensionSlug(false), 2500);
+                                      }
+                                    }}
+                                    className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-300 text-xs font-bold rounded-lg shrink-0 flex items-center gap-1 cursor-pointer transition-all"
+                                  >
+                                    {copiedExtensionSlug ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                                    <span>{copiedExtensionSlug ? 'Copiado!' : 'Copiar Slug'}</span>
+                                  </button>
+                                </div>
+                                <p className="text-[11px] text-stone-500">
+                                  💡 Ao colar o link completo na extensão, o Fast-Order direciona os pedidos diretamente para <strong>{settings.nomeLoja || getActiveTenantSlug()}</strong>.
+                                </p>
                               </div>
                             </div>
                           </div>

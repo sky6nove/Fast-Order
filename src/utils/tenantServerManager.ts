@@ -148,19 +148,63 @@ const RESERVED_ROOT_SEGMENTS = new Set([
 ]);
 
 export function resolveRequestTenantSlug(req: any): string {
-  const fromHeader = req.headers?.['x-tenant-id'];
-  const fromQuery = req.query?.empresa || req.query?.loja || req.query?.tenant;
-  const fromBody = req.body?.tenantSlug || req.body?.empresaSlug;
+  // 1. Headers (support x-tenant-slug, x-tenant-id, x-tenant, x-store-slug)
+  const headerVal =
+    req.headers?.['x-tenant-slug'] ||
+    req.headers?.['x-tenant-id'] ||
+    req.headers?.['x-tenant'] ||
+    req.headers?.['x-store-slug'];
+  const fromHeader = Array.isArray(headerVal) ? headerVal[0] : headerVal;
 
+  // 2. Route params if matched (e.g. /:tenantSlug/api/...)
+  const fromParams = req.params?.tenantSlug || req.params?.tenant;
+
+  // 3. Path inspection on req.originalUrl, req.path, or req.url
+  let fromPath: string | null = null;
+  const pathToCheck = req.originalUrl || req.path || req.url || '';
+  if (typeof pathToCheck === 'string' && pathToCheck) {
+    const prefixedMatch = pathToCheck.match(/^\/(?:loja|empresa|tenant)\/([a-zA-Z0-9-_]+)(?:\/|$)/i);
+    if (prefixedMatch && prefixedMatch[1]) {
+      fromPath = prefixedMatch[1];
+    } else {
+      const apiPathMatch = pathToCheck.match(/^\/([a-zA-Z0-9-_]+)\/api\//i);
+      if (apiPathMatch && apiPathMatch[1]) {
+        const candidate = apiPathMatch[1].toLowerCase();
+        if (!RESERVED_ROOT_SEGMENTS.has(candidate)) {
+          fromPath = candidate;
+        }
+      }
+    }
+  }
+
+  // 4. Query params
+  const fromQuery =
+    req.query?.tenantSlug ||
+    req.query?.tenant ||
+    req.query?.empresa ||
+    req.query?.loja ||
+    req.query?.slug;
+
+  // 5. Body payload
+  const fromBody =
+    req.body?.tenantSlug ||
+    req.body?.empresaSlug ||
+    req.body?.tenant ||
+    req.body?.slug ||
+    req.body?.loja;
+
+  // 6. Referer header (when called from browser context)
   let fromReferer: string | null = null;
   const referer = req.headers?.referer || req.headers?.referrer;
   if (typeof referer === 'string' && referer) {
     try {
       const refUrl = new URL(referer);
       fromReferer =
+        refUrl.searchParams.get('tenantSlug') ||
+        refUrl.searchParams.get('tenant') ||
         refUrl.searchParams.get('empresa') ||
         refUrl.searchParams.get('loja') ||
-        refUrl.searchParams.get('tenant');
+        refUrl.searchParams.get('slug');
       if (!fromReferer) {
         const prefixedMatch = refUrl.pathname.match(/^\/(?:loja|empresa|tenant)\/([a-zA-Z0-9-_]+)/i);
         if (prefixedMatch && prefixedMatch[1]) {
@@ -178,6 +222,7 @@ export function resolveRequestTenantSlug(req: any): string {
     } catch {}
   }
 
+  // 7. Cookie
   let fromCookie: string | null = null;
   const cookieHeader = req.headers?.cookie;
   if (typeof cookieHeader === 'string' && cookieHeader.includes('fastorder_tenant=')) {
@@ -192,7 +237,9 @@ export function resolveRequestTenantSlug(req: any): string {
   }
 
   const raw =
-    (Array.isArray(fromHeader) ? fromHeader[0] : fromHeader) ||
+    fromHeader ||
+    fromParams ||
+    fromPath ||
     fromQuery ||
     fromBody ||
     fromReferer ||
