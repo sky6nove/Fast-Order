@@ -9,6 +9,8 @@ import {
   isOrderOlderThan24Hours,
   isOrderOlderThan48Hours,
   normalizeForgottenOrderAfter24h,
+  getOrderItemComplementsUnitPrice,
+  getOrderItemTotal,
 } from '../utils/orderUtils';
 import { printOrderReceipt } from '../utils/printer';
 import { formatDeliveryAddress, getGoogleMapsAddressQuery, getGoogleMapsUrl, extractStoreCityAndState } from '../utils/addressUtils';
@@ -1225,17 +1227,43 @@ export const OrdersView: React.FC = () => {
 
                                 {/* Items List (Visible when expanded) */}
                                 {isExpanded && (
-                                  <div className="py-1.5 border-y border-stone-100 space-y-1 text-xs max-h-[160px] overflow-y-auto">
-                                    {ord.itens.map((it) => (
-                                      <div key={it.id} className="flex justify-between text-stone-700 text-[11px]">
-                                        <span className="font-medium line-clamp-1">
-                                          {it.quantidade}x {it.nomeProduto}
-                                        </span>
-                                        <span className="font-mono text-stone-500 shrink-0 ml-1">
-                                          R$ {(it.precoUnitario * it.quantidade).toFixed(2).replace('.', ',')}
-                                        </span>
-                                      </div>
-                                    ))}
+                                  <div className="py-1.5 border-y border-stone-100 space-y-1.5 text-xs max-h-[190px] overflow-y-auto">
+                                    {ord.itens.map((it) => {
+                                      const compUnit = getOrderItemComplementsUnitPrice(it);
+                                      const itemTotal = getOrderItemTotal(it);
+                                      return (
+                                        <div key={it.id} className="space-y-0.5">
+                                          <div className="flex justify-between text-stone-800 text-[11px] font-semibold">
+                                            <span className="line-clamp-1">
+                                              {it.quantidade}x {it.nomeProduto}
+                                            </span>
+                                            <span className="font-mono text-stone-700 shrink-0 ml-1">
+                                              R$ {itemTotal.toFixed(2).replace('.', ',')}
+                                            </span>
+                                          </div>
+                                          {compUnit > 0 && (
+                                            <div className="pl-2 text-[10px] text-stone-400 flex justify-between">
+                                              <span>Base: R$ {Number(it.precoUnitario || 0).toFixed(2).replace('.', ',')}</span>
+                                            </div>
+                                          )}
+                                          {it.complementosSelecionados && it.complementosSelecionados.length > 0 && (
+                                            <div className="pl-2 space-y-0.5">
+                                              {it.complementosSelecionados.map((c, cIdx) => {
+                                                const cp = Number(c.preco || 0);
+                                                return (
+                                                  <div key={cIdx} className="flex justify-between text-[10px] text-stone-500">
+                                                    <span>+ {c.ingredienteNome}</span>
+                                                    <span className="font-mono">
+                                                      {cp > 0 ? `+R$ ${(cp * (it.quantidade || 1)).toFixed(2).replace('.', ',')}` : 'R$ 0,00'}
+                                                    </span>
+                                                  </div>
+                                                );
+                                              })}
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
                                     {ord.complementosPedido && ord.complementosPedido.length > 0 && (
                                       <div className="pt-1 mt-1 border-t border-dashed border-stone-200">
                                         <span className="text-[10px] font-bold text-amber-900 block mb-0.5">
@@ -1248,7 +1276,7 @@ export const OrdersView: React.FC = () => {
                                             <div key={cIdx} className="flex justify-between text-[10px] text-stone-600">
                                               <span>+ {qty > 1 ? `${qty}x ` : ''}{c.ingredienteNome || c.nome}</span>
                                               <span className="font-mono text-stone-500">
-                                                {price > 0 ? `R$ ${(price * qty).toFixed(2).replace('.', ',')}` : 'Grátis'}
+                                                {price > 0 ? `R$ ${(price * qty).toFixed(2).replace('.', ',')}` : 'R$ 0,00'}
                                               </span>
                                             </div>
                                           );
@@ -1778,53 +1806,98 @@ export const OrdersView: React.FC = () => {
             <div className="space-y-3">
               <p className="text-xs font-semibold text-stone-600 uppercase tracking-wider">Itens do Pedido</p>
               <div className="divide-y divide-stone-100 border-y border-stone-100 py-2 space-y-2">
-                {selectedOrder.itens.map((item) => (
-                  <div key={item.id} className="pt-2 first:pt-0 space-y-1">
-                    <div className="flex justify-between text-xs font-semibold text-stone-900">
-                      <span className="flex items-center gap-1.5 flex-wrap">
-                        <span>{item.quantidade}x {item.nomeProduto}</span>
-                        {item.isCombo && (
-                          <span className="text-[10px] font-bold bg-violet-100 text-violet-900 px-1.5 py-0.2 rounded-full border border-violet-200 flex items-center gap-0.5">
-                            <Layers size={10} /> Combo
-                          </span>
-                        )}
-                      </span>
-                      <span>R$ {(item.precoUnitario * item.quantidade).toFixed(2).replace('.', ',')}</span>
-                    </div>
+                {selectedOrder.itens.map((item) => {
+                  const compUnit = getOrderItemComplementsUnitPrice(item);
+                  const itemTotal = getOrderItemTotal(item);
+                  const qty = Number(item.quantidade) || 1;
+                  const baseUnit = Number(item.precoUnitario || 0);
 
-                    {item.isCombo && item.comboSubItens && item.comboSubItens.length > 0 && (
-                      <div className="p-2 bg-violet-50/70 rounded-lg border border-violet-200/80 space-y-1 text-[11px]">
-                        {item.comboSubItens.map((sub, sIdx) => (
-                          <div key={sIdx} className="text-stone-800">
-                            <strong>• {sub.quantidade}x {sub.nomeProduto}</strong>
-                            {sub.ingredientesRemovidos && sub.ingredientesRemovidos.length > 0 && (
-                              <p className="text-rose-600 pl-3">Sem: {sub.ingredientesRemovidos.join(', ')}</p>
-                            )}
-                            {sub.complementosSelecionados && sub.complementosSelecionados.length > 0 && (
-                              <p className="text-emerald-700 pl-3">
-                                + {sub.complementosSelecionados.map((c) => `${c.ingredienteNome}${c.preco > 0 ? ` (+R$ ${c.preco.toFixed(2)})` : ''}`).join(', ')}
-                              </p>
-                            )}
-                          </div>
-                        ))}
+                  return (
+                    <div key={item.id} className="pt-2.5 first:pt-0 space-y-1">
+                      <div className="flex justify-between items-start text-xs font-semibold text-stone-900">
+                        <span className="flex items-center gap-1.5 flex-wrap">
+                          <span>{qty}x {item.nomeProduto}</span>
+                          {item.isCombo && (
+                            <span className="text-[10px] font-bold bg-violet-100 text-violet-900 px-1.5 py-0.2 rounded-full border border-violet-200 flex items-center gap-0.5">
+                              <Layers size={10} /> Combo
+                            </span>
+                          )}
+                        </span>
+                        <span className="font-mono font-bold text-stone-900 shrink-0 ml-2">
+                          R$ {itemTotal.toFixed(2).replace('.', ',')}
+                        </span>
                       </div>
-                    )}
 
-                    {item.ingredientesRemovidos.length > 0 && (
-                      <p className="text-[11px] text-rose-600">Sem: {item.ingredientesRemovidos.join(', ')}</p>
-                    )}
+                      {compUnit > 0 && (
+                        <div className="flex justify-between text-[11px] text-stone-500 pl-2">
+                          <span>Valor base ({qty}x R$ {baseUnit.toFixed(2).replace('.', ',')})</span>
+                          <span className="font-mono">R$ {(baseUnit * qty).toFixed(2).replace('.', ',')}</span>
+                        </div>
+                      )}
 
-                    {item.complementosSelecionados.length > 0 && (
-                      <p className="text-[11px] text-stone-500">
-                        Com: {item.complementosSelecionados.map((c) => c.ingredienteNome).join(', ')}
-                      </p>
-                    )}
+                      {item.isCombo && item.comboSubItens && item.comboSubItens.length > 0 && (
+                        <div className="p-2 bg-violet-50/70 rounded-lg border border-violet-200/80 space-y-1 text-[11px]">
+                          {item.comboSubItens.map((sub, sIdx) => (
+                            <div key={sIdx} className="text-stone-800">
+                              <strong>• {sub.quantidade}x {sub.nomeProduto}</strong>
+                              {sub.ingredientesRemovidos && sub.ingredientesRemovidos.length > 0 && (
+                                <p className="text-rose-600 pl-3">Sem: {sub.ingredientesRemovidos.join(', ')}</p>
+                              )}
+                              {sub.complementosSelecionados && sub.complementosSelecionados.length > 0 && (
+                                <div className="text-emerald-700 pl-3 space-y-0.5">
+                                  {sub.complementosSelecionados.map((c, cIdx) => {
+                                    const cp = Number(c.preco || 0);
+                                    return (
+                                      <div key={cIdx} className="flex justify-between">
+                                        <span>+ {c.ingredienteNome}</span>
+                                        <span className="font-mono">
+                                          {cp > 0 ? `+ R$ ${cp.toFixed(2).replace('.', ',')}` : 'R$ 0,00'}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
-                    {item.observacao && (
-                      <p className="text-[11px] text-amber-700 italic">Obs: "{item.observacao}"</p>
-                    )}
-                  </div>
-                ))}
+                      {item.ingredientesRemovidos.length > 0 && (
+                        <p className="text-[11px] text-rose-600 pl-2">Sem: {item.ingredientesRemovidos.join(', ')}</p>
+                      )}
+
+                      {item.complementosSelecionados.length > 0 && (
+                        <div className="pl-2 space-y-0.5 pt-0.5">
+                          {item.complementosSelecionados.map((c, cIdx) => {
+                            const cp = Number(c.preco || 0);
+                            const totalComp = cp * qty;
+                            return (
+                              <div key={cIdx} className="flex justify-between items-center text-[11px] text-stone-600">
+                                <span>
+                                  + {c.ingredienteNome}
+                                  {qty > 1 && cp > 0 && (
+                                    <span className="text-[10px] text-stone-400"> ({qty}x R$ {cp.toFixed(2).replace('.', ',')})</span>
+                                  )}
+                                  {c.grupoNome && (
+                                    <span className="text-[10px] text-stone-400"> ({c.grupoNome})</span>
+                                  )}
+                                </span>
+                                <span className="font-mono font-medium text-stone-700 shrink-0 ml-2">
+                                  {cp > 0 ? `+ R$ ${totalComp.toFixed(2).replace('.', ',')}` : 'R$ 0,00'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {item.observacao && (
+                        <p className="text-[11px] text-amber-700 italic pl-2">Obs: "{item.observacao}"</p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -1850,7 +1923,7 @@ export const OrdersView: React.FC = () => {
                           )}
                         </div>
                         <span className="font-mono font-medium text-stone-700">
-                          {price > 0 ? `R$ ${(price * qty).toFixed(2).replace('.', ',')}` : 'Grátis'}
+                          {price > 0 ? `R$ ${(price * qty).toFixed(2).replace('.', ',')}` : 'R$ 0,00'}
                         </span>
                       </div>
                     );

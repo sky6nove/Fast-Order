@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
 import { DeliveryDriver, Order, MotivoComplemento } from '../types';
 import { getOperationalUrl } from '../utils/securityTokens';
-import { getOrderCodigoLocalizador, isOrderFullyPaid, formatOrderNumber, getOrderTimestamp } from '../utils/orderUtils';
+import { getOrderCodigoLocalizador, isOrderFullyPaid, formatOrderNumber, getOrderTimestamp, getOrderItemTotal } from '../utils/orderUtils';
 import { getGoogleMapsUrl } from '../utils/addressUtils';
 import { printOrderReceipt } from '../utils/printer';
 import {
@@ -893,7 +893,7 @@ export const EntregadoresView: React.FC = () => {
                                           {item.quantidade}x {item.nomeProduto}
                                         </span>
                                         <span className="font-semibold text-stone-700 shrink-0">
-                                          R$ {(item.precoUnitario * item.quantidade).toFixed(2)}
+                                          R$ {getOrderItemTotal(item).toFixed(2).replace('.', ',')}
                                         </span>
                                       </div>
                                       {item.isMeiaMeia && item.meia1 && item.meia2 && (

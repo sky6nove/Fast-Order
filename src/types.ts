@@ -588,7 +588,12 @@ export interface StoreSettings {
   gruposPausa?: PauseGroup[];
   ifood?: IfoodSettings;
   ifoodExtension?: IfoodExtensionSettings;
+  destaquesModo?: DestaquesModo;
+  destaquesQtdSelecionados?: number;
+  destaquesQtdFallback?: number;
 }
+
+export type DestaquesModo = 'somente_selecionados' | 'selecionados_com_fallback' | 'fallback_sozinho';
 
 export interface IfoodExtensionSettings {
   connected?: boolean;

@@ -5,7 +5,7 @@ import { getAvailableProductsForCurrentShift, getAvailableScheduleSlots } from '
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { parseAddressString, formatDeliveryAddress, extractValidCep, normalizeAddressForDistance, getDeliveryRadiusInfo, getGoogleMapsUrl, extractStoreCityAndState } from '../utils/addressUtils';
 import { formatProductDisplayPrice, getProductChannelPrice, isProductActiveInChannel, getComboOriginalSumPrice } from '../utils/productPriceUtils';
-import { formatOrderNumber, getOrderTimestamp } from '../utils/orderUtils';
+import { formatOrderNumber, getOrderTimestamp, getOrderItemComplementsUnitPrice, getOrderItemTotal } from '../utils/orderUtils';
 import { getTenantStorageKey } from '../utils/tenantClient';
 import { ComboChoicesStepper } from './ComboChoicesStepper';
 import {
@@ -810,17 +810,44 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     });
   }, [shiftProducts, activeCategoryIds, selectedCategoryId, searchTerm]);
 
-  // Vitrine de Destaques: Produtos em alta (estilo carrossel/grid de referência)
+  // Vitrine de Destaques: respeita modo e quantidades configuradas na seção Marketing
   const destaqueProducts = useMemo(() => {
     if (searchTerm.trim() !== '' || selectedCategoryId !== 'all') return [];
-    const directDestaques = shiftProducts.filter(
-      (p) => isProductActiveInChannel(p, 'delivery') && activeCategoryIds.has(p.categoriaId) && p.destaque
+
+    const modo = settings.destaquesModo || 'somente_selecionados';
+    const qtdSelecionados = Math.max(0, Number(settings.destaquesQtdSelecionados ?? 6));
+    const qtdFallback = Math.max(0, Number(settings.destaquesQtdFallback ?? 4));
+
+    const eligible = shiftProducts.filter(
+      (p) => isProductActiveInChannel(p, 'delivery') && activeCategoryIds.has(p.categoriaId)
     );
-    if (directDestaques.length > 0) return directDestaques.slice(0, 6);
-    return shiftProducts
-      .filter((p) => isProductActiveInChannel(p, 'delivery') && activeCategoryIds.has(p.categoriaId))
-      .slice(0, 4);
-  }, [shiftProducts, activeCategoryIds, searchTerm, selectedCategoryId]);
+
+    const directDestaques = eligible.filter((p) => Boolean(p.destaque));
+    const nonDestaques = eligible.filter((p) => !p.destaque);
+
+    if (modo === 'somente_selecionados') {
+      return qtdSelecionados > 0 ? directDestaques.slice(0, qtdSelecionados) : [];
+    }
+
+    if (modo === 'fallback_sozinho') {
+      return qtdFallback > 0 ? eligible.slice(0, qtdFallback) : [];
+    }
+
+    // modo === 'selecionados_com_fallback'
+    const selectedPart = qtdSelecionados > 0 ? directDestaques.slice(0, qtdSelecionados) : [];
+    const selectedIds = new Set(selectedPart.map((p) => p.id));
+    const fallbackPool = [...nonDestaques, ...directDestaques.filter((p) => !selectedIds.has(p.id))];
+    const fallbackPart = qtdFallback > 0 ? fallbackPool.slice(0, qtdFallback) : [];
+    return [...selectedPart, ...fallbackPart];
+  }, [
+    shiftProducts,
+    activeCategoryIds,
+    searchTerm,
+    selectedCategoryId,
+    settings.destaquesModo,
+    settings.destaquesQtdSelecionados,
+    settings.destaquesQtdFallback,
+  ]);
 
   // Active visible category tracking during scroll
   const [activeVisibleCatId, setActiveVisibleCatId] = useState<string>('all');
@@ -2193,7 +2220,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
     const targetOrder = createdOrder || activeDisplayOrder;
     if (!targetOrder) return;
     const itemsText = (targetOrder.itens || [])
-      .map((it) => `• ${it.quantidade}x ${it.nomeProduto} (R$ ${Number(it.precoUnitario || 0).toFixed(2).replace('.', ',')})`)
+      .map((it) => `• ${it.quantidade}x ${it.nomeProduto} (R$ ${getOrderItemTotal(it).toFixed(2).replace('.', ',')})`)
       .join('\n');
 
     let complementsBagText = '';
@@ -5833,14 +5860,25 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                     <div className="border-b border-stone-200/80 pb-2 space-y-1">
                       <span className="text-stone-500 font-medium block">Itens do Pedido:</span>
                       <div className="space-y-0.5">
-                        {(finalOrder.itens || []).map((it, idx) => (
-                          <div key={idx} className="flex justify-between text-stone-800 text-[11px]">
-                            <span>{it.quantidade}x {it.nomeProduto}</span>
-                            <span className="font-mono text-stone-600">
-                              R$ {(Number(it.precoUnitario || 0) * Number(it.quantidade || 1)).toFixed(2).replace('.', ',')}
-                            </span>
-                          </div>
-                        ))}
+                        {(finalOrder.itens || []).map((it, idx) => {
+                          const compUnit = getOrderItemComplementsUnitPrice(it);
+                          const itemTotal = getOrderItemTotal(it);
+                          return (
+                            <div key={idx} className="space-y-0.5">
+                              <div className="flex justify-between text-stone-800 text-[11px] font-medium">
+                                <span>{it.quantidade}x {it.nomeProduto}</span>
+                                <span className="font-mono text-stone-700">
+                                  R$ {itemTotal.toFixed(2).replace('.', ',')}
+                                </span>
+                              </div>
+                              {compUnit > 0 && it.complementosSelecionados && it.complementosSelecionados.length > 0 && (
+                                <div className="pl-2 text-[10px] text-stone-500">
+                                  + {it.complementosSelecionados.map((c) => `${c.ingredienteNome}${Number(c.preco) > 0 ? ` (+R$ ${Number(c.preco).toFixed(2).replace('.', ',')})` : ''}`).join(', ')}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -5858,7 +5896,7 @@ export const DeliveryView: React.FC<DeliveryViewProps> = ({ onBackToAdmin }) => 
                               <div key={idx} className="flex justify-between text-stone-800 text-[11px]">
                                 <span>+ {qty > 1 ? `${qty}x ` : ''}{c.ingredienteNome || c.nome} {c.grupoNome && <span className="text-stone-400 text-[10px]">({c.grupoNome})</span>}</span>
                                 <span className="font-mono text-stone-600">
-                                  {price > 0 ? `R$ ${(price * qty).toFixed(2).replace('.', ',')}` : 'Grátis'}
+                                  {price > 0 ? `R$ ${(price * qty).toFixed(2).replace('.', ',')}` : 'R$ 0,00'}
                                 </span>
                               </div>
                             );

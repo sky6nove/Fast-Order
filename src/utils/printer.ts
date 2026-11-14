@@ -1,7 +1,7 @@
 import QRCode from 'qrcode';
 import { Order, StoreSettings, Product } from '../types';
 import { getOrderAttentionItems, getOrderUniqueAlertIcons } from './alertIcons';
-import { isOrderFullyPaid, getOrderCodigoLocalizador, formatOrderNumber } from './orderUtils';
+import { isOrderFullyPaid, getOrderCodigoLocalizador, formatOrderNumber, getOrderItemComplementsUnitPrice, getOrderItemTotal } from './orderUtils';
 
 export async function printOrderReceipt(
   order: Order,
@@ -49,19 +49,25 @@ export async function printOrderReceipt(
 
   const itemsHtml = order.itens
     .map((item) => {
-      const compSum = (item.complementosSelecionados || []).reduce((s, c) => s + Number(c.preco || 0), 0);
-      const comboSubCompSum = (item.comboSubItens || []).reduce((subSum, sub) => {
-        const sc = (sub.complementosSelecionados || []).reduce((s, c) => s + Number(c.preco || 0), 0);
-        return subSum + sc * (sub.quantidade || 1);
-      }, 0);
-      const itemTotalValue = (item.precoUnitario + compSum + comboSubCompSum) * item.quantidade;
+      const compUnitSum = getOrderItemComplementsUnitPrice(item);
+      const itemTotalValue = getOrderItemTotal(item);
+      const qty = Number(item.quantidade) || 1;
+      const baseUnit = Number(item.precoUnitario || 0);
 
       return `
     <div style="border-bottom: 1px dashed #000; padding: 6px 0;">
       <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 900;">
-        <span>${item.quantidade}x ${item.nomeProduto}${item.isCombo ? ' [COMBO]' : ''}</span>
+        <span>${qty}x ${item.nomeProduto}${item.isCombo ? ' [COMBO]' : ''}</span>
         ${!hideValues ? `<span>R$ ${itemTotalValue.toFixed(2).replace('.', ',')}</span>` : ''}
       </div>
+      ${
+        !hideValues && compUnitSum > 0
+          ? `<div style="display: flex; justify-content: space-between; font-size: 10px; color: #333; padding-left: 8px; margin-top: 2px;">
+               <span>Valor base (${qty}x R$ ${baseUnit.toFixed(2).replace('.', ',')})</span>
+               <span>R$ ${(baseUnit * qty).toFixed(2).replace('.', ',')}</span>
+             </div>`
+          : ''
+      }
       ${
         item.isCombo && item.comboSubItens && item.comboSubItens.length > 0
           ? `<div style="font-size: 11px; font-weight: 900; color: #000; margin-top: 3px; background: #eee; padding: 3px 5px; border-radius: 3px;">
@@ -77,9 +83,17 @@ export async function printOrderReceipt(
                   }
                   ${
                     sub.complementosSelecionados && sub.complementosSelecionados.length > 0
-                      ? `<div style="padding-left: 8px; font-size: 10px;">COM: ${sub.complementosSelecionados
-                          .map((c) => c.ingredienteNome)
-                          .join(', ')}</div>`
+                      ? `<div style="padding-left: 8px; font-size: 10px;">
+                          ${sub.complementosSelecionados
+                            .map((c) => {
+                              const cp = Number(c.preco || 0);
+                              return `<div style="display: flex; justify-content: space-between;">
+                                <span>+ ${c.ingredienteNome}</span>
+                                ${!hideValues ? `<span>${cp > 0 ? `+R$ ${cp.toFixed(2).replace('.', ',')}` : 'R$ 0,00'}</span>` : ''}
+                              </div>`;
+                            })
+                            .join('')}
+                        </div>`
                       : ''
                   }
                 </div>
@@ -100,14 +114,23 @@ export async function printOrderReceipt(
       }
       ${
         item.ingredientesRemovidos.length > 0
-          ? `<div style="font-size: 11px; font-weight: 900; color: #000; margin-top: 2px;">SEM: ${item.ingredientesRemovidos.join(', ')}</div>`
+          ? `<div style="font-size: 11px; font-weight: 900; color: #000; margin-top: 2px; padding-left: 8px;">SEM: ${item.ingredientesRemovidos.join(', ')}</div>`
           : ''
       }
       ${
         item.complementosSelecionados.length > 0
-          ? `<div style="font-size: 11px; font-weight: 900; color: #000; margin-top: 2px;">COM: ${item.complementosSelecionados
-              .map((c) => c.ingredienteNome)
-              .join(', ')}</div>`
+          ? `<div style="font-size: 11px; font-weight: 900; color: #000; margin-top: 2px; padding-left: 8px;">
+              ${item.complementosSelecionados
+                .map((c) => {
+                  const cp = Number(c.preco || 0);
+                  const totalComp = cp * qty;
+                  return `<div style="display: flex; justify-content: space-between;">
+                    <span>+ ${c.ingredienteNome}${qty > 1 && cp > 0 ? ` (${qty}x R$ ${cp.toFixed(2).replace('.', ',')})` : ''}</span>
+                    ${!hideValues ? `<span>${cp > 0 ? `+R$ ${totalComp.toFixed(2).replace('.', ',')}` : 'R$ 0,00'}</span>` : ''}
+                  </div>`;
+                })
+                .join('')}
+            </div>`
           : ''
       }
       ${
@@ -152,7 +175,7 @@ export async function printOrderReceipt(
             (c) => `
           <div style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 900; margin-top: 3px;">
             <span>• ${c.count > 1 ? `${c.count}x ` : ''}${c.nome} <span style="font-size: 9px; font-weight: normal; color: #444;">(${c.grupoNome})</span></span>
-            ${!hideValues ? `<span>${c.preco > 0 ? `R$ ${(c.preco * c.count).toFixed(2).replace('.', ',')}` : 'Grátis'}</span>` : ''}
+            ${!hideValues ? `<span>${c.preco > 0 ? `R$ ${(c.preco * c.count).toFixed(2).replace('.', ',')}` : 'R$ 0,00'}</span>` : ''}
           </div>
         `
           )

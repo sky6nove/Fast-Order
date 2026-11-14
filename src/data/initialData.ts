@@ -605,6 +605,9 @@ export const INITIAL_SETTINGS: StoreSettings = {
   alertaSonoroCozinha: true,
   tipoAlertaSonoro: 'chime_classico',
   regraCalculoMeiaMeia: 'maior_valor',
+  destaquesModo: 'somente_selecionados',
+  destaquesQtdSelecionados: 6,
+  destaquesQtdFallback: 4,
   impressoras: {
     totem: {
       modo: 'botao',

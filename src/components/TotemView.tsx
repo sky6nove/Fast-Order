@@ -5,6 +5,7 @@ import { printOrderReceipt } from '../utils/printer';
 import { getAvailableProductsForCurrentShift } from '../utils/shiftUtils';
 import { calculateMeiaMeiaPrice, formatMeiaMeiaItemName, getEligibleHalfProducts } from '../utils/pizzaMeiaMeia';
 import { formatProductDisplayPrice, getProductChannelPrice, isProductActiveInChannel, getComboOriginalSumPrice } from '../utils/productPriceUtils';
+import { getOrderItemUnitTotal, getOrderItemTotal } from '../utils/orderUtils';
 import { ComboChoicesStepper } from './ComboChoicesStepper';
 import {
   RotateCcw,
@@ -566,7 +567,26 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
       }
     }
 
-    const unitPrice = calculateCustomizedItemUnitPrice();
+    let basePrice = getProductChannelPrice(customizingProduct, 'balcao');
+    if (isMeiaMeiaMode && secondHalfProduct) {
+      basePrice = calculateMeiaMeiaPrice(
+        getProductChannelPrice(customizingProduct, 'balcao'),
+        getProductChannelPrice(secondHalfProduct, 'balcao'),
+        settings.regraCalculoMeiaMeia ?? 'maior_valor'
+      );
+    }
+    let comboChoicesExtra = 0;
+    if (customizingProduct.isCombo && customizingProduct.comboGrupos) {
+      for (const grp of customizingProduct.comboGrupos) {
+        if (!grp.ativo) continue;
+        const map = comboChoiceSelections[grp.id] || {};
+        for (const opt of grp.opcoes || []) {
+          const q = map[opt.id] || 0;
+          if (q > 0) comboChoicesExtra += (opt.precoAdicional || 0) * q;
+        }
+      }
+    }
+    const unitPrice = basePrice + comboChoicesExtra;
     const itemName = isMeiaMeiaMode && secondHalfProduct
       ? formatMeiaMeiaItemName(customizingProduct.nome, secondHalfProduct.nome)
       : customizingProduct.nome;
@@ -612,7 +632,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
     setCustomizingProduct(null);
   };
 
-  const cartItemsSubtotal = cart.reduce((acc, item) => acc + item.precoUnitario * item.quantidade, 0);
+  const cartItemsSubtotal = cart.reduce((acc, item) => acc + getOrderItemTotal(item), 0);
   const cartComplementsTotal = (cartComplements || []).reduce((sum, c) => sum + Number(c?.preco || 0), 0);
   const cartTotal = cartItemsSubtotal + cartComplementsTotal;
   const cartItemCount = cart.reduce((acc, item) => acc + item.quantidade, 0);
@@ -1645,7 +1665,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                                                   + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')}
                                                 </span>
                                               ) : (
-                                                <span className="text-[10px] text-emerald-700 font-semibold">Grátis</span>
+                                                <span className="text-[10px] text-emerald-700 font-semibold">R$ 0,00</span>
                                               )}
                                             </div>
                                             <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -1754,7 +1774,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                                                 + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')}
                                               </span>
                                             ) : (
-                                              <span className="text-[10px] opacity-70">Grátis</span>
+                                              <span className="text-[10px] opacity-70">R$ 0,00</span>
                                             )}
                                             <div
                                               className={`w-4 h-4 rounded border flex items-center justify-center ${
@@ -2084,7 +2104,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                         )}
                       </div>
                       <p className="text-xs text-[#D94B2B] font-semibold">
-                        R$ {item.precoUnitario.toFixed(2).replace('.', ',')} cada
+                        R$ {getOrderItemUnitTotal(item).toFixed(2).replace('.', ',')} cada
                       </p>
                     </div>
                     <button
@@ -2109,7 +2129,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                           )}
                           {sub.complementosSelecionados && sub.complementosSelecionados.length > 0 && (
                             <p className="text-emerald-700 text-[11px] pl-3 font-medium">
-                              ✅ + {sub.complementosSelecionados.map((c) => c.ingredienteNome).join(', ')}
+                              ✅ + {sub.complementosSelecionados.map((c) => `${c.ingredienteNome}${Number(c.preco) > 0 ? ` (+R$ ${Number(c.preco).toFixed(2).replace('.', ',')})` : ''}`).join(', ')}
                             </p>
                           )}
                         </div>
@@ -2141,7 +2161,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
 
                   {item.complementosSelecionados.length > 0 && (
                     <p className="text-xs text-emerald-700 font-medium">
-                      ✅ + {item.complementosSelecionados.map((c) => c.ingredienteNome).join(', ')}
+                      ✅ + {item.complementosSelecionados.map((c) => `${c.ingredienteNome}${Number(c.preco) > 0 ? ` (+R$ ${Number(c.preco).toFixed(2).replace('.', ',')})` : ''}`).join(', ')}
                     </p>
                   )}
 
@@ -2162,7 +2182,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                       </button>
                     </div>
                     <span className="font-serif font-bold text-sm text-stone-900">
-                      R$ {(item.precoUnitario * item.quantidade).toFixed(2).replace('.', ',')}
+                      R$ {getOrderItemTotal(item).toFixed(2).replace('.', ',')}
                     </span>
                   </div>
                 </div>
@@ -2262,7 +2282,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                                       + R$ {ing.precoAdicional.toFixed(2).replace('.', ',')} cada
                                     </span>
                                   ) : (
-                                    <span className="text-[10px] font-semibold text-emerald-700">Grátis</span>
+                                    <span className="text-[10px] font-semibold text-emerald-700">R$ 0,00</span>
                                   )}
                                 </div>
 
@@ -2340,7 +2360,7 @@ export const TotemView: React.FC<TotemViewProps> = ({ onBackToAdmin }) => {
                                 </span>
                               ) : (
                                 <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                                  Grátis
+                                  R$ 0,00
                                 </span>
                               )}
                             </button>

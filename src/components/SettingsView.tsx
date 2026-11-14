@@ -56,6 +56,8 @@ import {
   Building2,
   ShoppingBag,
   Volume2,
+  Megaphone,
+  Star,
 } from 'lucide-react';
 import {
   TotemPrinterSettings,
@@ -65,6 +67,7 @@ import {
   ScheduledPause,
   DeliveryRadiusTier,
   OrderSoundAlertType,
+  DestaquesModo,
 } from '../types';
 import { DEFAULT_DELIVERY_TIERS } from '../data/initialData';
 import { generateSecureToken, getOperationalUrl, OperationalModule } from '../utils/securityTokens';
@@ -109,6 +112,9 @@ export const SettingsView: React.FC = () => {
   const [telefoneLoja, setTelefoneLoja] = useState(settings.telefoneLoja || '');
   const [logoUrl, setLogoUrl] = useState(settings.logoUrl || '');
   const [bannerUrl, setBannerUrl] = useState(settings.bannerUrl || '');
+  const [destaquesModo, setDestaquesModo] = useState<DestaquesModo>(settings.destaquesModo || 'somente_selecionados');
+  const [destaquesQtdSelecionados, setDestaquesQtdSelecionados] = useState<number>(settings.destaquesQtdSelecionados ?? 6);
+  const [destaquesQtdFallback, setDestaquesQtdFallback] = useState<number>(settings.destaquesQtdFallback ?? 4);
   const [mercadoPagoToken, setMercadoPagoToken] = useState(settings.mercadoPagoToken);
   const [whatsappAtivo, setWhatsappAtivo] = useState(settings.whatsappAtivo);
   const [whatsappMsgNovoPedido, setWhatsappMsgNovoPedido] = useState(settings.whatsappMsgNovoPedido ?? true);
@@ -750,6 +756,7 @@ export const SettingsView: React.FC = () => {
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     links_seguros: false,
     loja: false,
+    marketing: false,
     entrega: false,
     caixa_cozinha: false,
     impressoras: false,
@@ -769,6 +776,7 @@ export const SettingsView: React.FC = () => {
     setOpenSections({
       links_seguros: true,
       loja: true,
+      marketing: true,
       entrega: true,
       caixa_cozinha: true,
       impressoras: true,
@@ -782,6 +790,7 @@ export const SettingsView: React.FC = () => {
     setOpenSections({
       links_seguros: false,
       loja: false,
+      marketing: false,
       entrega: false,
       caixa_cozinha: false,
       impressoras: false,
@@ -925,6 +934,15 @@ export const SettingsView: React.FC = () => {
     }
     if (settings.tipoAlertaSonoro !== undefined) {
       setTipoAlertaSonoro(settings.tipoAlertaSonoro);
+    }
+    if (settings.destaquesModo !== undefined) {
+      setDestaquesModo(settings.destaquesModo);
+    }
+    if (settings.destaquesQtdSelecionados !== undefined) {
+      setDestaquesQtdSelecionados(settings.destaquesQtdSelecionados);
+    }
+    if (settings.destaquesQtdFallback !== undefined) {
+      setDestaquesQtdFallback(settings.destaquesQtdFallback);
     }
 
     if (settings.turno) {
@@ -1072,6 +1090,9 @@ export const SettingsView: React.FC = () => {
       deliveryMinutosAntesFechar: Number(deliveryMinutosAntesFechar) || 0,
       alertaSonoroCozinha: cozinhaAlertaSonoro,
       tipoAlertaSonoro,
+      destaquesModo,
+      destaquesQtdSelecionados: Math.max(0, Number(destaquesQtdSelecionados) || 0),
+      destaquesQtdFallback: Math.max(0, Number(destaquesQtdFallback) || 0),
       imprimirAutoPdv: pedidosImprimirAutoPdv,
       impressoras: {
         totem: { modo: totemModo, impressora: totemImpressora },
@@ -1809,6 +1830,302 @@ export const SettingsView: React.FC = () => {
                 </div>
                 <p className="text-[11px] text-stone-400 mt-1">O próximo número de pedido será: {nextSenhaFormatted}</p>
               </div>
+            </div>
+          )}
+        </div>
+
+        {/* Section: Marketing & Vitrine de Destaques */}
+        <div className="bg-white rounded-xl border border-stone-200/90 overflow-hidden shadow-2xs transition-all">
+          <button
+            type="button"
+            onClick={() => toggleSection('marketing')}
+            className="w-full text-left p-5 flex items-center justify-between hover:bg-[#FAF8F5] transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 flex items-center justify-center shrink-0 shadow-2xs">
+                <Megaphone size={19} />
+              </div>
+              <div>
+                <h2 className="text-base font-serif font-bold text-stone-900">Marketing & Vitrine de Destaques</h2>
+                <p className="text-xs text-stone-500">
+                  Controle como os produtos em destaque são exibidos no topo do Cardápio Digital (selecionados e fallback)
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-rose-800 bg-rose-50 px-2.5 py-1 rounded-md hidden sm:inline-block border border-rose-200">
+                {destaquesModo === 'somente_selecionados'
+                  ? 'Somente Selecionados'
+                  : destaquesModo === 'selecionados_com_fallback'
+                    ? 'Selecionados + Fallback'
+                    : 'Fallback Sozinho'}
+              </span>
+              <div className="w-8 h-8 rounded-lg border border-stone-200 flex items-center justify-center text-stone-500 bg-white">
+                {openSections.marketing ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </div>
+            </div>
+          </button>
+
+          {openSections.marketing && (
+            <div className="p-6 pt-4 border-t border-stone-100 space-y-5">
+              {/* Info & Count Summary */}
+              {(() => {
+                const totalSelectedInCatalog = products.filter((p) => p.ativo && p.ativoDelivery !== false && p.destaque).length;
+                const totalEligibleInCatalog = products.filter((p) => p.ativo && p.ativoDelivery !== false).length;
+                return (
+                  <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 text-xs text-stone-700">
+                      <Star size={16} className="text-amber-500 shrink-0" />
+                      <span>
+                        Você tem <strong>{totalSelectedInCatalog}</strong> {totalSelectedInCatalog === 1 ? 'produto marcado' : 'produtos marcados'} como <strong>Destaque</strong> no cardápio (de {totalEligibleInCatalog} ativos no Delivery).
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('products')}
+                      className="text-xs font-bold text-stone-800 bg-white hover:bg-stone-100 border border-stone-300 px-3 py-1.5 rounded-lg transition-all shrink-0 cursor-pointer"
+                    >
+                      Gerenciar Produtos →
+                    </button>
+                  </div>
+                );
+              })()}
+
+              {/* Mode Selector */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-stone-700 uppercase tracking-wider block">
+                  Modo de Exibição dos Destaques
+                </label>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {/* Option 1: Somente Selecionados */}
+                  <button
+                    type="button"
+                    onClick={() => setDestaquesModo('somente_selecionados')}
+                    className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                      destaquesModo === 'somente_selecionados'
+                        ? 'bg-rose-50/70 border-rose-500 ring-2 ring-rose-500/20 shadow-xs'
+                        : 'bg-white border-stone-200 hover:border-stone-300 hover:bg-stone-50/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-stone-900">Somente Selecionados</span>
+                      <span
+                        className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                          destaquesModo === 'somente_selecionados' ? 'border-rose-600 bg-rose-600' : 'border-stone-300'
+                        }`}
+                      >
+                        {destaquesModo === 'somente_selecionados' && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-600 leading-relaxed">
+                      Exibe exclusivamente os produtos marcados como <strong>Destaque</strong> no cadastro. Se nenhum estiver marcado, a seção fica oculta.
+                    </p>
+                  </button>
+
+                  {/* Option 2: Selecionados + Fallback */}
+                  <button
+                    type="button"
+                    onClick={() => setDestaquesModo('selecionados_com_fallback')}
+                    className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                      destaquesModo === 'selecionados_com_fallback'
+                        ? 'bg-rose-50/70 border-rose-500 ring-2 ring-rose-500/20 shadow-xs'
+                        : 'bg-white border-stone-200 hover:border-stone-300 hover:bg-stone-50/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-stone-900">Selecionados + Fallback</span>
+                      <span
+                        className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                          destaquesModo === 'selecionados_com_fallback' ? 'border-rose-600 bg-rose-600' : 'border-stone-300'
+                        }`}
+                      >
+                        {destaquesModo === 'selecionados_com_fallback' && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-600 leading-relaxed">
+                      Exibe os produtos marcados como <strong>Destaque</strong> e complementa com itens automáticos do cardápio (<strong>Fallback</strong>).
+                    </p>
+                  </button>
+
+                  {/* Option 3: Fallback Sozinho */}
+                  <button
+                    type="button"
+                    onClick={() => setDestaquesModo('fallback_sozinho')}
+                    className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                      destaquesModo === 'fallback_sozinho'
+                        ? 'bg-rose-50/70 border-rose-500 ring-2 ring-rose-500/20 shadow-xs'
+                        : 'bg-white border-stone-200 hover:border-stone-300 hover:bg-stone-50/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-stone-900">Fallback Sozinho</span>
+                      <span
+                        className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                          destaquesModo === 'fallback_sozinho' ? 'border-rose-600 bg-rose-600' : 'border-stone-300'
+                        }`}
+                      >
+                        {destaquesModo === 'fallback_sozinho' && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-600 leading-relaxed">
+                      Preenche a vitrine de Destaques automaticamente com itens ativos do cardápio, sem depender de seleção manual nos produtos.
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {/* Quantity Controls */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                {/* Quantidade de Selecionados */}
+                <div
+                  className={`p-4 rounded-xl border transition-all space-y-2 ${
+                    destaquesModo === 'fallback_sozinho'
+                      ? 'bg-stone-50/60 border-stone-200 opacity-55'
+                      : 'bg-white border-stone-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-stone-800 flex items-center gap-1.5">
+                      <Star size={14} className="text-amber-500" />
+                      Qtd. de Produtos Selecionados
+                    </label>
+                    {destaquesModo === 'fallback_sozinho' && (
+                      <span className="text-[10px] font-semibold text-stone-500 bg-stone-200/70 px-2 py-0.5 rounded">
+                        Não usado neste modo
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={destaquesModo === 'fallback_sozinho'}
+                      onClick={() => setDestaquesQtdSelecionados((prev) => Math.max(0, (Number(prev) || 0) - 1))}
+                      className="w-9 h-9 rounded-lg border border-stone-300 bg-stone-50 hover:bg-stone-100 disabled:opacity-50 font-bold text-stone-700 cursor-pointer"
+                    >
+                      -
+                    </button>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      disabled={destaquesModo === 'fallback_sozinho'}
+                      value={destaquesQtdSelecionados}
+                      onChange={(e) => setDestaquesQtdSelecionados(Math.max(0, Math.min(50, parseInt(e.target.value, 10) || 0)))}
+                      className="w-24 text-center px-3 py-2 bg-white border border-stone-300 rounded-lg text-sm font-mono font-bold text-stone-900 disabled:bg-stone-100"
+                    />
+                    <button
+                      type="button"
+                      disabled={destaquesModo === 'fallback_sozinho'}
+                      onClick={() => setDestaquesQtdSelecionados((prev) => Math.min(50, (Number(prev) || 0) + 1))}
+                      className="w-9 h-9 rounded-lg border border-stone-300 bg-stone-50 hover:bg-stone-100 disabled:opacity-50 font-bold text-stone-700 cursor-pointer"
+                    >
+                      +
+                    </button>
+                    <span className="text-xs text-stone-500 ml-1">itens</span>
+                  </div>
+                  <p className="text-[11px] text-stone-500">
+                    Limite máximo de produtos marcados manualmente como <strong>Destaque</strong> exibidos na vitrine.
+                  </p>
+                </div>
+
+                {/* Quantidade de Fallback */}
+                <div
+                  className={`p-4 rounded-xl border transition-all space-y-2 ${
+                    destaquesModo === 'somente_selecionados'
+                      ? 'bg-stone-50/60 border-stone-200 opacity-55'
+                      : 'bg-white border-stone-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-stone-800 flex items-center gap-1.5">
+                      <Sparkles size={14} className="text-rose-600" />
+                      Qtd. de Produtos em Fallback
+                    </label>
+                    {destaquesModo === 'somente_selecionados' && (
+                      <span className="text-[10px] font-semibold text-stone-500 bg-stone-200/70 px-2 py-0.5 rounded">
+                        Não usado neste modo
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={destaquesModo === 'somente_selecionados'}
+                      onClick={() => setDestaquesQtdFallback((prev) => Math.max(0, (Number(prev) || 0) - 1))}
+                      className="w-9 h-9 rounded-lg border border-stone-300 bg-stone-50 hover:bg-stone-100 disabled:opacity-50 font-bold text-stone-700 cursor-pointer"
+                    >
+                      -
+                    </button>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      disabled={destaquesModo === 'somente_selecionados'}
+                      value={destaquesQtdFallback}
+                      onChange={(e) => setDestaquesQtdFallback(Math.max(0, Math.min(50, parseInt(e.target.value, 10) || 0)))}
+                      className="w-24 text-center px-3 py-2 bg-white border border-stone-300 rounded-lg text-sm font-mono font-bold text-stone-900 disabled:bg-stone-100"
+                    />
+                    <button
+                      type="button"
+                      disabled={destaquesModo === 'somente_selecionados'}
+                      onClick={() => setDestaquesQtdFallback((prev) => Math.min(50, (Number(prev) || 0) + 1))}
+                      className="w-9 h-9 rounded-lg border border-stone-300 bg-stone-50 hover:bg-stone-100 disabled:opacity-50 font-bold text-stone-700 cursor-pointer"
+                    >
+                      +
+                    </button>
+                    <span className="text-xs text-stone-500 ml-1">itens</span>
+                  </div>
+                  <p className="text-[11px] text-stone-500">
+                    Quantidade de produtos automáticos adicionados pelo sistema (no modo Fallback ou Selecionados + Fallback).
+                  </p>
+                </div>
+              </div>
+
+              {/* Live Result Preview */}
+              {(() => {
+                const eligible = products.filter((p) => p.ativo && p.ativoDelivery !== false);
+                const selectedCount = eligible.filter((p) => Boolean(p.destaque)).length;
+                const nonSelectedCount = eligible.length - selectedCount;
+                const qSel = Math.max(0, Number(destaquesQtdSelecionados) || 0);
+                const qFall = Math.max(0, Number(destaquesQtdFallback) || 0);
+
+                let shownSelected = 0;
+                let shownFallback = 0;
+                if (destaquesModo === 'somente_selecionados') {
+                  shownSelected = Math.min(selectedCount, qSel);
+                } else if (destaquesModo === 'fallback_sozinho') {
+                  shownFallback = Math.min(eligible.length, qFall);
+                } else {
+                  shownSelected = Math.min(selectedCount, qSel);
+                  const remainingPool = nonSelectedCount + Math.max(0, selectedCount - shownSelected);
+                  shownFallback = Math.min(remainingPool, qFall);
+                }
+                const totalShown = shownSelected + shownFallback;
+
+                return (
+                  <div className="p-3.5 rounded-xl bg-rose-50/50 border border-rose-200/80 text-xs text-stone-700 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-stone-900">Resultado atual no Cardápio Digital: </span>
+                      {totalShown === 0 ? (
+                        <span className="text-stone-600">
+                          A vitrine de <strong>Destaques</strong> ficará oculta (0 produtos exibidos).
+                        </span>
+                      ) : (
+                        <span>
+                          Serão exibidos <strong>{totalShown}</strong> {totalShown === 1 ? 'produto' : 'produtos'}
+                          {destaquesModo === 'selecionados_com_fallback' && (
+                            <> ({shownSelected} selecionado(s) + {shownFallback} fallback)</>
+                          )}
+                          {destaquesModo === 'somente_selecionados' && <> selecionado(s) manualmente</>}
+                          {destaquesModo === 'fallback_sozinho' && <> automático(s) via fallback</>}.
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>

@@ -1,4 +1,4 @@
-import { Order } from '../types';
+import { Order, OrderItem } from '../types';
 import { parseOrderDate } from '../components/OrdersView';
 
 /**
@@ -345,5 +345,38 @@ export function normalizeAllForgottenOrdersAfter24h(
 
   return { orders: anyChanged ? nextOrders : orders, changed: anyChanged };
 }
+
+/**
+ * Calculates the total price of complements/additionals for 1 unit of an OrderItem.
+ */
+export function getOrderItemComplementsUnitPrice(item: OrderItem): number {
+  const compSum = (item.complementosSelecionados || []).reduce(
+    (s, c) => s + Number(c.preco || 0),
+    0
+  );
+  const comboSubCompSum = (item.comboSubItens || []).reduce((subSum, sub) => {
+    const sc = (sub.complementosSelecionados || []).reduce(
+      (s, c) => s + Number(c.preco || 0),
+      0
+    );
+    return subSum + sc * (Number(sub.quantidade) || 1);
+  }, 0);
+  return compSum + comboSubCompSum;
+}
+
+/**
+ * Calculates the total unit price of an OrderItem (base precoUnitario + complements).
+ */
+export function getOrderItemUnitTotal(item: OrderItem): number {
+  return Number(item.precoUnitario || 0) + getOrderItemComplementsUnitPrice(item);
+}
+
+/**
+ * Calculates the line total of an OrderItem ((base precoUnitario + complements) * quantidade).
+ */
+export function getOrderItemTotal(item: OrderItem): number {
+  return getOrderItemUnitTotal(item) * (Number(item.quantidade) || 1);
+}
+
 
 

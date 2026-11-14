@@ -154,7 +154,7 @@ export const ComboBuilderView: React.FC = () => {
       setComboPrecoDelivery('49.90');
       setComboCategoriaId(categories[0]?.id || '');
       setComboImagem('https://images.unsplash.com/photo-1594212699903-ec8a3eca50f5?auto=format&fit=crop&w=600&q=80');
-      setComboDestaque(true);
+      setComboDestaque(false);
     }
     setIsComboModalOpen(true);
   };
@@ -1323,7 +1323,7 @@ export const ComboBuilderView: React.FC = () => {
                                               className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-300 text-[9px] font-bold hover:bg-stone-200 cursor-pointer"
                                               title="Importar todos os itens deste grupo com preço R$ 0,00"
                                             >
-                                              + Grátis
+                                              + R$ 0,00
                                             </button>
                                           </div>
                                         </div>

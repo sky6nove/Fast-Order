@@ -10,6 +10,8 @@ import {
   isOrderOlderThan24Hours,
   isOrderOlderThan48Hours,
   normalizeForgottenOrderAfter24h,
+  getOrderItemComplementsUnitPrice,
+  getOrderItemTotal,
 } from '../utils/orderUtils';
 import {
   getAvailableProductsForCurrentShift,
@@ -4005,68 +4007,144 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                     </div>
 
                     <div className="divide-y divide-stone-100 p-4 space-y-3">
-                      {selectedOrder.itens.map((item, idx) => (
-                        <div key={idx} className="pt-2 first:pt-0">
-                          <div className="flex justify-between items-start font-bold text-sm text-stone-900">
-                            <span className="flex items-center gap-1.5 flex-wrap">
-                              <span>{item.quantidade}x {item.nomeProduto}</span>
-                              {item.isCombo && (
-                                <span className="text-[10px] font-bold bg-violet-100 text-violet-900 px-1.5 py-0.2 rounded-full border border-violet-200 flex items-center gap-0.5">
-                                  <Layers size={10} /> Combo
-                                </span>
-                              )}
-                            </span>
-                            <span>R$ {(item.precoUnitario * item.quantidade).toFixed(2)}</span>
+                      {selectedOrder.itens.map((item, idx) => {
+                        const compUnit = getOrderItemComplementsUnitPrice(item);
+                        const itemTotal = getOrderItemTotal(item);
+                        const qty = Number(item.quantidade) || 1;
+                        const baseUnit = Number(item.precoUnitario || 0);
+
+                        return (
+                          <div key={idx} className="pt-2.5 first:pt-0 space-y-1">
+                            <div className="flex justify-between items-start font-bold text-sm text-stone-900">
+                              <span className="flex items-center gap-1.5 flex-wrap">
+                                <span>{qty}x {item.nomeProduto}</span>
+                                {item.isCombo && (
+                                  <span className="text-[10px] font-bold bg-violet-100 text-violet-900 px-1.5 py-0.2 rounded-full border border-violet-200 flex items-center gap-0.5">
+                                    <Layers size={10} /> Combo
+                                  </span>
+                                )}
+                              </span>
+                              <span className="font-mono shrink-0 ml-2">
+                                R$ {itemTotal.toFixed(2).replace('.', ',')}
+                              </span>
+                            </div>
+
+                            {compUnit > 0 && (
+                              <div className="flex justify-between text-xs text-stone-500 pl-3">
+                                <span>Valor base ({qty}x R$ {baseUnit.toFixed(2).replace('.', ',')})</span>
+                                <span className="font-mono">R$ {(baseUnit * qty).toFixed(2).replace('.', ',')}</span>
+                              </div>
+                            )}
+
+                            {/* Combo Sub-Items */}
+                            {item.isCombo && item.comboSubItens && item.comboSubItens.length > 0 && (
+                              <div className="mt-1 ml-3 p-2 bg-violet-50/70 rounded-lg border border-violet-200/80 space-y-1 text-xs">
+                                {item.comboSubItens.map((sub, sIdx) => (
+                                  <div key={sIdx} className="text-stone-800">
+                                    <strong>• {sub.quantidade}x {sub.nomeProduto}</strong>
+                                    {sub.ingredientesRemovidos && sub.ingredientesRemovidos.length > 0 && (
+                                      <span className="text-red-600 block pl-3">
+                                        Sem: {sub.ingredientesRemovidos.join(', ')}
+                                      </span>
+                                    )}
+                                    {sub.complementosSelecionados && sub.complementosSelecionados.length > 0 && (
+                                      <div className="text-emerald-700 pl-3 space-y-0.5">
+                                        {sub.complementosSelecionados.map((c, cIdx) => {
+                                          const cp = Number(c.preco || 0);
+                                          return (
+                                            <div key={cIdx} className="flex justify-between">
+                                              <span>+ {c.ingredienteNome}</span>
+                                              <span className="font-mono">
+                                                {cp > 0 ? `+ R$ ${cp.toFixed(2).replace('.', ',')}` : 'R$ 0,00'}
+                                              </span>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Removed Ingredients */}
+                            {item.ingredientesRemovidos && item.ingredientesRemovidos.length > 0 && (
+                              <div className="text-xs text-red-600 mt-0.5 pl-3">
+                                • Sem: {item.ingredientesRemovidos.join(', ')}
+                              </div>
+                            )}
+
+                            {/* Complements */}
+                            {item.complementosSelecionados && item.complementosSelecionados.length > 0 && (
+                              <div className="text-xs text-stone-600 mt-0.5 pl-3 space-y-0.5">
+                                {item.complementosSelecionados.map((comp, cIdx) => {
+                                  const cp = Number(comp.preco || 0);
+                                  const totalComp = cp * qty;
+                                  return (
+                                    <div key={cIdx} className="flex justify-between items-center">
+                                      <span>
+                                        + {comp.ingredienteNome}
+                                        {qty > 1 && cp > 0 && (
+                                          <span className="text-[11px] text-stone-400"> ({qty}x R$ {cp.toFixed(2).replace('.', ',')})</span>
+                                        )}
+                                        {comp.grupoNome && (
+                                          <span className="text-[11px] text-stone-400"> ({comp.grupoNome})</span>
+                                        )}
+                                      </span>
+                                      <span className="font-mono font-medium text-stone-700 shrink-0 ml-2">
+                                        {cp > 0 ? `+ R$ ${totalComp.toFixed(2).replace('.', ',')}` : 'R$ 0,00'}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {/* Item Note */}
+                            {item.observacao && (
+                              <div className="text-xs italic text-amber-700 bg-amber-50 p-1.5 rounded mt-1 pl-3">
+                                Obs: {item.observacao}
+                              </div>
+                            )}
                           </div>
+                        );
+                      })}
 
-                          {/* Combo Sub-Items */}
-                          {item.isCombo && item.comboSubItens && item.comboSubItens.length > 0 && (
-                            <div className="mt-1 ml-3 p-2 bg-violet-50/70 rounded-lg border border-violet-200/80 space-y-1 text-xs">
-                              {item.comboSubItens.map((sub, sIdx) => (
-                                <div key={sIdx} className="text-stone-800">
-                                  <strong>• {sub.quantidade}x {sub.nomeProduto}</strong>
-                                  {sub.ingredientesRemovidos && sub.ingredientesRemovidos.length > 0 && (
-                                    <span className="text-red-600 block pl-3">
-                                      Sem: {sub.ingredientesRemovidos.join(', ')}
-                                    </span>
-                                  )}
-                                  {sub.complementosSelecionados && sub.complementosSelecionados.length > 0 && (
-                                    <span className="text-emerald-700 block pl-3">
-                                      + {sub.complementosSelecionados.map((c) => `${c.ingredienteNome}${c.preco > 0 ? ` (+R$ ${c.preco.toFixed(2)})` : ''}`).join(', ')}
-                                    </span>
-                                  )}
+                      {/* Sacola / Complementos do Pedido */}
+                      {selectedOrder.complementosPedido && selectedOrder.complementosPedido.length > 0 && (
+                        <div className="pt-3 space-y-1">
+                          <div className="text-xs font-bold text-amber-900 uppercase tracking-wide">
+                            🛍️ Complementos da Sacola / Final do Pedido
+                          </div>
+                          <div className="pl-2 space-y-0.5 text-xs text-stone-700">
+                            {selectedOrder.complementosPedido.map((c, cIdx) => {
+                              const q = Number(c.quantidade) || 1;
+                              const p = Number(c.preco) || 0;
+                              return (
+                                <div key={cIdx} className="flex justify-between items-center">
+                                  <span>
+                                    + {q > 1 ? `${q}x ` : ''}{c.ingredienteNome || c.nome}
+                                    {c.grupoNome && <span className="text-[11px] text-stone-400"> ({c.grupoNome})</span>}
+                                  </span>
+                                  <span className="font-mono font-medium text-stone-800">
+                                    {p > 0 ? `R$ ${(p * q).toFixed(2).replace('.', ',')}` : 'R$ 0,00'}
+                                  </span>
                                 </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Removed Ingredients */}
-                          {item.ingredientesRemovidos && item.ingredientesRemovidos.length > 0 && (
-                            <div className="text-xs text-red-600 mt-0.5 pl-4">
-                              • Sem: {item.ingredientesRemovidos.join(', ')}
-                            </div>
-                          )}
-
-                          {/* Complements */}
-                          {item.complementosSelecionados && item.complementosSelecionados.length > 0 && (
-                            <div className="text-xs text-stone-600 mt-0.5 pl-4 space-y-0.5">
-                              {item.complementosSelecionados.map((comp, cIdx) => (
-                                <div key={cIdx}>
-                                  + {comp.ingredienteNome} ({comp.grupoNome})
-                                  {comp.preco > 0 && ` (+R$ ${comp.preco.toFixed(2)})`}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Item Note */}
-                          {item.observacao && (
-                            <div className="text-xs italic text-amber-700 bg-amber-50 p-1.5 rounded mt-1 pl-4">
-                              Obs: {item.observacao}
-                            </div>
-                          )}
+                              );
+                            })}
+                          </div>
                         </div>
-                      ))}
+                      )}
+
+                      {/* Taxa de Entrega */}
+                      {selectedOrder.enderecoEntrega && Number(selectedOrder.enderecoEntrega.taxaEntrega || 0) > 0 && (
+                        <div className="pt-2.5 flex justify-between items-center text-xs font-semibold text-stone-700">
+                          <span>🛵 Taxa de Entrega</span>
+                          <span className="font-mono">
+                            R$ {Number(selectedOrder.enderecoEntrega.taxaEntrega).toFixed(2).replace('.', ',')}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -4354,7 +4432,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                           ? (settings.deliveryDrivers || []).find((d) => d.id === ord.deliveryDriverId)
                           : null;
                         const subtotalItens = ord.itens.reduce(
-                          (acc, it) => acc + (it.precoUnitario || 0) * (it.quantidade || 1),
+                          (acc, it) => acc + getOrderItemTotal(it),
                           0
                         );
 
@@ -4654,70 +4732,105 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                                       </div>
 
                                       <div className="divide-y divide-stone-100 p-3 sm:p-4 space-y-2.5">
-                                        {ord.itens.map((item, idx) => (
-                                          <div key={idx} className="pt-2 first:pt-0">
-                                            <div className="flex justify-between items-start font-bold text-xs text-stone-900">
-                                              <span className="flex items-center gap-1.5 flex-wrap">
-                                                <span>{item.quantidade}x {item.nomeProduto}</span>
-                                                {item.isCombo && (
-                                                  <span className="text-[9px] font-bold bg-violet-100 text-violet-900 px-1.5 py-0.2 rounded-full border border-violet-200 flex items-center gap-0.5">
-                                                    <Layers size={9} /> Combo
-                                                  </span>
-                                                )}
-                                              </span>
-                                              <span className="font-mono text-stone-800">
-                                                R$ {(item.precoUnitario * item.quantidade).toFixed(2)}
-                                              </span>
+                                        {ord.itens.map((item, idx) => {
+                                          const compUnit = getOrderItemComplementsUnitPrice(item);
+                                          const itemTotal = getOrderItemTotal(item);
+                                          const qty = Number(item.quantidade) || 1;
+                                          const baseUnit = Number(item.precoUnitario || 0);
+
+                                          return (
+                                            <div key={idx} className="pt-2 first:pt-0 space-y-0.5">
+                                              <div className="flex justify-between items-start font-bold text-xs text-stone-900">
+                                                <span className="flex items-center gap-1.5 flex-wrap">
+                                                  <span>{qty}x {item.nomeProduto}</span>
+                                                  {item.isCombo && (
+                                                    <span className="text-[9px] font-bold bg-violet-100 text-violet-900 px-1.5 py-0.2 rounded-full border border-violet-200 flex items-center gap-0.5">
+                                                      <Layers size={9} /> Combo
+                                                    </span>
+                                                  )}
+                                                </span>
+                                                <span className="font-mono text-stone-900 shrink-0 ml-2">
+                                                  R$ {itemTotal.toFixed(2).replace('.', ',')}
+                                                </span>
+                                              </div>
+
+                                              {compUnit > 0 && (
+                                                <div className="flex justify-between text-[11px] text-stone-500 pl-3">
+                                                  <span>Valor base ({qty}x R$ {baseUnit.toFixed(2).replace('.', ',')})</span>
+                                                  <span className="font-mono">R$ {(baseUnit * qty).toFixed(2).replace('.', ',')}</span>
+                                                </div>
+                                              )}
+
+                                              {/* Combo Sub-Items */}
+                                              {item.isCombo && item.comboSubItens && item.comboSubItens.length > 0 && (
+                                                <div className="mt-1 ml-3 p-2 bg-violet-50/70 rounded-lg border border-violet-200/80 space-y-1 text-[11px]">
+                                                  {item.comboSubItens.map((sub, sIdx) => (
+                                                    <div key={sIdx} className="text-stone-800">
+                                                      <strong>• {sub.quantidade}x {sub.nomeProduto}</strong>
+                                                      {sub.ingredientesRemovidos && sub.ingredientesRemovidos.length > 0 && (
+                                                        <span className="text-red-600 block pl-3">
+                                                          Sem: {sub.ingredientesRemovidos.join(', ')}
+                                                        </span>
+                                                      )}
+                                                      {sub.complementosSelecionados && sub.complementosSelecionados.length > 0 && (
+                                                        <div className="text-emerald-700 pl-3 space-y-0.5">
+                                                          {sub.complementosSelecionados.map((c, cIdx) => {
+                                                            const cp = Number(c.preco || 0);
+                                                            return (
+                                                              <div key={cIdx} className="flex justify-between">
+                                                                <span>+ {c.ingredienteNome}</span>
+                                                                <span className="font-mono">
+                                                                  {cp > 0 ? `+ R$ ${cp.toFixed(2).replace('.', ',')}` : 'R$ 0,00'}
+                                                                </span>
+                                                              </div>
+                                                            );
+                                                          })}
+                                                        </div>
+                                                      )}
+                                                    </div>
+                                                  ))}
+                                                </div>
+                                              )}
+
+                                              {/* Removed Ingredients */}
+                                              {item.ingredientesRemovidos && item.ingredientesRemovidos.length > 0 && (
+                                                <div className="text-[11px] text-red-600 mt-0.5 pl-3">
+                                                  • Sem: {item.ingredientesRemovidos.join(', ')}
+                                                </div>
+                                              )}
+
+                                              {/* Selected Complements */}
+                                              {item.complementosSelecionados && item.complementosSelecionados.length > 0 && (
+                                                <div className="text-[11px] text-stone-600 mt-0.5 pl-3 space-y-0.5">
+                                                  {item.complementosSelecionados.map((comp, cIdx) => {
+                                                    const cp = Number(comp.preco || 0);
+                                                    const totalComp = cp * qty;
+                                                    return (
+                                                      <div key={cIdx} className="flex justify-between items-center">
+                                                        <span>
+                                                          + {comp.ingredienteNome}
+                                                          {comp.grupoNome && (
+                                                            <span className="text-[10px] text-stone-400"> ({comp.grupoNome})</span>
+                                                          )}
+                                                        </span>
+                                                        <span className="font-mono text-stone-700 shrink-0 ml-2">
+                                                          {cp > 0 ? `+ R$ ${totalComp.toFixed(2).replace('.', ',')}` : 'R$ 0,00'}
+                                                        </span>
+                                                      </div>
+                                                    );
+                                                  })}
+                                                </div>
+                                              )}
+
+                                              {/* Item Observation */}
+                                              {item.observacao && (
+                                                <div className="text-[11px] italic text-amber-800 bg-amber-50 p-1.5 rounded mt-1 pl-3 border border-amber-200/60">
+                                                  Obs: {item.observacao}
+                                                </div>
+                                              )}
                                             </div>
-
-                                            {/* Combo Sub-Items */}
-                                            {item.isCombo && item.comboSubItens && item.comboSubItens.length > 0 && (
-                                              <div className="mt-1 ml-3 p-2 bg-violet-50/70 rounded-lg border border-violet-200/80 space-y-1 text-[11px]">
-                                                {item.comboSubItens.map((sub, sIdx) => (
-                                                  <div key={sIdx} className="text-stone-800">
-                                                    <strong>• {sub.quantidade}x {sub.nomeProduto}</strong>
-                                                    {sub.ingredientesRemovidos && sub.ingredientesRemovidos.length > 0 && (
-                                                      <span className="text-red-600 block pl-3">
-                                                        Sem: {sub.ingredientesRemovidos.join(', ')}
-                                                      </span>
-                                                    )}
-                                                    {sub.complementosSelecionados && sub.complementosSelecionados.length > 0 && (
-                                                      <span className="text-emerald-700 block pl-3">
-                                                        + {sub.complementosSelecionados.map((c) => `${c.ingredienteNome}${c.preco > 0 ? ` (+R$ ${c.preco.toFixed(2)})` : ''}`).join(', ')}
-                                                      </span>
-                                                    )}
-                                                  </div>
-                                                ))}
-                                              </div>
-                                            )}
-
-                                            {/* Removed Ingredients */}
-                                            {item.ingredientesRemovidos && item.ingredientesRemovidos.length > 0 && (
-                                              <div className="text-[11px] text-red-600 mt-0.5 pl-3">
-                                                • Sem: {item.ingredientesRemovidos.join(', ')}
-                                              </div>
-                                            )}
-
-                                            {/* Selected Complements */}
-                                            {item.complementosSelecionados && item.complementosSelecionados.length > 0 && (
-                                              <div className="text-[11px] text-stone-600 mt-0.5 pl-3 space-y-0.5">
-                                                {item.complementosSelecionados.map((comp, cIdx) => (
-                                                  <div key={cIdx}>
-                                                    + {comp.ingredienteNome} ({comp.grupoNome})
-                                                    {comp.preco > 0 && ` (+R$ ${comp.preco.toFixed(2)})`}
-                                                  </div>
-                                                ))}
-                                              </div>
-                                            )}
-
-                                            {/* Item Observation */}
-                                            {item.observacao && (
-                                              <div className="text-[11px] italic text-amber-800 bg-amber-50 p-1.5 rounded mt-1 pl-3 border border-amber-200/60">
-                                                Obs: {item.observacao}
-                                              </div>
-                                            )}
-                                          </div>
-                                        ))}
+                                          );
+                                        })}
 
                                         {/* Sacola / Complementos de Pedido */}
                                         {ord.complementosPedido && ord.complementosPedido.length > 0 && (
@@ -4737,7 +4850,7 @@ export const PdvPanelView: React.FC<PdvPanelViewProps> = ({ onBackToAdmin }) => 
                                                       {c.grupoNome && <span className="text-[10px] text-stone-400 font-normal"> ({c.grupoNome})</span>}
                                                     </span>
                                                     <span className="font-mono text-stone-700">
-                                                      {price > 0 ? `R$ ${total.toFixed(2).replace('.', ',')}` : 'Grátis'}
+                                                      {price > 0 ? `R$ ${total.toFixed(2).replace('.', ',')}` : 'R$ 0,00'}
                                                     </span>
                                                   </div>
                                                 );
