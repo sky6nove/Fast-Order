@@ -352,7 +352,25 @@ const MainAppContent: React.FC = () => {
   // 1. Check if the current URL contains a direct operational token route (Totem, Cozinha, Painel, Delivery, Entregador)
   const tokenAccess = checkOperationalTokenAccess(settings);
 
+  const moduleTitles: Record<string, string> = {
+    totem: 'Totem de Autoatendimento',
+    cozinha: 'Painel da Cozinha (KDS)',
+    painel: 'Painel de Chamada de Senhas',
+    delivery: 'o Cardápio Digital',
+    entregador: 'Área do Entregador',
+  };
+
   if (tokenAccess.isOperationalRoute && !forceAdminLoginMode) {
+    // Sempre aguarda o estado real do servidor (/api/store/state) antes de exibir o cardápio/terminal,
+    // impedindo que o cardápio padrão ou cache desatualizado apareça por 1-2s antes do cardápio cadastrado.
+    if (!initialStateLoaded) {
+      return (
+        <OperationalLoadingView
+          moduleName={tokenAccess.module ? moduleTitles[tokenAccess.module] : undefined}
+        />
+      );
+    }
+
     if (tokenAccess.isValid && tokenAccess.module) {
       // Valid complex token provided! Render operational view directly with NO user/password requirement
       if (tokenAccess.module === 'totem') {
@@ -370,24 +388,6 @@ const MainAppContent: React.FC = () => {
       if (tokenAccess.module === 'entregador') {
         return <EntregadorPortalView onBackToAdmin={() => setForceAdminLoginMode(true)} />;
       }
-    }
-
-    // Se o token ainda não é válido, mas os dados do servidor ainda estão carregando (2 a 5 segundos de sincronização inicial):
-    // Mostre a tela de carregamento amigável e segura, sem exibir botões que fecham o cardápio!
-    const moduleTitles: Record<string, string> = {
-      totem: 'Totem de Autoatendimento',
-      cozinha: 'Painel da Cozinha (KDS)',
-      painel: 'Painel de Chamada de Senhas',
-      delivery: 'o Cardápio Digital',
-      entregador: 'Área do Entregador',
-    };
-
-    if (!initialStateLoaded) {
-      return (
-        <OperationalLoadingView
-          moduleName={tokenAccess.module ? moduleTitles[tokenAccess.module] : undefined}
-        />
-      );
     }
 
     // Direct token access attempted, but server state already loaded and token is truly missing, invalid or expired
@@ -408,21 +408,25 @@ const MainAppContent: React.FC = () => {
   // 3. Fullscreen Operational Views from inside the authenticated admin panel
   if (activeTab === 'totem') {
     if (!hasPermission('totem')) return <AccessDeniedView onBack={handleBackToAdmin} />;
+    if (!initialStateLoaded) return <OperationalLoadingView moduleName="Totem de Autoatendimento" />;
     return <TotemView onBackToAdmin={handleBackToAdmin} />;
   }
 
   if (activeTab === 'cozinha') {
     if (!hasPermission('cozinha')) return <AccessDeniedView onBack={handleBackToAdmin} />;
+    if (!initialStateLoaded) return <OperationalLoadingView moduleName="Painel da Cozinha (KDS)" />;
     return <CozinhaView onBackToAdmin={handleBackToAdmin} />;
   }
 
   if (activeTab === 'painel') {
     if (!hasPermission('painel')) return <AccessDeniedView onBack={handleBackToAdmin} />;
+    if (!initialStateLoaded) return <OperationalLoadingView moduleName="Painel de Chamada de Senhas" />;
     return <CallPanelView onBackToAdmin={handleBackToAdmin} />;
   }
 
   if (activeTab === 'delivery') {
     if (!hasPermission('delivery')) return <AccessDeniedView onBack={handleBackToAdmin} />;
+    if (!initialStateLoaded) return <OperationalLoadingView moduleName="o Cardápio Digital" />;
     return <DeliveryView onBackToAdmin={handleBackToAdmin} />;
   }
 

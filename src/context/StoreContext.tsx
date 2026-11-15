@@ -234,7 +234,17 @@ const STORAGE_KEYS = {
   SETTINGS: getTenantStorageKey('fastorder_settings_v1', ACTIVE_TENANT_SLUG),
   USERS: getTenantStorageKey('fastorder_users_v1', ACTIVE_TENANT_SLUG),
   CURRENT_USER: getTenantStorageKey('fastorder_current_user_v1', ACTIVE_TENANT_SLUG),
+  SERVER_HYDRATED: getTenantStorageKey('fastorder_server_hydrated_v1', ACTIVE_TENANT_SLUG),
 };
+
+const HAS_VERIFIED_SERVER_CACHE = (() => {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(STORAGE_KEYS.SERVER_HYDRATED) === '1';
+  } catch {
+    return false;
+  }
+})();
 
 // Limpa imediatamente qualquer pedido antigo armazenado no navegador (localStorage/sessionStorage/cookies)
 // para impedir que o navegador reenvie pedidos de outros dias ou crie pedidos falsos no servidor.
@@ -301,19 +311,23 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [categories, setCategories] = useState<Category[]>(() => {
-    return safeJsonParse<Category[]>(localStorage.getItem(STORAGE_KEYS.CATEGORIES), INITIAL_CATEGORIES);
+    if (!HAS_VERIFIED_SERVER_CACHE) return [];
+    return safeJsonParse<Category[]>(localStorage.getItem(STORAGE_KEYS.CATEGORIES), []);
   });
 
   const [ingredients, setIngredients] = useState<Ingredient[]>(() => {
-    return safeJsonParse<Ingredient[]>(localStorage.getItem(STORAGE_KEYS.INGREDIENTS), INITIAL_INGREDIENTS);
+    if (!HAS_VERIFIED_SERVER_CACHE) return [];
+    return safeJsonParse<Ingredient[]>(localStorage.getItem(STORAGE_KEYS.INGREDIENTS), []);
   });
 
   const [complementGroups, setComplementGroups] = useState<ComplementGroup[]>(() => {
-    return safeJsonParse<ComplementGroup[]>(localStorage.getItem(STORAGE_KEYS.COMPLEMENT_GROUPS), INITIAL_COMPLEMENT_GROUPS);
+    if (!HAS_VERIFIED_SERVER_CACHE) return [];
+    return safeJsonParse<ComplementGroup[]>(localStorage.getItem(STORAGE_KEYS.COMPLEMENT_GROUPS), []);
   });
 
   const [products, setProducts] = useState<Product[]>(() => {
-    return safeJsonParse<Product[]>(localStorage.getItem(STORAGE_KEYS.PRODUCTS), INITIAL_PRODUCTS);
+    if (!HAS_VERIFIED_SERVER_CACHE) return [];
+    return safeJsonParse<Product[]>(localStorage.getItem(STORAGE_KEYS.PRODUCTS), []);
   });
 
   // Pedidos nunca são armazenados ou lidos do localStorage/cookies do navegador para evitar reenvio de pedidos antigos ou falsos
@@ -323,9 +337,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
 
   const [settings, setSettings] = useState<StoreSettings>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.SETTINGS);
-    const parsed = saved ? { ...INITIAL_SETTINGS, ...safeJsonParse(saved, {}) } : INITIAL_SETTINGS;
-    if (!parsed.enderecoLoja || parsed.enderecoLoja.trim() === 'Rua Niterói, 668 - vila') {
+    const baseFallbackSettings: StoreSettings = HAS_VERIFIED_SERVER_CACHE
+      ? INITIAL_SETTINGS
+      : {
+          ...INITIAL_SETTINGS,
+          nomeLoja: '',
+          bannerUrl: '',
+          logoUrl: '',
+        };
+    const saved = HAS_VERIFIED_SERVER_CACHE ? localStorage.getItem(STORAGE_KEYS.SETTINGS) : null;
+    const parsed = saved ? { ...baseFallbackSettings, ...safeJsonParse(saved, {}) } : baseFallbackSettings;
+    if (HAS_VERIFIED_SERVER_CACHE && (!parsed.enderecoLoja || parsed.enderecoLoja.trim() === 'Rua Niterói, 668 - vila')) {
       parsed.enderecoLoja = INITIAL_SETTINGS.enderecoLoja || 'Rua Niterói, 668 - Vila Vera Cruz, Mongaguá - SP';
     }
     if (!parsed.totemToken) parsed.totemToken = INITIAL_SETTINGS.totemToken || 'ttm_8f93a7c2b5e1d4a0f6b3c9e2d5a8';
@@ -458,6 +480,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const isLocalSaveInProgressRef = useRef<boolean>(false);
   const hasInitializedServerRef = useRef<boolean>(false);
   const isLocalDirtyRef = useRef<boolean>(false);
+  const initialRetryCountRef = useRef<number>(0);
   const debounceTimerRef = useRef<any>(null);
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
   const recentOrderFingerprintRef = useRef<{ fingerprint: string; timestamp: number; order: Order } | null>(null);
@@ -555,7 +578,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     isLocalSaveInProgressRef.current = true;
     fetch('/api/orders', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-tenant-id': ACTIVE_TENANT_SLUG,
+      },
       body: JSON.stringify({ order: orderToSave, isNewOrder }),
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -622,7 +648,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isLocalSaveInProgressRef.current = true;
         const res = await fetch('/api/store/state', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-tenant-id': ACTIVE_TENANT_SLUG,
+          },
           body: JSON.stringify({ state: partialState }),
         });
         if (res.ok) {
@@ -654,9 +683,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Fetch full state from backend server and hydrate state across all browsers
   const fetchServerState = useCallback(async (isInitial = false) => {
     if (isSyncingRef.current || isLocalSaveInProgressRef.current) return;
+    let fetchSucceeded = false;
     try {
       isSyncingRef.current = true;
-      const res = await fetch('/api/store/state');
+      const tenantSlug = getActiveTenantSlug();
+      const res = await fetch(
+        `/api/store/state?tenant=${encodeURIComponent(tenantSlug)}${isInitial ? `&_t=${Date.now()}` : ''}`,
+        {
+          headers: {
+            'x-tenant-id': tenantSlug,
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            Pragma: 'no-cache',
+          },
+          cache: 'no-store',
+        }
+      );
       if (!res.ok) return;
 
       const contentType = res.headers.get('content-type') || '';
@@ -668,6 +709,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (isLocalSaveInProgressRef.current) return;
 
       if (data && data.success) {
+        fetchSucceeded = true;
         if (typeof data.tenantBlocked === 'boolean') {
           setTenantBlocked(data.tenantBlocked);
         }
@@ -680,6 +722,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
           if (isInitial || serverUpdated > lastSyncTimestampRef.current) {
             lastSyncTimestampRef.current = serverUpdated;
+
+            try {
+              localStorage.setItem(STORAGE_KEYS.SERVER_HYDRATED, '1');
+            } catch (e) {}
 
             if (s.settings) {
               setSettings((prev) => {
@@ -741,14 +787,37 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               } catch (e) {}
             }
           }
+        } else if (isInitial && !data.hasData && !HAS_VERIFIED_SERVER_CACHE) {
+          // Servidor recém-instalado sem dados salvos ainda: só agora carrega os dados iniciais de demonstração
+          setCategories((prev) => (prev.length > 0 ? prev : INITIAL_CATEGORIES));
+          setIngredients((prev) => (prev.length > 0 ? prev : INITIAL_INGREDIENTS));
+          setComplementGroups((prev) => (prev.length > 0 ? prev : INITIAL_COMPLEMENT_GROUPS));
+          setProducts((prev) => (prev.length > 0 ? prev : INITIAL_PRODUCTS));
+          setSettings((prev) => ({
+            ...INITIAL_SETTINGS,
+            ...prev,
+            nomeLoja: prev.nomeLoja || INITIAL_SETTINGS.nomeLoja,
+            bannerUrl: prev.bannerUrl || INITIAL_SETTINGS.bannerUrl,
+          }));
         }
       }
     } catch (err) {
       console.warn('Erro ao consultar sincronização com o servidor:', err);
     } finally {
       isSyncingRef.current = false;
-      hasInitializedServerRef.current = true;
-      setInitialStateLoaded(true);
+      if (fetchSucceeded) {
+        initialRetryCountRef.current = 0;
+        hasInitializedServerRef.current = true;
+        setInitialStateLoaded(true);
+      } else if (isInitial && initialRetryCountRef.current < 2) {
+        initialRetryCountRef.current += 1;
+        setTimeout(() => {
+          fetchServerState(true);
+        }, 500 * initialRetryCountRef.current);
+      } else {
+        hasInitializedServerRef.current = true;
+        setInitialStateLoaded(true);
+      }
     }
   }, [mergeOrderLists]);
 
@@ -828,8 +897,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [categories, ingredients, complementGroups, products, users, settings, saveToServer]);
 
-  // Persist to localStorage safely (exceto pedidos, que ficam exclusivamente no servidor)
+  // Persist to localStorage safely somente após confirmação do servidor (impede gravar dados padrão antes da hora)
   useEffect(() => {
+    if (!hasInitializedServerRef.current && !isLocalDirtyRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(categories));
     } catch (e) {
@@ -838,6 +908,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [categories]);
 
   useEffect(() => {
+    if (!hasInitializedServerRef.current && !isLocalDirtyRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.INGREDIENTS, JSON.stringify(ingredients));
     } catch (e) {
@@ -846,6 +917,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [ingredients]);
 
   useEffect(() => {
+    if (!hasInitializedServerRef.current && !isLocalDirtyRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.COMPLEMENT_GROUPS, JSON.stringify(complementGroups));
     } catch (e) {
@@ -854,6 +926,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [complementGroups]);
 
   useEffect(() => {
+    if (!hasInitializedServerRef.current && !isLocalDirtyRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
     } catch (e) {
@@ -862,6 +935,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [products]);
 
   useEffect(() => {
+    if (!hasInitializedServerRef.current && !isLocalDirtyRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
     } catch (e) {
@@ -870,6 +944,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [settings]);
 
   useEffect(() => {
+    if (!hasInitializedServerRef.current && !isLocalDirtyRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
     } catch (e) {
@@ -2650,6 +2725,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       localStorage.removeItem(STORAGE_KEYS.PRODUCTS);
       localStorage.removeItem(STORAGE_KEYS.SETTINGS);
       localStorage.removeItem(STORAGE_KEYS.USERS);
+      localStorage.removeItem(STORAGE_KEYS.SERVER_HYDRATED);
       localStorage.removeItem('orders_operational_view');
       localStorage.removeItem('orders_collapsed_columns');
       localStorage.removeItem('orders_expanded_cards');
