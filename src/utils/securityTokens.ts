@@ -59,6 +59,8 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
             hashView = v.toLowerCase();
           }
         }
+      } else if (window.location.hash.toLowerCase().startsWith('#/delivery')) {
+        hashView = 'delivery';
       }
     }
 
@@ -77,9 +79,18 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
     let tokenFromParam: string | null = queryToken;
 
     if (queryView && ['totem', 'cozinha', 'painel', 'delivery', 'entregador'].includes(queryView.toLowerCase())) {
-      // Only treat as operational route if queryToken or view param with token is present
-      if (queryToken || searchParams.has('totem') || searchParams.has('cozinha') || searchParams.has('painel') || searchParams.has('delivery') || (searchParams.has('entregador') && searchParams.get('entregador'))) {
-        targetModule = queryView.toLowerCase() as OperationalModule;
+      const normalizedView = queryView.toLowerCase() as OperationalModule;
+      // Cardápio Digital (view=delivery) é aberto ao público: funciona com ou sem token
+      if (
+        normalizedView === 'delivery' ||
+        queryToken ||
+        searchParams.has('totem') ||
+        searchParams.has('cozinha') ||
+        searchParams.has('painel') ||
+        searchParams.has('delivery') ||
+        (searchParams.has('entregador') && searchParams.get('entregador'))
+      ) {
+        targetModule = normalizedView;
       }
     } else if (searchParams.has('totem')) {
       targetModule = 'totem';
@@ -98,7 +109,22 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
       tokenFromParam = searchParams.get('entregador') || queryToken;
     }
 
-    if (!targetModule || !tokenFromParam) {
+    if (!targetModule) {
+      return { isOperationalRoute: false, module: null, isValid: false, providedToken: null, expectedToken: null };
+    }
+
+    // Cardápio Digital (view=delivery) permanece sempre aberto para evitar erro de token inválido em celulares/apps
+    if (targetModule === 'delivery') {
+      return {
+        isOperationalRoute: true,
+        module: 'delivery',
+        isValid: true,
+        providedToken: (tokenFromParam || '').trim() || null,
+        expectedToken: (settings.deliveryToken || '').trim() || null,
+      };
+    }
+
+    if (!tokenFromParam) {
       return { isOperationalRoute: false, module: null, isValid: false, providedToken: null, expectedToken: null };
     }
 
@@ -107,7 +133,6 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
     if (targetModule === 'totem') expectedToken = settings.totemToken || 'ttm_8f93a7c2b5e1d4a0f6b3c9e2d5a8';
     if (targetModule === 'cozinha') expectedToken = settings.cozinhaToken || 'kds_7e1b4c9a2f6d8b0c5e3f1a7b9c2';
     if (targetModule === 'painel') expectedToken = settings.painelToken || 'pnl_3a9f2b8c7d1e5a0f4b6c9d2e5a7';
-    if (targetModule === 'delivery') expectedToken = settings.deliveryToken || 'dlv_6b4c8e2a0f1d9e5b7c3a1f4e5b8';
     if (targetModule === 'entregador') expectedToken = settings.entregadoresToken || 'ent_5b8c3a1f4e2d7f9a0c6b3e1f4d8';
 
     const cleanProvided = (tokenFromParam || '').trim();
@@ -133,11 +158,18 @@ export function checkOperationalTokenAccess(settings: StoreSettings): Operationa
 }
 
 /**
- * Builds the full external complex access URL for an operational module using clean /:slug path.
+ * Builds the full external access URL for an operational module using clean /:slug path.
  */
 export function getOperationalUrl(module: OperationalModule, token: string, explicitTenantSlug?: string): string {
   const tenantSlug = explicitTenantSlug ? sanitizeTenantSlug(explicitTenantSlug) : getActiveTenantSlug();
   const pathPrefix = tenantSlug === 'default' ? '/' : `/${encodeURIComponent(tenantSlug)}`;
+
+  if (module === 'delivery') {
+    if (typeof window === 'undefined') {
+      return `${pathPrefix}?view=delivery`;
+    }
+    return `${window.location.origin}${pathPrefix}?view=delivery`;
+  }
 
   if (typeof window === 'undefined') {
     return `${pathPrefix}?view=${module}&token=${token}`;

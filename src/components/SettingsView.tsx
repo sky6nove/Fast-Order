@@ -1445,13 +1445,13 @@ export const SettingsView: React.FC = () => {
                       </div>
                     </div>
                     <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/70 border border-emerald-200 px-2 py-0.5 rounded">
-                      Ativo
+                      Acesso Aberto
                     </span>
                   </div>
 
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-bold uppercase text-stone-500 tracking-wider">
-                      Link Seguro do Cardápio Delivery
+                      Link Público do Cardápio Delivery
                     </label>
                     <div className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-lg p-1.5 px-2.5">
                       <input
@@ -1464,16 +1464,10 @@ export const SettingsView: React.FC = () => {
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-200/60">
-                    <button
-                      type="button"
-                      onClick={() => handleRegenerateOperationalToken('delivery')}
-                      className="text-[11px] font-medium text-stone-500 hover:text-red-600 transition-colors flex items-center gap-1 cursor-pointer"
-                      title="Invalidar link atual e gerar novo token"
-                    >
-                      <RefreshCw size={12} />
-                      <span>Regerar Token</span>
-                    </button>
-                    <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] text-stone-500">
+                      Acesso livre via <code className="font-mono text-stone-700">?view=delivery</code> (sem bloqueio por token)
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleCopyOperationalLink('delivery', deliveryToken)}

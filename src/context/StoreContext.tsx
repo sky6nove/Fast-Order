@@ -720,7 +720,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const s = data.state;
           const serverUpdated = data.updatedAt || 0;
 
-          if (isInitial || serverUpdated > lastSyncTimestampRef.current) {
+          if (isInitial || lastSyncTimestampRef.current === 0 || serverUpdated > lastSyncTimestampRef.current) {
             lastSyncTimestampRef.current = serverUpdated;
 
             try {
@@ -809,7 +809,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         initialRetryCountRef.current = 0;
         hasInitializedServerRef.current = true;
         setInitialStateLoaded(true);
-      } else if (isInitial && initialRetryCountRef.current < 2) {
+      } else if (isInitial && initialRetryCountRef.current < 4) {
         initialRetryCountRef.current += 1;
         setTimeout(() => {
           fetchServerState(true);
