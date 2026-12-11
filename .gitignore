@@ -19,3 +19,4 @@ data/*.json.bak
 data/whatsapp_auth/
 data_backup_*/
 backups/
+ecosystem.config.cjs

@@ -62,6 +62,9 @@ fi
 # 6. Instalar dependências e recompilar
 echo "📦 4/5 Atualizando pacotes npm..."
 npm install
+if [ -f "node_modules/esbuild/install.js" ]; then
+  node node_modules/esbuild/install.js >/dev/null 2>&1 || true
+fi
 
 echo "⚡ 5/5 Recompilando o projeto para produção..."
 npm run build
